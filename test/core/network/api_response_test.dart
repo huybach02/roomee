@@ -59,15 +59,15 @@ void main() {
   group('ApiException.fromDioException', () {
     final dummyRequestOptions = RequestOptions(path: '/test');
 
-    test('maps connectionError to NoInternetException', () {
+    test('maps connectionError to ServerUnreachableException', () {
       final dioException = DioException(
         requestOptions: dummyRequestOptions,
         type: DioExceptionType.connectionError,
-        message: 'No internet',
+        message: 'Connection refused',
       );
 
       final exception = ApiException.fromDioException(dioException);
-      expect(exception, isA<NoInternetException>());
+      expect(exception, isA<ServerUnreachableException>());
     });
 
     test('maps connectionTimeout to TimeoutException', () {
@@ -144,6 +144,12 @@ void main() {
 
       const noInternet = NoInternetException();
       expect(noInternet.message, 'Không có kết nối Internet. Vui lòng kiểm tra lại mạng.');
+
+      const serverUnreachable = ServerUnreachableException();
+      expect(
+        serverUnreachable.message,
+        'Không thể kết nối đến máy chủ. Vui lòng thử lại sau.',
+      );
 
       const timeout = TimeoutException();
       expect(timeout.message, 'Hết thời gian chờ kết nối. Vui lòng thử lại.');

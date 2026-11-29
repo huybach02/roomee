@@ -58,6 +58,7 @@
   },
   "errors": {
     "noInternet": "No internet connection. Please check your network.",
+    "serverUnreachable": "Cannot connect to the server. Please try again later.",
     "timeout": "Connection timeout. Please try again.",
     "connectionTimeout": "Connection timeout. Please check your network connection.",
     "unauthorized": "Session expired. Please log in again.",

@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:roomee/core/network/api_client.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/core/network/api_response.dart';
+import 'package:roomee/core/network/internet_checker.dart';
 
 /// Lớp Service cơ sở cung cấp các phương thức gọi HTTP chuẩn hóa (GET, POST, PUT, PATCH, DELETE)
 /// và các hàm CRUD nghiệp vụ mức cao (getDataAll, getDataById, getDataSelect, postData, postDataWithFile, putData, patchData, deleteData).
@@ -11,8 +12,11 @@ import 'package:roomee/core/network/api_response.dart';
 /// Các feature service hoặc RemoteDataSource sẽ kế thừa lớp này để tương tác với Backend API.
 class BaseService {
   final ApiClient client;
+  final InternetChecker _internetChecker;
 
-  BaseService({ApiClient? client}) : client = client ?? ApiClient.instance;
+  BaseService({ApiClient? client, InternetChecker? internetChecker})
+    : client = client ?? ApiClient.instance,
+      _internetChecker = internetChecker ?? const InternetChecker();
 
   Dio get dio => client.dio;
 
@@ -51,7 +55,12 @@ class BaseService {
       final response = await request();
       return handleResponse<T>(response, fromJsonT);
     } on DioException catch (e) {
-      throw ApiException.fromDioException(e);
+      final exception = ApiException.fromDioException(e);
+      if (exception is ServerUnreachableException) {
+        final hasInternet = await _internetChecker.hasInternet();
+        if (!hasInternet) throw const NoInternetException();
+      }
+      throw exception;
     } catch (e) {
       if (e is ApiException) rethrow;
       throw UnexpectedException(message: e.toString());

@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roomee/core/network/network.dart';
+import 'package:roomee/core/network/internet_checker.dart';
 import 'package:roomee/features/auth/data/auth_dto.dart';
 import 'package:roomee/features/auth/data/auth_remote_datasource.dart';
 import 'package:roomee/utils/constanst.dart';
@@ -463,29 +464,57 @@ void main() {
       );
     });
 
-    test(
-      'maps connectionError to NoInternetException (offline trigger)',
-      () async {
-        testDio.interceptors.add(
-          InterceptorsWrapper(
-            onRequest: (options, handler) {
-              return handler.reject(
-                DioException(
-                  requestOptions: options,
-                  type: DioExceptionType.connectionError,
-                  message: 'No internet connection',
-                ),
-              );
-            },
-          ),
-        );
+    test('maps connectionError to NoInternetException when offline', () async {
+      testDio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            return handler.reject(
+              DioException(
+                requestOptions: options,
+                type: DioExceptionType.connectionError,
+                message: 'No internet connection',
+              ),
+            );
+          },
+        ),
+      );
 
-        expect(
-          () => baseService.get('/offline-test'),
-          throwsA(isA<NoInternetException>()),
-        );
-      },
-    );
+      final offlineService = BaseService(
+        client: apiClient,
+        internetChecker: const _FakeInternetChecker(false),
+      );
+
+      expect(
+        () => offlineService.get('/offline-test'),
+        throwsA(isA<NoInternetException>()),
+      );
+    });
+
+    test('maps connectionError to ServerUnreachableException when online', () async {
+      testDio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            return handler.reject(
+              DioException(
+                requestOptions: options,
+                type: DioExceptionType.connectionError,
+                message: 'Connection refused',
+              ),
+            );
+          },
+        ),
+      );
+
+      final onlineService = BaseService(
+        client: apiClient,
+        internetChecker: const _FakeInternetChecker(true),
+      );
+
+      expect(
+        () => onlineService.get('/server-down-test'),
+        throwsA(isA<ServerUnreachableException>()),
+      );
+    });
 
     test('getDataAll() passes query parameters and returns list', () async {
       testDio.interceptors.add(
@@ -838,4 +867,13 @@ class _MockAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+class _FakeInternetChecker extends InternetChecker {
+  final bool online;
+
+  const _FakeInternetChecker(this.online);
+
+  @override
+  Future<bool> hasInternet() => Future.value(online);
 }

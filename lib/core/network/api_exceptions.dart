@@ -30,7 +30,7 @@ abstract class ApiException implements Exception {
         );
 
       case DioExceptionType.connectionError:
-        return const NoInternetException();
+        return const ServerUnreachableException();
 
       case DioExceptionType.badResponse:
         final response = dioException.response;
@@ -104,7 +104,7 @@ abstract class ApiException implements Exception {
       case DioExceptionType.unknown:
       default:
         if (dioException.error is SocketException) {
-          return const NoInternetException();
+          return const ServerUnreachableException();
         }
         return UnexpectedException(
           message: dioException.message,
@@ -123,6 +123,18 @@ class NoInternetException extends ApiException {
 
   @override
   String get defaultMessage => t('errors.noInternet');
+}
+
+/// Khi không kết nối được tới máy chủ (server tắt, sai địa chỉ, firewall...)
+class ServerUnreachableException extends ApiException {
+  const ServerUnreachableException({
+    super.message,
+    super.statusCode,
+    super.errors,
+  });
+
+  @override
+  String get defaultMessage => t('errors.serverUnreachable');
 }
 
 /// Khi request bị timeout (connect, send, receive)
