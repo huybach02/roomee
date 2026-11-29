@@ -83,7 +83,7 @@ class AppTextField extends StatelessWidget {
         suffixIcon: suffixIcon,
         filled: true,
         fillColor: enabled
-            ? DefaultColors.background
+            ? DefaultColors.surface
             : DefaultColors.disabled.withValues(alpha: 0.1),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
