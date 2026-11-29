@@ -160,6 +160,13 @@ void main() {
       expect(find.byType(LoadingScreen), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
+      // Overlay phải phủ toàn màn hình (kể cả AppBar và thanh trạng thái)
+      expect(tester.getTopLeft(find.byType(LoadingScreen)), Offset.zero);
+      expect(
+        tester.getSize(find.byType(LoadingScreen)),
+        tester.getSize(find.byType(MaterialApp)),
+      );
+
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();
 

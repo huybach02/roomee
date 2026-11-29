@@ -296,7 +296,7 @@ class _OtpScreenState extends State<OtpScreen> {
 
     return Scaffold(
       backgroundColor: DefaultColors.white,
-      appBar: AppBar(
+      appBar: isLoading ? null : AppBar(
         backgroundColor: DefaultColors.white,
         elevation: 0,
         leading: IconButton(

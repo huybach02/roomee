@@ -58,9 +58,10 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isLoading = context.watch<AuthBloc>().state is AuthLoading;
     return Scaffold(
       backgroundColor: DefaultColors.white,
-      appBar: AppBar(
+      appBar: isLoading ? null : AppBar(
         backgroundColor: DefaultColors.white,
         elevation: 0,
         leading: IconButton(
@@ -98,8 +99,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           }
         },
         builder: (context, state) {
-          final isLoading = state is AuthLoading;
-
           return LoadingOverlay(
             isLoading: isLoading,
             child: SafeArea(
