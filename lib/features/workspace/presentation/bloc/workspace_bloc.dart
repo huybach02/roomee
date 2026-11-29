@@ -16,6 +16,8 @@ class WorkspaceBloc extends Bloc<WorkspaceEvent, WorkspaceState> {
   final IWorkspaceRepository _workspaceRepository;
   final ValueListenable<bool?>? _syncSuccessNotifier;
 
+  Map<String, dynamic> _lastQueryParameters = const {};
+
   ValueListenable<bool>? get isSyncingNotifier =>
       _workspaceRepository.isSyncingNotifier;
 
@@ -43,7 +45,7 @@ class WorkspaceBloc extends Bloc<WorkspaceEvent, WorkspaceState> {
   void _onSyncSuccessChanged() {
     if (_syncSuccessNotifier?.value == true) {
       if (state is WorkspaceLoaded) {
-        add(const WorkspaceLoadEvent());
+        add(WorkspaceLoadEvent(queryParameters: _lastQueryParameters));
       }
     }
   }
@@ -51,6 +53,7 @@ class WorkspaceBloc extends Bloc<WorkspaceEvent, WorkspaceState> {
   @override
   Future<void> close() {
     _syncSuccessNotifier?.removeListener(_onSyncSuccessChanged);
+    _workspaceRepository.dispose();
     return super.close();
   }
 
@@ -80,6 +83,9 @@ class WorkspaceBloc extends Bloc<WorkspaceEvent, WorkspaceState> {
 
     try {
       final params = Map<String, dynamic>.from(event.queryParameters ?? {});
+      _lastQueryParameters = Map<String, dynamic>.from(params)
+        ..remove('page')
+        ..remove('limit');
       params['page'] = params['page'] ?? defaultPage;
       params['limit'] = params['limit'] ?? defaultLimit;
 

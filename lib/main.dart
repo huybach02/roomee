@@ -14,8 +14,10 @@ import 'package:roomee/core/offline/datasource/data_units_preloader.dart';
 import 'package:roomee/core/offline/hive/cache_boxes.dart';
 import 'package:roomee/core/offline/hive/hive_initializer.dart';
 import 'package:roomee/core/offline/hive/sync_mutation_store.dart';
+import 'package:roomee/core/offline/sync/sync_engine.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/no_internet_screen.dart';
+import 'package:roomee/features/auth/data/auth_local_datasource.dart';
 import 'package:roomee/features/auth/data/auth_repository.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/general/data/general_repository.dart';
@@ -65,6 +67,17 @@ void main() async {
 
   // Khởi động Lính canh mạng (Network Sentinel) lắng nghe trạng thái kết nối thời gian thực
   final sentinel = NetworkSentinel.instance..initialize();
+
+  // Một SyncEngine duy nhất cho cả tài khoản: một callback mạng, một khoá,
+  // một hàng đợi mutation và một request /general/sync cho mọi module.
+  final syncEngine = SyncEngine(
+    getAccountId: () async => (await AuthLocalDataSource().getUser())?.id,
+    syncMutationStore: HiveSyncMutationStore(
+      box: cacheBoxes[HiveBoxNames.syncMutations],
+    ),
+    networkSentinel: sentinel,
+  );
+
   sentinel.statusNotifier.addListener(() {
     if (sentinel.isOnline) {
       if (NoInternetScreen.isShowing) {
@@ -85,6 +98,7 @@ void main() async {
       initialLocale: initialLocale,
       authBloc: authBloc,
       cacheBoxes: cacheBoxes,
+      syncEngine: syncEngine,
     ),
   );
 }
@@ -96,6 +110,7 @@ class MyApp extends StatefulWidget {
   final GeneralBloc? generalBloc;
   final WorkspaceBloc? workspaceBloc;
   final CacheBoxes? cacheBoxes;
+  final SyncEngine? syncEngine;
 
   const MyApp({
     super.key,
@@ -105,6 +120,7 @@ class MyApp extends StatefulWidget {
     this.generalBloc,
     this.workspaceBloc,
     this.cacheBoxes,
+    this.syncEngine,
   });
 
   @override
@@ -176,7 +192,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 BlocProvider(
                   create: (_) => WorkspaceBloc(
                     repository: widget.cacheBoxes != null
-                        ? WorkspaceRepository.fromBoxes(widget.cacheBoxes!)
+                        ? WorkspaceRepository.fromBoxes(
+                            widget.cacheBoxes!,
+                            syncEngine: widget.syncEngine,
+                          )
                         : WorkspaceRepository(),
                   ),
                 ),

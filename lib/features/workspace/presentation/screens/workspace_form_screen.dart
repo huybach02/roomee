@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:roomee/core/configs/app_theme.dart';
@@ -14,6 +15,7 @@ import 'package:roomee/core/widgets/app_text_field.dart';
 import 'package:roomee/features/general/presentation/bloc/general_bloc.dart';
 import 'package:roomee/features/workspace/presentation/bloc/workspace_bloc.dart';
 import 'package:roomee/utils/constanst.dart';
+import 'package:roomee/utils/function_helper.dart';
 
 class WorkspaceFormScreen extends StatefulWidget {
   final WorkspaceModel? workspace;
@@ -100,7 +102,7 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
       return;
     }
 
-    final area = double.tryParse(_areaController.text.trim()) ?? 0.0;
+    final area = FunctionHelper.parseDecimal(_areaController.text) ?? 0.0;
     final numberOfRooms =
         int.tryParse(_numberOfRoomsController.text.trim()) ?? 0;
 
@@ -272,7 +274,7 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
                                 Icons.square_foot_outlined,
                                 color: DefaultColors.textSecondary,
                               ),
-                              validator: Validators.required(),
+                              validator: FieldRules.area(),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -287,7 +289,10 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
                                 Icons.format_list_numbered,
                                 color: DefaultColors.textSecondary,
                               ),
-                              validator: Validators.required(),
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              validator: FieldRules.roomCount(),
                             ),
                           ),
                         ],

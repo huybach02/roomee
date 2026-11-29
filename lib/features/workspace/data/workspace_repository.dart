@@ -7,6 +7,7 @@ import 'package:roomee/core/offline/hive/cache_boxes.dart';
 import 'package:roomee/core/offline/hive/sync_mutation_store.dart';
 import 'package:roomee/core/offline/query/offline_page.dart';
 import 'package:roomee/core/offline/repository/offline_crud_repository.dart';
+import 'package:roomee/core/offline/sync/sync_engine.dart';
 import 'package:roomee/features/auth/data/auth_local_datasource.dart';
 import 'package:roomee/features/workspace/data/workspace_local_datasource.dart';
 import 'package:roomee/features/workspace/data/workspace_remote_datasource.dart';
@@ -28,6 +29,8 @@ abstract class IWorkspaceRepository {
   Future<void> flushPendingMutations() async {}
 
   Future<void> syncIfPending() async {}
+
+  void dispose() {}
 }
 
 class WorkspaceRepository implements IWorkspaceRepository {
@@ -41,6 +44,7 @@ class WorkspaceRepository implements IWorkspaceRepository {
     NetworkSentinel? networkSentinel,
     ILookupLocalDataSource? lookupLocalDataSource,
     OfflineCrudRepository<WorkspaceModel, String>? crudRepository,
+    SyncEngine? syncEngine,
   }) : _crudRepository =
            crudRepository ??
            OfflineCrudRepository<WorkspaceModel, String>(
@@ -48,6 +52,7 @@ class WorkspaceRepository implements IWorkspaceRepository {
              local: localDataSource,
              syncMutationStore: syncMutationStore,
              networkSentinel: networkSentinel,
+             syncEngine: syncEngine,
              lookupLocalDataSource: lookupLocalDataSource,
              toLookupOption: (ws) => LookupOption(id: ws.id, label: ws.name),
              getAccountId: () async {
@@ -62,6 +67,7 @@ class WorkspaceRepository implements IWorkspaceRepository {
     WorkspaceRemoteDataSource? remoteDataSource,
     AuthLocalDataSource? authLocalDataSource,
     NetworkSentinel? networkSentinel,
+    SyncEngine? syncEngine,
   }) {
     return WorkspaceRepository(
       remoteDataSource: remoteDataSource,
@@ -71,6 +77,7 @@ class WorkspaceRepository implements IWorkspaceRepository {
         box: boxes[HiveBoxNames.syncMutations],
       ),
       networkSentinel: networkSentinel ?? NetworkSentinel.instance,
+      syncEngine: syncEngine,
       lookupLocalDataSource: LookupLocalDataSource.fromBoxes(boxes),
     );
   }
@@ -119,4 +126,7 @@ class WorkspaceRepository implements IWorkspaceRepository {
 
   @override
   Future<void> syncIfPending() => _crudRepository.syncIfPending();
+
+  @override
+  void dispose() => _crudRepository.dispose();
 }

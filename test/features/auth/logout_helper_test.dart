@@ -87,6 +87,9 @@ class _FakeWorkspaceRepository implements IWorkspaceRepository {
   Future<void> syncIfPending() async {}
 
   @override
+  void dispose() {}
+
+  @override
   Future<OfflinePage<WorkspaceModel>> getWorkspaces({
     Map<String, dynamic>? queryParameters,
   }) async =>

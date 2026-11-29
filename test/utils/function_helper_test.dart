@@ -47,4 +47,19 @@ void main() {
       );
     });
   });
+
+  group('FunctionHelper.parseDecimal', () {
+    test('returns null for null, empty or non-numeric values', () {
+      expect(FunctionHelper.parseDecimal(null), isNull);
+      expect(FunctionHelper.parseDecimal(''), isNull);
+      expect(FunctionHelper.parseDecimal('   '), isNull);
+      expect(FunctionHelper.parseDecimal('abc'), isNull);
+    });
+
+    test('parses dot and Vietnamese comma decimal separators', () {
+      expect(FunctionHelper.parseDecimal('150.5'), 150.5);
+      expect(FunctionHelper.parseDecimal('150,5'), 150.5);
+      expect(FunctionHelper.parseDecimal(' 80 '), 80.0);
+    });
+  });
 }

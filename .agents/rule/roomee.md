@@ -331,7 +331,7 @@ lib/
       screens/                   # login_screen, register_screen, otp_screen, forgot_password_screen, reset_password_screen
   utils/
     constanst.dart               # Hằng số frontend (apiBaseUrl, logoAssetPath, UserRole, Gender)
-    function_helper.dart         # Helper chung
+    function_helper.dart         # Helper chung (format ngày, parseDecimal cho số thập phân kiểu Việt Nam)
 assets/
   data/                          # data_units.json (dữ liệu đơn vị hành chính tỉnh & phường nạp sẵn)
   images/                        # Logo, icon, ảnh tĩnh
@@ -415,15 +415,22 @@ test/
 - Toàn bộ validation phía client đặt tập trung tại `lib/core/validation/app_validators.dart`.
 - **Kiến trúc 2 tầng:**
   - `ValidationConfig`: Chứa các hằng số validate và regex dùng chung (`emailMax: 255`, `passwordMin: 8`, `passwordMax: 255`, `fullNameMax: 100`, `bioMax: 500`, `otpLength: 6`, Regex `email`, `vnPhone`). **Bắt buộc giữ đồng bộ tuyệt đối** với backend (`_backend/src/utils/ruleValidate.ts` và `<module>Schema.ts`).
-  - **Tầng 1 — `Validators` (Rule nguyên tử):** Mỗi hàm chỉ kiểm tra 1 điều kiện (`compose`, `required`, `requiredValue`, `minLength`, `maxLength`, `pattern`, `email`, `vnPhone`, `digits`, `matches`).
+  - **Tầng 1 — `Validators` (Rule nguyên tử):** Mỗi hàm chỉ kiểm tra 1 điều kiện (`compose`, `required`, `requiredValue`, `minLength`, `maxLength`, `pattern`, `email`, `vnPhone`, `digits`, `positiveDecimal`, `matches`).
     - Quy ước (giống `.optional()` của Zod): Mọi rule, trừ `required`, đều bỏ qua giá trị rỗng/null. Muốn bắt buộc thì ghép thêm `required()`.
     - Message lỗi được dịch động lúc validate (`t(messageKey, params)`), hỗ trợ param nội suy (`{min}`, `{max}`).
     - `compose`: Chạy lần lượt các rule và dừng lại ở lỗi đầu tiên.
-  - **Tầng 2 — `FieldRules` (Rule theo từng loại field):** Tương đương `ruleValidates.*` phía backend. Cung cấp sẵn: `email({required})`, `password()`, `loginPassword()`, `confirmPassword()`, `phone({required})`, `fullName({required})`, `bio()`, `otp()`.
+  - **Tầng 2 — `FieldRules` (Rule theo từng loại field):** Tương đương `ruleValidates.*` phía backend. Cung cấp sẵn: `email({required})`, `password()`, `loginPassword()`, `confirmPassword()`, `phone({required})`, `fullName({required})`, `bio()`, `area()`, `roomCount()`, `otp()`.
 - **Quy tắc áp dụng:**
   - Mọi màn hình form/input (Screen/Widget) **bắt buộc ưu tiên dùng `FieldRules`** thay vì tự viết logic validate inline.
   - Với các trường chọn lựa đơn giản (dropdown, date picker, v.v.): dùng `Validators.required()`.
   - Mọi message lỗi bắt buộc khai báo trong `validateErrors.*` của cả `assets/translations/vi.json` và `en.json`.
+- **Quy tắc bắt buộc cho trường số (chống lỗi âm thầm thành 0):**
+  - **Cấm dùng `Validators.required()` đơn thuần cho field số** (diện tích, giá, tiền cọc, số phòng, số người...). Bắt buộc ghép thêm rule định dạng số: dùng `FieldRules.area()` (số thực > 0), `FieldRules.roomCount()` (chỉ chữ số) hoặc `Validators.positiveDecimal()` / `Validators.pattern(...)` tương ứng.
+  - **Cấm parse bằng `double.tryParse` / `num.tryParse` trực tiếp từ text người dùng nhập.** Mọi chỗ đọc giá trị số phải đi qua `FunctionHelper.parseDecimal()` (`lib/utils/function_helper.dart`) — hàm này chuẩn hoá dấu phẩy thập phân kiểu Việt Nam (`"150,5"` → `150.5`).
+  - **Cấm dùng `?? 0` / `?? 0.0` để che lỗi parse.** Fallback `0` chỉ được dùng sau khi form đã validate pass (giá trị không thể là `null`), không được là cách xử lý dữ liệu sai.
+  - Backend nhận `number` thật (Zod `z.coerce.number()`), **không** nhận chuỗi `"150,5"`; việc chuẩn hoá dấu phẩy là trách nhiệm của client trước khi gửi.
+  - Ô nhập số phải khai báo `keyboardType: TextInputType.numberWithOptions(decimal: true)` và `inputFormatters` phù hợp (`FilteringTextInputFormatter.digitsOnly` cho số nguyên). Bộ lọc dạng khoảng (`AppFilterSection` - `FilterType.range`) phải cho phép cả `,` và `.` và parse qua `FunctionHelper.parseDecimal()`.
+  - **Hiển thị lại giá trị số khi Edit giữ nguyên `toString()`** (dấu chấm, ví dụ `85.5`); dấu phẩy chỉ dùng cho hint hướng dẫn nhập (`fields.*Hint`, bản `vi.json`).
 
 ### 4.6 Kiến trúc Offline Mode & Quy chuẩn cấu hình Module mới (Bắt buộc)
 Hệ thống sử dụng kiến trúc **Generic Offline-First Boilerplate** để toàn bộ module (Workspace, Room, Contract,...) dùng chung hạ tầng mà không cần viết lại logic điều phối.
@@ -433,6 +440,7 @@ Hệ thống sử dụng kiến trúc **Generic Offline-First Boilerplate** đ�
 - **Tầng Local Contract:** `LocalCrudDataSource<T, ID>` (`lib/core/contracts/local_crud_datasource.dart`) — chuẩn hóa các thao tác cache (`cacheRemotePage`, `queryPage`, `getById`, `cacheCreated`, `cacheUpdated`, `remove`, `clearAccount`).
 - **Lớp Base DataSource Dùng chung:** `BaseLocalDataSource<T, ID>` (`lib/core/offline/datasource/base_local_datasource.dart`) — implements `LocalCrudDataSource`, tự động quản lý metadata, dọn dẹp cache cũ khi nâng cấp version (`_checkFormatVersion`), lưu quan hệ con trước khi lưu cha.
 - **Tầng Điều phối Trung tâm:** `OfflineCrudRepository<T, ID>` (`lib/core/offline/repository/offline_crud_repository.dart`) — ưu tiên gọi API online; lưu tích lũy vào local cache trong background (lỗi cache không làm fail request); fallback sang local khi gặp lỗi mạng phù hợp; đồng bộ ngay vào local sau khi CRUD online thành công.
+- **Bộ máy Đồng bộ Dùng chung:** `SyncEngine` (`lib/core/offline/sync/sync_engine.dart`) — một instance cho cả tài khoản do `main.dart` tạo và inject vào repository. Engine giữ **một** callback `NetworkSentinel`, **một** khoá `_isReconciling`, **một** hàng đợi mutation và gộp `entities` của mọi module vào **một** request `/general/sync`. Mỗi module đăng ký `SyncModuleBinding` (local datasource + lookup + notifier) và chỉ áp dụng `entities[module]` của chính mình. `OfflineCrudRepository` chỉ phụ trách CRUD/cache và uỷ thác sync cho engine; **bắt buộc** gọi `dispose()` khi Bloc đóng để `unregister` module khỏi engine (tránh rò rỉ callback/timer giữa các phiên đăng nhập).
 - **Tầng Bộ máy Truy vấn Trong Bộ Nhớ:** `LocalQueryEngine<T>` (`lib/core/offline/query/local_query_engine.dart`) — tìm kiếm gần đúng không dấu tiếng Việt (`diacritic`), lọc whitelist toán tử (`LocalFilterOperator`), sắp xếp đa tiêu chí và phân trang độc lập.
 - **Kết quả Truy vấn:** `OfflinePage<T>` (`lib/core/offline/query/offline_page.dart`) — **kế thừa `PaginationModel<T>`**, bổ sung `source` (`DataSourceKind.remote` hoặc `local`), `isComplete`, `lastFetchedAt`.
 - **Chính sách Lọc Lỗi Ngoại tuyến:** `DefaultOfflineErrorPolicy` (`lib/core/offline/policy/offline_error_policy.dart`):

@@ -212,6 +212,36 @@ void main() {
       expect(lastValue, isNull);
     });
 
+    testWidgets('accepts Vietnamese comma decimal separator',
+        (tester) async {
+      dynamic lastValue;
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          child: Scaffold(
+            body: AppFilterSection(
+              config: const FilterFieldConfig.range(
+                key: 'area',
+                title: 'Diện tích',
+                minKey: 'areaMin',
+                maxKey: 'areaMax',
+                unit: 'm²',
+              ),
+              currentValue: lastValue,
+              onChanged: (value) => lastValue = value,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextFormField).first, '20,5');
+      expect(lastValue, {'min': 20.5});
+
+      await tester.enterText(find.byType(TextFormField).last, '50,5');
+      expect(lastValue, {'min': 20.5, 'max': 50.5});
+    });
+
     testWidgets('renders compact dropdown', (tester) async {
       await tester.pumpWidget(
         _buildTestApp(

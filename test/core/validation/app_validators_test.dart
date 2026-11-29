@@ -110,6 +110,16 @@ void main() {
       expect(validator('secret123'), isNull);
       expect(validator('different'), 'Mật khẩu xác nhận không khớp');
     });
+
+    test('positiveDecimal accepts comma separator and rejects non-positive', () {
+      final validator = Validators.positiveDecimal();
+      expect(validator(null), isNull);
+      expect(validator('150.5'), isNull);
+      expect(validator('150,5'), isNull);
+      expect(validator('abc'), 'Giá trị không hợp lệ');
+      expect(validator('0'), 'Giá trị phải lớn hơn 0');
+      expect(validator('-5'), 'Giá trị phải lớn hơn 0');
+    });
   });
 
   group('FieldRules', () {
@@ -170,6 +180,23 @@ void main() {
       expect(validator(null), isNull);
       expect(validator('Some bio'), isNull);
       expect(validator('a' * 501), 'Tối đa 500 ký tự');
+    });
+
+    test('FieldRules.area requires a positive number with comma support', () {
+      final validator = FieldRules.area();
+      expect(validator(null), 'Vui lòng nhập trường này');
+      expect(validator('150,5'), isNull);
+      expect(validator('150.5'), isNull);
+      expect(validator('abc'), 'Giá trị không hợp lệ');
+      expect(validator('0'), 'Giá trị phải lớn hơn 0');
+    });
+
+    test('FieldRules.roomCount requires digits only', () {
+      final validator = FieldRules.roomCount();
+      expect(validator(null), 'Vui lòng nhập trường này');
+      expect(validator('10'), isNull);
+      expect(validator('0'), isNull);
+      expect(validator('3 phòng'), 'Giá trị không hợp lệ');
     });
 
     test('FieldRules.otp requires exactly 6 digits', () {
