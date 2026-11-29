@@ -5,6 +5,8 @@ import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/router/app_router.dart';
+import 'package:roomee/core/widgets/app_avatar.dart';
+import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
@@ -297,17 +299,6 @@ class _ListWorkspaceScreenState extends State<ListWorkspaceScreen> {
     }
   }
 
-  IconData _getWorkspaceTypeIcon(WorkspaceType type) {
-    switch (type) {
-      case WorkspaceType.apartmentMiniHouse:
-        return Icons.apartment_outlined;
-      case WorkspaceType.dormitory:
-        return Icons.hotel_outlined;
-      case WorkspaceType.rentedRoom:
-        return Icons.meeting_room_outlined;
-    }
-  }
-
   String _formatAddress(WorkspaceModel ws) {
     final parts = <String>[];
     if (ws.address.isNotEmpty) parts.add(ws.address);
@@ -377,18 +368,10 @@ class _ListWorkspaceScreenState extends State<ListWorkspaceScreen> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: DefaultColors.primary.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        _getWorkspaceTypeIcon(ws.type),
-                        size: 24,
-                        color: DefaultColors.primary,
-                      ),
+                    AppAvatar(
+                      iconKey: ws.icon,
+                      colorHex: ws.color,
+                      fallbackIcon: ws.type.defaultIcon,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -406,25 +389,38 @@ class _ListWorkspaceScreenState extends State<ListWorkspaceScreen> {
                             ),
                           ),
                           const SizedBox(height: 4),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: DefaultColors.secondary.withValues(
-                                alpha: 0.1,
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (ws.code.isNotEmpty)
+                                AppBadge(
+                                  text: ws.code,
+                                  colorHex: ws.color,
+                                  uppercase: true,
+                                ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: DefaultColors.secondary.withValues(
+                                    alpha: 0.1,
+                                  ),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  _getWorkspaceTypeLabel(ws.type),
+                                  style: const TextStyle(
+                                    fontSize: FontSizes.small - 1,
+                                    fontWeight: FontWeight.w600,
+                                    color: DefaultColors.secondary,
+                                  ),
+                                ),
                               ),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              _getWorkspaceTypeLabel(ws.type),
-                              style: const TextStyle(
-                                fontSize: FontSizes.small - 1,
-                                fontWeight: FontWeight.w600,
-                                color: DefaultColors.secondary,
-                              ),
-                            ),
+                            ],
                           ),
                         ],
                       ),
@@ -590,6 +586,15 @@ class _ListWorkspaceScreenState extends State<ListWorkspaceScreen> {
       backgroundColor: DefaultColors.white,
       appBar: AppSearchAppBar(
         title: t('workspaceTitle'),
+        leading: Navigator.of(context).canPop()
+            ? IconButton(
+                icon: const Icon(
+                  Icons.arrow_back_ios_new,
+                  color: DefaultColors.primary,
+                ),
+                onPressed: () => context.pop(),
+              )
+            : null,
         searchHint: t('searchWorkspaceHint'),
         initialSearch: _searchKeyword,
         activeFilterCount: _activeFilterCount,

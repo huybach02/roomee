@@ -7,6 +7,9 @@ class WorkspaceModel {
   final String userId;
   final WorkspaceType type;
   final String name;
+  final String code;
+  final String? icon;
+  final String? color;
   final double area;
   final int numberOfRooms;
   final int provinceId;
@@ -31,6 +34,9 @@ class WorkspaceModel {
     required this.userId,
     this.type = WorkspaceType.rentedRoom,
     required this.name,
+    this.code = '',
+    this.icon,
+    this.color,
     required this.area,
     this.numberOfRooms = 0,
     required this.provinceId,
@@ -59,6 +65,9 @@ class WorkspaceModel {
       userId: json['userId']?.toString() ?? '',
       type: WorkspaceType.fromValue(json['type'] as String?),
       name: json['name'] as String? ?? '',
+      code: json['code'] as String? ?? '',
+      icon: json['icon'] as String?,
+      color: json['color'] as String?,
       area: (json['area'] as num?)?.toDouble() ?? 0.0,
       numberOfRooms: (json['numberOfRooms'] as num?)?.toInt() ?? 0,
       provinceId: (json['provinceId'] as num).toInt(),
@@ -96,6 +105,9 @@ class WorkspaceModel {
       'userId': userId,
       'type': type.value,
       'name': name,
+      'code': code,
+      if (icon != null) 'icon': icon,
+      if (color != null) 'color': color,
       'area': area,
       'numberOfRooms': numberOfRooms,
       'provinceId': provinceId,
@@ -122,6 +134,9 @@ class WorkspaceModel {
     String? userId,
     WorkspaceType? type,
     String? name,
+    String? code,
+    String? icon,
+    String? color,
     double? area,
     int? numberOfRooms,
     int? provinceId,
@@ -146,6 +161,9 @@ class WorkspaceModel {
       userId: userId ?? this.userId,
       type: type ?? this.type,
       name: name ?? this.name,
+      code: code ?? this.code,
+      icon: icon ?? this.icon,
+      color: color ?? this.color,
       area: area ?? this.area,
       numberOfRooms: numberOfRooms ?? this.numberOfRooms,
       provinceId: provinceId ?? this.provinceId,

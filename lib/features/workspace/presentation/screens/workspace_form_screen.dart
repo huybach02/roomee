@@ -6,14 +6,19 @@ import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/screens/loading_screen.dart';
 import 'package:roomee/core/validation/app_validators.dart';
+import 'package:roomee/core/widgets/app_avatar.dart';
+import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_card_select.dart';
+import 'package:roomee/core/widgets/app_color_picker.dart';
 import 'package:roomee/core/widgets/app_dropdown_field.dart';
+import 'package:roomee/core/widgets/app_icon_picker.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/core/widgets/app_text_field.dart';
 import 'package:roomee/features/general/presentation/bloc/general_bloc.dart';
 import 'package:roomee/features/workspace/presentation/bloc/workspace_bloc.dart';
 import 'package:roomee/utils/constanst.dart';
+import 'package:roomee/utils/function_helper.dart';
 
 class WorkspaceFormScreen extends StatefulWidget {
   final WorkspaceModel? workspace;
@@ -30,6 +35,7 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
 
   late final TextEditingController _nameController;
+  late final TextEditingController _codeController;
   late final TextEditingController _areaController;
   late final TextEditingController _numberOfRoomsController;
   late final TextEditingController _addressController;
@@ -39,6 +45,10 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
   late final TextEditingController _contactZaloController;
 
   late WorkspaceType _selectedType;
+  late String _selectedIconKey;
+  late String _selectedColorHex;
+  bool _isCodeManuallyEdited = false;
+  bool _isIconManuallySelected = false;
   ProvinceModel? _selectedProvince;
   WardModel? _selectedWard;
   bool _isLoading = false;
@@ -49,7 +59,16 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
     super.initState();
     final ws = widget.workspace;
 
+    _selectedType = ws?.type ?? WorkspaceType.rentedRoom;
     _nameController = TextEditingController(text: ws?.name ?? '');
+    _codeController = TextEditingController(text: ws?.code ?? '');
+    _selectedIconKey = ws?.icon ?? _selectedType.defaultIconKey;
+    _selectedColorHex = ws?.color ?? AppColorPicker.defaultPalette.first;
+    _isCodeManuallyEdited = widget.isEditMode && (ws?.code.isNotEmpty ?? false);
+    _isIconManuallySelected = ws?.icon != null;
+
+    _nameController.addListener(_onNameChanged);
+
     _areaController = TextEditingController(
       text: ws != null ? ws.area.toString() : '',
     );
@@ -63,7 +82,6 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
       text: ws?.contactPhone ?? '',
     );
     _contactZaloController = TextEditingController(text: ws?.contactZalo ?? '');
-    _selectedType = ws?.type ?? WorkspaceType.rentedRoom;
     _selectedProvince = ws?.province;
     _selectedWard = ws?.ward;
 
@@ -73,9 +91,31 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
     }
   }
 
+  void _onNameChanged() {
+    if (!widget.isEditMode && !_isCodeManuallyEdited) {
+      final suggested = FunctionHelper.suggestShortCode(_nameController.text);
+      if (_codeController.text != suggested) {
+        _codeController.text = suggested;
+      }
+    }
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _applySuggestedCode() {
+    final suggested = FunctionHelper.suggestShortCode(_nameController.text);
+    setState(() {
+      _codeController.text = suggested;
+      _isCodeManuallyEdited = false;
+    });
+  }
+
   @override
   void dispose() {
+    _nameController.removeListener(_onNameChanged);
     _nameController.dispose();
+    _codeController.dispose();
     _areaController.dispose();
     _numberOfRoomsController.dispose();
     _addressController.dispose();
@@ -107,6 +147,9 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
 
     final data = <String, dynamic>{
       'name': _nameController.text.trim(),
+      'code': _codeController.text.trim().toUpperCase(),
+      'icon': _selectedIconKey,
+      'color': _selectedColorHex,
       'type': _selectedType.value,
       'area': area,
       'numberOfRooms': numberOfRooms,
@@ -128,6 +171,161 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
     } else {
       context.read<WorkspaceBloc>().add(WorkspaceCreateEvent(data));
     }
+  }
+
+  Widget _buildAppearanceSection() {
+    final activeColor = AppColorPicker.parseHex(_selectedColorHex);
+    final previewName = _nameController.text.trim().isNotEmpty
+        ? _nameController.text.trim()
+        : t('fields.workspaceNameHint');
+    final previewCode = _codeController.text.trim();
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: DefaultColors.background,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: DefaultColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            t('workspaceIdentitySection'),
+            style: const TextStyle(
+              fontSize: FontSizes.standard,
+              fontWeight: FontWeight.w600,
+              color: DefaultColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Live Preview Card
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: DefaultColors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: DefaultColors.border),
+            ),
+            child: Row(
+              children: [
+                AppAvatar(
+                  iconKey: _selectedIconKey,
+                  colorHex: _selectedColorHex,
+                  fallbackIcon: _selectedType.defaultIcon,
+                  size: 44,
+                  iconSize: 26,
+                  borderRadius: 12,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (previewCode.isNotEmpty) ...[
+                            AppBadge(
+                              text: previewCode,
+                              colorHex: _selectedColorHex,
+                              uppercase: true,
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          Expanded(
+                            child: Text(
+                              previewName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: FontSizes.standard,
+                                fontWeight: FontWeight.bold,
+                                color: _nameController.text.trim().isNotEmpty
+                                    ? DefaultColors.textPrimary
+                                    : DefaultColors.textHint,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        t('workspaceIdentityPreviewHint'),
+                        style: const TextStyle(
+                          fontSize: FontSizes.small,
+                          color: DefaultColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Tên kí hiệu (Code)
+          AppTextField(
+            controller: _codeController,
+            textInputAction: TextInputAction.next,
+            labelText: t('fields.workspaceCode'),
+            hintText: t('fields.workspaceCodeHint'),
+            helperText: t('workspaceCodeHelper'),
+            inputFormatters: const [
+              UpperCaseAlphanumericFormatter(
+                maxLength: ValidationConfig.workspaceCodeMax,
+              ),
+            ],
+            prefixIcon: const Icon(
+              Icons.tag_rounded,
+              color: DefaultColors.textSecondary,
+            ),
+            suffixIcon: IconButton(
+              icon: const Icon(
+                Icons.auto_fix_high_outlined,
+                color: DefaultColors.primary,
+                size: 20,
+              ),
+              tooltip: t('workspaceSuggestCodeTooltip'),
+              onPressed: _applySuggestedCode,
+            ),
+            onChanged: (value) {
+              setState(() {
+                _isCodeManuallyEdited = value.trim().isNotEmpty;
+              });
+            },
+            validator: FieldRules.workspaceCode(required: true),
+          ),
+          const SizedBox(height: 14),
+
+          // Chọn Icon đại diện (Core Reusable Widget)
+          AppIconPicker(
+            selectedIconKey: _selectedIconKey,
+            activeColor: activeColor,
+            labelText: t('fields.workspaceIcon'),
+            onChanged: (key) {
+              setState(() {
+                _selectedIconKey = key;
+                _isIconManuallySelected = true;
+              });
+            },
+          ),
+          const SizedBox(height: 14),
+
+          // Chọn Màu icon (Core Reusable Widget)
+          AppColorPicker(
+            selectedColor: _selectedColorHex,
+            labelText: t('fields.workspaceColor'),
+            onChanged: (hex) {
+              setState(() {
+                _selectedColorHex = hex;
+              });
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -223,6 +421,10 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
                       ),
                       const SizedBox(height: 20),
 
+                      // Nhận diện khu trọ (Icon, Màu, Tên kí hiệu)
+                      _buildAppearanceSection(),
+                      const SizedBox(height: 20),
+
                       // Loại hình bất động sản
                       AppCardSelect<WorkspaceType>(
                         selected: _selectedType,
@@ -230,6 +432,9 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
                         onChanged: (val) {
                           setState(() {
                             _selectedType = val;
+                            if (!_isIconManuallySelected) {
+                              _selectedIconKey = val.defaultIconKey;
+                            }
                           });
                         },
                         options: [

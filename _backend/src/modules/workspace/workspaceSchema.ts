@@ -1,7 +1,14 @@
 import { z } from "zod";
-import { WorkspaceType } from "../../utils/constanst.js";
+import {
+  HEX_COLOR_REGEX,
+  WORKSPACE_CODE_MAX_LENGTH,
+  WORKSPACE_CODE_REGEX,
+  WORKSPACE_ICONS,
+  WorkspaceType,
+} from "../../utils/constanst.js";
 import { ruleValidates } from "../../utils/ruleValidate.js";
 import { baseQuerySchema } from "../../utils/queryHelper.js";
+import { t } from "../../utils/i18n.js";
 
 export const workspaceParamSchema = z.object({
   id: ruleValidates.uuidRule(),
@@ -9,11 +16,42 @@ export const workspaceParamSchema = z.object({
 
 export type WorkspaceParam = z.infer<typeof workspaceParamSchema>;
 
+const WORKSPACE_ICON_SET = new Set<string>(WORKSPACE_ICONS);
+
 /**
  * Schema validate body khi tạo mới Workspace
  */
 export const createWorkspaceSchema = z.object({
   name: ruleValidates.requiredString({ max: 255 }),
+  code: z
+    .string({ error: () => t("validation.required", { field: "code" }) })
+    .trim()
+    .transform((val) => val.toUpperCase())
+    .refine((val) => val.length >= 1, {
+      error: () => t("validation.required", { field: "code" }),
+    })
+    .refine((val) => val.length <= WORKSPACE_CODE_MAX_LENGTH, {
+      error: () =>
+        t("workspace.codeMaxLength", { max: WORKSPACE_CODE_MAX_LENGTH }),
+    })
+    .refine((val) => WORKSPACE_CODE_REGEX.test(val), {
+      error: () => t("workspace.invalidCode"),
+    }),
+  icon: z
+    .string()
+    .trim()
+    .refine((val) => WORKSPACE_ICON_SET.has(val), {
+      error: () => t("workspace.invalidIcon"),
+    })
+    .nullish(),
+  color: z
+    .string()
+    .trim()
+    .transform((val) => val.toUpperCase())
+    .refine((val) => HEX_COLOR_REGEX.test(val), {
+      error: () => t("workspace.invalidColor"),
+    })
+    .nullish(),
   type: z.nativeEnum(WorkspaceType),
   area: ruleValidates.positiveNumber(),
   numberOfRooms: ruleValidates.nonNegativeNumber({ int: true }).default(0),

@@ -16,6 +16,10 @@ import { Province } from "./province.js";
 import { Ward } from "./ward.js";
 
 @Entity({ name: "workspaces" })
+@Index("IDX_workspaces_user_code_active", ["userId", "code"], {
+  unique: true,
+  where: '"deletedAt" IS NULL',
+})
 export class Workspace extends Mixin(AuditableTrait, SoftDeletableTrait) {
   @PrimaryGeneratedColumn("uuid")
   id: string;
@@ -39,6 +43,15 @@ export class Workspace extends Mixin(AuditableTrait, SoftDeletableTrait) {
 
   @Column({ type: "varchar", length: 255 })
   name: string;
+
+  @Column({ type: "varchar", length: 6 })
+  code: string;
+
+  @Column({ type: "varchar", length: 50, nullable: true })
+  icon: string | null;
+
+  @Column({ type: "varchar", length: 7, nullable: true })
+  color: string | null;
 
   @Column({ type: "double precision" })
   area: number;

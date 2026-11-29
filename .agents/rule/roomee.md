@@ -65,6 +65,7 @@ _backend/
       index.ts                   # Export startCronJobs() & stopCronJobs()
     entities/                    # Entity TypeORM (PascalCase), kế thừa Mixin(AuditableTrait)
       user.ts
+      workspace.ts               # Khu trọ / Workspace (code 6 ký tự A-Z0-9, unique theo userId khi deletedAt IS NULL, icon, color)
       refreshToken.ts            # Quản lý phiên đăng nhập theo thiết bị & Refresh Token
       persistRedis.ts            # Lưu trữ dữ liệu dự phòng từ Redis (key, value jsonb, ttl, expiredAt)
     locales/                     # vi.json, en.json (từ điển đa ngôn ngữ cho API)
@@ -247,8 +248,11 @@ _backend/
 lib/
   main.dart                      # Bootstrap: nạp preload AppLocalizations, đọc saved locale, bọc LocaleCubit
   core/
-    bloc/locale/
-      locale_cubit.dart          # Quản lý Locale ('vi'/'en'), persist vào FlutterSecureStorage ('app_locale')
+    bloc/
+      locale/
+        locale_cubit.dart          # Quản lý Locale ('vi'/'en'), persist vào FlutterSecureStorage ('app_locale')
+      active_workspace/
+        active_workspace_cubit.dart # Quản lý Workspace đang chọn toàn hệ thống, persist 'active_workspace_id'
     configs/
       app_theme.dart             # DefaultColors, FontSizes, AppTheme
     localization/
@@ -277,21 +281,26 @@ lib/
     validation/                  # Chuẩn hóa validation 2 tầng (ValidationConfig, Validators, FieldRules)
       app_validators.dart
     widgets/                     # UI components chuẩn hóa của Design System
+      app_avatar.dart            # AppAvatar (ảnh imageProvider/imageUrl, icon từ AppIconCatalog, initials, auto fallback)
+      app_badge.dart             # AppBadge (mã ký hiệu, trạng thái, tag phân loại)
       app_button.dart            # AppButton (primary, secondary, outline, isLoading)
       app_text_field.dart        # AppTextField (label, hint, error, prefix/suffix, obscure toggle)
       app_card_select.dart       # AppCardSelect (thẻ chọn vai trò/loại có icon và radio check)
+      app_color_picker.dart      # AppColorPicker (bảng chọn màu swatch tròn + parseHex)
       app_date_picker_field.dart # AppDatePickerField (chọn ngày tháng hiển thị theo định dạng)
       app_dropdown_field.dart    # AppDropdownField (chọn danh mục bottom sheet có search)
+      app_icon_picker.dart       # AppIconCatalog (82 icon), AppIconPicker & AppIconPickerSheet (lọc nhóm + tìm kiếm)
       app_notification.dart      # AppNotification (thông báo SnackBar chuẩn Design System)
       app_segmented_select.dart  # AppSegmentedSelect (chọn nút gạt đơn hoặc .multiple)
-  features/<feature>/            # Feature-first module (ví dụ: auth)
+  features/<feature>/            # Feature-first module (ví dụ: auth, workspace)
     data/                        # datasource, model, repository implementation
     presentation/
       bloc/                      # BLoC / Cubit cho feature
-      screens/                   # login_screen, register_screen, otp_screen, forgot_password_screen, reset_password_screen
+      screens/                   # auth screens, workspace screens (list, detail, form)
+      widgets/                   # WorkspaceSwitcherSheet (sheet chọn workspace từ Bottom Bar)
   utils/
-    constanst.dart               # Hằng số frontend (apiBaseUrl, logoAssetPath, UserRole, Gender)
-    function_helper.dart         # Helper chung
+    constanst.dart               # Hằng số frontend (apiBaseUrl, logoAssetPath, UserRole, Gender, WorkspaceType)
+    function_helper.dart         # Helper chung (formatDate/DateTime, stripDiacritics, suggestShortCode, UpperCaseAlphanumericFormatter)
 assets/
   images/                        # Logo, icon, ảnh tĩnh
   translations/                  # vi.json, en.json (từ điển dịch cho app mobile)
@@ -316,18 +325,22 @@ test/
 - **Bảng màu & kiểu chữ:** Luôn sử dụng `DefaultColors` và `FontSizes` từ `lib/core/configs/app_theme.dart`.
   - Brand colors: `DefaultColors.primary` (`0xFF092E5D` - Navy), `DefaultColors.secondary` (`0xFFED6B25` - Cam).
 - **Quy tắc UI:** Khi phát triển tính năng mới, **bắt buộc ưu tiên tái sử dụng các component chuẩn** trong `lib/core/widgets/` và `lib/core/screens/`:
+  - Avatar / Icon đại diện: `AppAvatar` (ưu tiên `imageProvider`/`imageUrl` $\rightarrow$ `iconKey`/`icon`/`fallbackIcon` $\rightarrow$ `initials`)
+  - Nhãn / Ký hiệu: `AppBadge`
   - Nút bấm: `AppButton`
   - Input: `AppTextField`
   - Lựa chọn vai trò/thẻ: `AppCardSelect`
+  - Chọn màu: `AppColorPicker`
+  - Chọn icon: `AppIconPicker` / `AppIconPickerSheet` (`AppIconCatalog`)
   - Chọn ngày: `AppDatePickerField`
   - Chọn danh mục/dropdown: `AppDropdownField`
   - Lựa chọn phân đoạn/segmented: `AppSegmentedSelect`
   - Thông báo nổi: `AppNotification` (`.showSuccess`, `.showError`, `.showWarning`, `.showInfo`)
   - Loading Overlay: `LoadingScreen` (imperative qua `.show(context)` / `context.showLoading()`, `.hide(context)`) và `LoadingOverlay(isLoading: ..., child: ...)` (declarative wrapper).
-- **Bottom Navigation Bar:**
+- **Bottom Navigation Bar & Workspace Switcher:**
   - Định nghĩa model item: `AppNavItem` (`lib/core/types/app_nav_item.dart`).
   - Danh sách hằng số dùng chung trong `lib/utils/constanst.dart`:
-    - `landlordNavItems` (5 items: Trang chủ, Workspace, Quản lý trọ, Nhắn tin, Menu).
+    - `landlordNavItems` (5 items: Trang chủ, Workspace, Quản lý trọ, Nhắn tin, Menu). Trong đó mục **Workspace** (index `1`) trên `LandlordScreen` đóng vai trò nút mở `WorkspaceSwitcherSheet` (hiển thị icon + mã ký hiệu của workspace đang active kèm mũi tên lên, không gắn cố định `ListWorkspaceScreen` làm tab thường trực). Option đầu tiên trong sheet là **"Xem tất cả"** (điều hướng tới `ListWorkspaceScreen`); khi chọn 1 workspace sẽ lưu qua `ActiveWorkspaceCubit` và tự chuyển sang tab **Quản lý trọ** (index `2`).
     - `tenantNavItems` (4 items: Trang chủ, Trọ của tôi, Nhắn tin, Menu).
   - Tái sử dụng `BottomNavigationBar(type: BottomNavigationBarType.fixed)` map trực tiếp từ danh sách trên kèm `label: t(item.labelKey)`.
 - **Xử lý Loading toàn màn hình:** Đối với các tác vụ async / submit form (như Đăng nhập, Đăng ký, Xác thực OTP,...), **bắt buộc dùng `LoadingOverlay`** bọc màn hình (hoặc `LoadingScreen.show(context)`). Lớp phủ này hiển thị indicator chuẩn Design System, khóa toàn bộ tương tác chạm và vô hiệu hóa nút back (`PopScope(canPop: false)`), chống hiện tượng submit đúp. Không lồng thêm spinner con trên `AppButton(isLoading: true)` khi đã dùng `LoadingOverlay` để tránh lặp 2 vòng xoay cùng lúc.
@@ -335,6 +348,7 @@ test/
 
 ### 4.4 State Management & Điều hướng
 - Quản lý state theo `flutter_bloc` (`Bloc` cho luồng nghiệp vụ phức tạp, `Cubit` cho state đơn giản).
+- **Workspace đang làm việc (`ActiveWorkspaceCubit`):** Khai báo ở `MyApp` (`lib/main.dart`), lưu `active_workspace_id` trong `FlutterSecureStorage` (tự chọn workspace đầu tiên nếu chưa có) và tự gọi `clear()` khi `AuthBloc` emit `Unauthenticated` lúc đăng xuất. Mọi widget test render `LandlordScreen` phải cung cấp `ActiveWorkspaceCubit` trong `MultiBlocProvider`.
 - Điều hướng khai báo tập trung tại `lib/core/router/app_router.dart` qua `GoRouter`. Đặt route path trong `AppRoutes`.
 - **Cơ chế điều phối tự động (Wrapper Router Dispatcher) & Stale-While-Revalidate:**
   - Điểm khởi đầu mặc định của ứng dụng (`initialLocation`): **`AppRoutes.wrapper`** (`WrapperScreen`).
@@ -371,12 +385,12 @@ test/
 ### 4.5 Chuẩn hoá Validation (Mobile)
 - Toàn bộ validation phía client đặt tập trung tại `lib/core/validation/app_validators.dart`.
 - **Kiến trúc 2 tầng:**
-  - `ValidationConfig`: Chứa các hằng số validate và regex dùng chung (`emailMax: 255`, `passwordMin: 8`, `passwordMax: 255`, `fullNameMax: 100`, `bioMax: 500`, `otpLength: 6`, Regex `email`, `vnPhone`). **Bắt buộc giữ đồng bộ tuyệt đối** với backend (`_backend/src/utils/ruleValidate.ts` và `<module>Schema.ts`).
+  - `ValidationConfig`: Chứa các hằng số validate và regex dùng chung (`emailMax: 255`, `passwordMin: 8`, `passwordMax: 255`, `fullNameMax: 100`, `bioMax: 500`, `otpLength: 6`, `workspaceCodeMax: 6`, Regex `email`, `vnPhone`, `workspaceCode`). **Bắt buộc giữ đồng bộ tuyệt đối** với backend (`_backend/src/utils/ruleValidate.ts`, `_backend/src/utils/constanst.ts` và `<module>Schema.ts`).
   - **Tầng 1 — `Validators` (Rule nguyên tử):** Mỗi hàm chỉ kiểm tra 1 điều kiện (`compose`, `required`, `requiredValue`, `minLength`, `maxLength`, `pattern`, `email`, `vnPhone`, `digits`, `matches`).
     - Quy ước (giống `.optional()` của Zod): Mọi rule, trừ `required`, đều bỏ qua giá trị rỗng/null. Muốn bắt buộc thì ghép thêm `required()`.
     - Message lỗi được dịch động lúc validate (`t(messageKey, params)`), hỗ trợ param nội suy (`{min}`, `{max}`).
     - `compose`: Chạy lần lượt các rule và dừng lại ở lỗi đầu tiên.
-  - **Tầng 2 — `FieldRules` (Rule theo từng loại field):** Tương đương `ruleValidates.*` phía backend. Cung cấp sẵn: `email({required})`, `password()`, `loginPassword()`, `confirmPassword()`, `phone({required})`, `fullName({required})`, `bio()`, `otp()`.
+  - **Tầng 2 — `FieldRules` (Rule theo từng loại field):** Tương đương `ruleValidates.*` phía backend. Cung cấp sẵn: `email({required})`, `password()`, `loginPassword()`, `confirmPassword()`, `phone({required})`, `fullName({required})`, `bio()`, `otp()`, `workspaceCode({required})`.
 - **Quy tắc áp dụng:**
   - Mọi màn hình form/input (Screen/Widget) **bắt buộc ưu tiên dùng `FieldRules`** thay vì tự viết logic validate inline.
   - Với các trường chọn lựa đơn giản (dropdown, date picker, v.v.): dùng `Validators.required()`.

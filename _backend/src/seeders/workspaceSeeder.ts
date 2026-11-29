@@ -2,7 +2,11 @@ import { DataSource } from "typeorm";
 import { Workspace } from "../entities/workspace.js";
 import { User } from "../entities/user.js";
 import { Ward } from "../entities/ward.js";
-import { WorkspaceType } from "../utils/constanst.js";
+import {
+  WORKSPACE_COLORS,
+  WORKSPACE_ICONS,
+  WorkspaceType,
+} from "../utils/constanst.js";
 import type { ISeeder } from "./index.js";
 
 export class WorkspaceSeeder implements ISeeder {
@@ -331,6 +335,9 @@ export class WorkspaceSeeder implements ISeeder {
       const ws = new Workspace();
       ws.userId = landlord.id;
       ws.name = template.name;
+      ws.code = `KT${String(idx + 1).padStart(3, "0")}`;
+      ws.icon = WORKSPACE_ICONS[idx % WORKSPACE_ICONS.length];
+      ws.color = WORKSPACE_COLORS[idx % WORKSPACE_COLORS.length];
       ws.type = template.type;
       ws.area = template.area;
       ws.numberOfRooms = template.numberOfRooms;

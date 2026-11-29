@@ -56,6 +56,11 @@
     "onlyLandlordCanCreate": "Chỉ có chủ trọ mới có quyền tạo khu trọ mới.",
     "provinceNotFound": "Tỉnh/Thành phố không tồn tại.",
     "wardNotFound": "Phường/Xã không tồn tại.",
-    "wardNotInProvince": "Phường/Xã không thuộc Tỉnh/Thành phố đã chọn."
+    "wardNotInProvince": "Phường/Xã không thuộc Tỉnh/Thành phố đã chọn.",
+    "codeAlreadyExists": "Mã kí hiệu \"{code}\" đã được sử dụng cho một khu trọ khác.",
+    "codeMaxLength": "Mã kí hiệu chỉ được tối đa {max} ký tự.",
+    "invalidCode": "Mã kí hiệu chỉ gồm chữ cái in hoa (A-Z) và số (0-9).",
+    "invalidIcon": "Icon đại diện không hợp lệ.",
+    "invalidColor": "Mã màu không hợp lệ (định dạng #RRGGBB)."
   }
 }

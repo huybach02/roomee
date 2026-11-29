@@ -16,6 +16,7 @@ import {
 
 const WORKSPACE_SEARCH_FIELDS = [
   "workspace.name",
+  "workspace.code",
   "workspace.address",
   "workspace.contactName",
   "workspace.contactPhone",
@@ -33,6 +34,7 @@ const WORKSPACE_FILTER_SCHEMA: FilterSchema<WorkspaceQueryDto> = {
 const WORKSPACE_SORT_MAP: Record<string, string> = {
   createdAt: "workspace.createdAt",
   name: "workspace.name",
+  code: "workspace.code",
   area: "workspace.area",
   numberOfRooms: "workspace.numberOfRooms",
 };
@@ -103,6 +105,26 @@ export class WorkspaceService {
     return workspace;
   }
 
+  private async ensureUniqueCode(
+    userId: string,
+    code: string,
+    excludeId?: string,
+  ): Promise<void> {
+    const qb = this.workspaceRepository
+      .createQueryBuilder("workspace")
+      .where("workspace.userId = :userId", { userId })
+      .andWhere("workspace.code = :code", { code });
+
+    if (excludeId) {
+      qb.andWhere("workspace.id != :excludeId", { excludeId });
+    }
+
+    const exists = await qb.getExists();
+    if (exists) {
+      throw AppError.conflict(t("workspace.codeAlreadyExists", { code }));
+    }
+  }
+
   public async createWorkspace(
     userId: string,
     dto: CreateWorkspaceDto,
@@ -114,6 +136,8 @@ export class WorkspaceService {
     if (user.role !== UserRole.LANDLORD && user.role !== UserRole.ADMIN) {
       throw AppError.forbidden(t("workspace.onlyLandlordCanCreate"));
     }
+
+    await this.ensureUniqueCode(userId, dto.code);
 
     const province = await this.provinceRepository.findOneBy({
       id: dto.provinceId,
@@ -133,6 +157,9 @@ export class WorkspaceService {
     const workspace = this.workspaceRepository.create({
       userId,
       name: dto.name,
+      code: dto.code,
+      icon: dto.icon ?? null,
+      color: dto.color ?? null,
       type: dto.type,
       area: dto.area,
       numberOfRooms: dto.numberOfRooms ?? 0,
@@ -167,6 +194,10 @@ export class WorkspaceService {
 
     if (userRole !== UserRole.ADMIN && workspace.userId !== userId) {
       throw AppError.forbidden(t("workspace.forbidden"));
+    }
+
+    if (dto.code && dto.code !== workspace.code) {
+      await this.ensureUniqueCode(workspace.userId, dto.code, workspace.id);
     }
 
     const targetProvinceId = dto.provinceId ?? workspace.provinceId;

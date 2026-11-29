@@ -3,11 +3,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:roomee/core/bloc/active_workspace/active_workspace_cubit.dart';
 import 'package:roomee/core/bloc/locale/locale_cubit.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/landlord_screen.dart';
+import 'package:roomee/core/widgets/app_color_picker.dart';
+import 'package:roomee/core/widgets/app_icon_picker.dart';
 import 'package:roomee/core/widgets/filter/app_search_app_bar.dart';
 import 'package:roomee/features/auth/data/auth_dto.dart';
 import 'package:roomee/features/auth/data/auth_repository.dart';
@@ -19,7 +22,9 @@ import 'package:roomee/features/workspace/presentation/screens/detail_workspace_
 import 'package:roomee/features/workspace/presentation/screens/list_workspace_screen.dart';
 import 'package:roomee/features/workspace/presentation/screens/workspace_form_screen.dart';
 import 'package:roomee/features/workspace/presentation/screens/workspace_screen.dart';
+import 'package:roomee/features/workspace/presentation/widgets/workspace_switcher_sheet.dart';
 import 'package:roomee/utils/constanst.dart';
+import 'package:roomee/utils/function_helper.dart';
 
 class _FakeAuthRepo implements IAuthRepository {
   @override
@@ -127,6 +132,7 @@ Widget _buildTestApp({
   required Widget child,
   AuthBloc? authBloc,
   WorkspaceBloc? workspaceBloc,
+  ActiveWorkspaceCubit? activeWorkspaceCubit,
 }) {
   return MultiBlocProvider(
     providers: [
@@ -138,6 +144,14 @@ Widget _buildTestApp({
         BlocProvider<WorkspaceBloc>.value(value: workspaceBloc)
       else
         BlocProvider<WorkspaceBloc>(create: (_) => WorkspaceBloc()),
+      if (activeWorkspaceCubit != null)
+        BlocProvider<ActiveWorkspaceCubit>.value(value: activeWorkspaceCubit)
+      else
+        BlocProvider<ActiveWorkspaceCubit>(
+          create: (_) => ActiveWorkspaceCubit(
+            repository: _FakeWorkspaceRepo(workspaces: const []),
+          ),
+        ),
       if (authBloc != null)
         BlocProvider<AuthBloc>.value(value: authBloc)
       else
@@ -380,8 +394,43 @@ void main() {
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
     });
 
-    testWidgets('tapping Workspace item in LandlordScreen switches tab and displays WorkspaceScreen with FAB',
+    testWidgets(
+        'tapping Workspace item in LandlordScreen opens switcher sheet, selects workspace to switch to Manage Rentals, and opens ListWorkspaceScreen via See All',
         (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      const ws1 = WorkspaceModel(
+        id: 'ws-1',
+        userId: 'user-1',
+        name: 'Nhà trọ Minh Khai',
+        code: 'KT001',
+        icon: 'apartment',
+        color: '#092E5D',
+        area: 120,
+        numberOfRooms: 10,
+        provinceId: 1,
+        wardId: 1,
+        address: '45 Minh Khai',
+        contactName: 'Bác Chủ',
+        contactPhone: '0901234567',
+        status: 1,
+      );
+      const ws2 = WorkspaceModel(
+        id: 'ws-2',
+        userId: 'user-1',
+        name: 'Chung cư mini Cầu Giấy',
+        code: 'KT002',
+        icon: 'home',
+        color: '#ED6B25',
+        area: 200,
+        numberOfRooms: 15,
+        provinceId: 1,
+        wardId: 1,
+        address: '12 Cầu Giấy',
+        contactName: 'Bác Chủ',
+        contactPhone: '0901234567',
+        status: 0,
+      );
+
       final fakeAuth = _FakeAuthRepo();
       final authBloc = AuthBloc(authRepository: fakeAuth);
       authBloc.emit(
@@ -395,6 +444,10 @@ void main() {
         ),
       );
 
+      final fakeWsRepo = _FakeWorkspaceRepo(workspaces: [ws1, ws2]);
+      final activeWorkspaceCubit = ActiveWorkspaceCubit(repository: fakeWsRepo);
+      addTearDown(activeWorkspaceCubit.close);
+      addTearDown(authBloc.close);
       final router = createAppRouter(initialLocation: AppRoutes.landlord);
 
       await tester.pumpWidget(
@@ -405,7 +458,10 @@ void main() {
             ),
             BlocProvider<GeneralBloc>(create: (_) => GeneralBloc()),
             BlocProvider<WorkspaceBloc>(
-              create: (_) => WorkspaceBloc(repository: _FakeWorkspaceRepo(workspaces: [])),
+              create: (_) => WorkspaceBloc(repository: fakeWsRepo),
+            ),
+            BlocProvider<ActiveWorkspaceCubit>.value(
+              value: activeWorkspaceCubit,
             ),
             BlocProvider<AuthBloc>.value(value: authBloc),
           ],
@@ -425,39 +481,149 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(LandlordScreen), findsOneWidget);
+      // Bình thường ListWorkspaceScreen không hiển thị sẵn trong tab
+      expect(find.byType(ListWorkspaceScreen), findsNothing);
 
-      // Nhấn vào item Workspace trên Bottom Navigation Bar
-      final workspaceNavItem = find.text('Workspace');
-      expect(workspaceNavItem, findsOneWidget);
+      // Mặc định tự chọn workspace đầu tiên (KT001) trên Bottom Bar
+      expect(find.text('KT001'), findsOneWidget);
 
-      await tester.tap(workspaceNavItem);
+      // Nhấn vào item Workspace (KT001) trên Bottom Navigation Bar -> mở WorkspaceSwitcherSheet
+      await tester.tap(find.text('KT001'));
       await tester.pumpAndSettle();
 
-      // Xác nhận LandlordScreen và BottomNavigationBar vẫn hiển thị cố định
-      expect(find.byType(LandlordScreen), findsOneWidget);
-      expect(find.byType(BottomNavigationBar), findsOneWidget);
+      expect(find.byType(WorkspaceSwitcherSheet), findsOneWidget);
+      expect(find.text(t('workspaceSeeAllOption')), findsOneWidget);
+      expect(find.text('Nhà trọ Minh Khai'), findsOneWidget);
+      expect(find.text('Chung cư mini Cầu Giấy'), findsOneWidget);
+      expect(find.text(t('workspaceStatusInactive')), findsOneWidget);
 
-      // Xác nhận view ở giữa đã đổi sang WorkspaceScreen và có nút FAB
-      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      // Chọn KT002 -> đóng sheet, cập nhật bottom bar thành KT002 và chuyển sang tab Quản lý trọ
+      await tester.tap(find.text('Chung cư mini Cầu Giấy'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WorkspaceSwitcherSheet), findsNothing);
+      expect(find.text('KT002'), findsWidgets);
+      expect(find.text(t('navManageRentals')), findsWidgets);
+
+      // Mở lại sheet và bấm "Xem tất cả" -> mở ListWorkspaceScreen có nút Back
+      await tester.tap(find.text('KT002').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(WorkspaceSwitcherSheet), findsOneWidget);
+
+      await tester.tap(find.text(t('workspaceSeeAllOption')));
+      await tester.pumpAndSettle();
+
       expect(find.byType(ListWorkspaceScreen), findsOneWidget);
       expect(find.byType(FloatingActionButton), findsOneWidget);
 
-      // Nhấn vào nút FAB -> mở WorkspaceFormScreen đè lên màn hình hiện tại
-      await tester.tap(find.byType(FloatingActionButton));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(WorkspaceFormScreen), findsOneWidget);
-
-      // Nhấn nút Back trên AppBar của WorkspaceFormScreen -> quay lại WorkspaceScreen
+      // Nhấn nút Back -> quay lại LandlordScreen
       final backButton = find.byIcon(Icons.arrow_back_ios_new);
       expect(backButton, findsOneWidget);
-
       await tester.tap(backButton);
       await tester.pumpAndSettle();
 
-      expect(find.byType(WorkspaceFormScreen), findsNothing);
-      expect(find.byType(WorkspaceScreen), findsOneWidget);
-      expect(find.byType(BottomNavigationBar), findsOneWidget);
+      expect(find.byType(ListWorkspaceScreen), findsNothing);
+      expect(find.byType(LandlordScreen), findsOneWidget);
+    });
+
+    testWidgets('WorkspaceSwitcherSheet auto-scrolls to the active workspace in a long list',
+        (tester) async {
+      FlutterSecureStorage.setMockInitialValues({
+        'active_workspace_id': 'ws-20',
+      });
+      final manyWorkspaces = List.generate(
+        25,
+        (i) => WorkspaceModel(
+          id: 'ws-${i + 1}',
+          userId: 'user-1',
+          name: 'Khu trọ số ${i + 1}',
+          code: 'KT${(i + 1).toString().padLeft(3, '0')}',
+          area: 100,
+          numberOfRooms: 10,
+          provinceId: 1,
+          wardId: 1,
+          address: 'Địa chỉ ${i + 1}',
+          contactName: 'Chủ trọ',
+          contactPhone: '0901234567',
+        ),
+      );
+
+      final fakeWsRepo = _FakeWorkspaceRepo(workspaces: manyWorkspaces);
+      final activeWorkspaceCubit = ActiveWorkspaceCubit(repository: fakeWsRepo);
+      addTearDown(activeWorkspaceCubit.close);
+      await activeWorkspaceCubit.loadWorkspaces();
+
+      expect(activeWorkspaceCubit.state.activeWorkspace?.id, 'ws-20');
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          activeWorkspaceCubit: activeWorkspaceCubit,
+          child: Builder(
+            builder: (context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => WorkspaceSwitcherSheet.show(context),
+                child: const Text('Open Switcher'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open Switcher'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WorkspaceSwitcherSheet), findsOneWidget);
+      // Item thứ 20 (KT020) phải được tự động scroll vào vùng nhìn thấy
+      expect(find.text('Khu trọ số 20'), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    });
+
+    testWidgets('Manage Rentals tab shows empty state with Select Workspace button when no workspace is selected',
+        (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final authBloc = AuthBloc(authRepository: _FakeAuthRepo());
+      authBloc.emit(
+        const Authenticated(
+          token: 'fake_tok',
+          user: UserModel(
+            id: '1',
+            email: 'landlord@roomee.vn',
+            role: UserRole.landlord,
+          ),
+        ),
+      );
+
+      final fakeWsRepo = _FakeWorkspaceRepo(workspaces: const []);
+      final activeWorkspaceCubit = ActiveWorkspaceCubit(repository: fakeWsRepo);
+      addTearDown(activeWorkspaceCubit.close);
+      addTearDown(authBloc.close);
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          child: const LandlordScreen(),
+          authBloc: authBloc,
+          activeWorkspaceCubit: activeWorkspaceCubit,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Bottom bar hiển thị nhãn mặc định "Workspace" khi chưa có khu trọ nào
+      expect(find.text(t('navWorkspace')), findsOneWidget);
+
+      // Chuyển sang tab Quản lý trọ
+      await tester.tap(find.text(t('navManageRentals')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(t('noWorkspaceSelectedTitle')), findsOneWidget);
+      expect(find.text(t('selectWorkspaceButton')), findsOneWidget);
+
+      // Nhấn nút "Chọn khu trọ" -> mở WorkspaceSwitcherSheet
+      await tester.tap(find.text(t('selectWorkspaceButton')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WorkspaceSwitcherSheet), findsOneWidget);
+      expect(find.text(t('workspaceSeeAllOption')), findsOneWidget);
     });
 
     testWidgets('WorkspaceFormScreen in create mode renders form fields properly', (tester) async {
@@ -467,6 +633,9 @@ void main() {
       expect(find.byType(WorkspaceFormScreen), findsOneWidget);
       expect(find.text(t('createWorkspaceTitle')), findsOneWidget);
       expect(find.text(t('fields.workspaceName')), findsOneWidget);
+      expect(find.text(t('fields.workspaceCode')), findsOneWidget);
+      expect(find.text(t('fields.workspaceIcon')), findsOneWidget);
+      expect(find.text(t('fields.workspaceColor')), findsOneWidget);
       expect(find.text(t('fields.workspaceType')), findsOneWidget);
       expect(find.text(t('fields.workspaceArea')), findsOneWidget);
       expect(find.text(t('fields.numberOfRooms')), findsOneWidget);
@@ -535,6 +704,9 @@ void main() {
         id: 'ws-1',
         userId: 'user-1',
         name: 'Nhà trọ Đã Có Sẵn',
+        code: 'NTDCS',
+        icon: 'star',
+        color: '#ED6B25',
         type: WorkspaceType.dormitory,
         area: 85.5,
         numberOfRooms: 6,
@@ -557,12 +729,54 @@ void main() {
       expect(find.byType(WorkspaceFormScreen), findsOneWidget);
       expect(find.text(t('editWorkspaceTitle')), findsOneWidget);
       expect(find.text(t('common.saveChanges')), findsOneWidget);
-      expect(find.text('Nhà trọ Đã Có Sẵn'), findsOneWidget);
+      expect(find.text('Nhà trọ Đã Có Sẵn'), findsWidgets);
+      expect(find.text('NTDCS'), findsWidgets);
       expect(find.text('85.5'), findsOneWidget);
       expect(find.text('6'), findsOneWidget);
       expect(find.text('77 Xã Đàn'), findsOneWidget);
       expect(find.text('Anh Quản Lý'), findsOneWidget);
       expect(find.text('0912345678'), findsWidgets);
+    });
+
+    test('FunctionHelper.suggestShortCode and UpperCaseAlphanumericFormatter work properly', () {
+      expect(FunctionHelper.suggestShortCode('Nhà trọ Minh Khai'), 'NTMK');
+      expect(FunctionHelper.suggestShortCode('Chung cư mini Cầu Giấy Skyline'), 'CCMCGS');
+      expect(FunctionHelper.suggestShortCode('Test 1'), 'T1');
+      expect(FunctionHelper.suggestShortCode('Skyline'), 'SKYLIN');
+      expect(FunctionHelper.suggestShortCode('   '), '');
+      expect(FunctionHelper.stripDiacritics('Đà Nẵng'), 'Da Nang');
+
+      const formatter = UpperCaseAlphanumericFormatter(maxLength: 6);
+      final formatted = formatter.formatEditUpdate(
+        TextEditingValue.empty,
+        const TextEditingValue(text: 'đà-nẵng 123'),
+      );
+      expect(formatted.text, 'DANANG');
+    });
+
+    testWidgets('WorkspaceFormScreen auto-suggests code from name and opens icon picker sheet', (tester) async {
+      await tester.pumpWidget(_buildTestApp(child: const WorkspaceFormScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppIconPicker), findsOneWidget);
+      expect(find.byType(AppColorPicker), findsOneWidget);
+
+      final nameField = find.widgetWithText(TextFormField, t('fields.workspaceName'));
+      await tester.enterText(nameField, 'Nhà trọ Cầu Giấy');
+      await tester.pumpAndSettle();
+
+      expect(find.text('NTCG'), findsWidgets);
+
+      // Mở bottom sheet chọn icon đầy đủ
+      final seeAllFinder = find.text(
+        t('workspaceSeeAllIcons', {'count': '${AppIconCatalog.icons.length}'}),
+      );
+      await tester.ensureVisible(seeAllFinder);
+      await tester.tap(seeAllFinder);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppIconPickerSheet), findsOneWidget);
+      expect(find.text(t('workspacePickIconTitle')), findsOneWidget);
     });
 
     test('WorkspaceBloc loads first page and appends data on WorkspaceLoadMoreEvent', () async {

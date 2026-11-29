@@ -29,6 +29,18 @@ enum WorkspaceType {
   final String value;
   const WorkspaceType(this.value);
 
+  String get defaultIconKey => switch (this) {
+        WorkspaceType.apartmentMiniHouse => 'apartment',
+        WorkspaceType.dormitory => 'hotel',
+        WorkspaceType.rentedRoom => 'meeting_room',
+      };
+
+  IconData get defaultIcon => switch (this) {
+        WorkspaceType.apartmentMiniHouse => Icons.apartment_outlined,
+        WorkspaceType.dormitory => Icons.hotel_outlined,
+        WorkspaceType.rentedRoom => Icons.meeting_room_outlined,
+      };
+
   static WorkspaceType fromValue(String? value) =>
       values.firstWhere((e) => e.value == value, orElse: () => rentedRoom);
 }

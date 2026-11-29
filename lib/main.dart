@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
+import 'package:roomee/core/bloc/active_workspace/active_workspace_cubit.dart';
 import 'package:roomee/core/bloc/locale/locale_cubit.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
@@ -49,6 +50,7 @@ class MyApp extends StatefulWidget {
   final AuthBloc? authBloc;
   final GeneralBloc? generalBloc;
   final WorkspaceBloc? workspaceBloc;
+  final ActiveWorkspaceCubit? activeWorkspaceCubit;
 
   const MyApp({
     super.key,
@@ -57,6 +59,7 @@ class MyApp extends StatefulWidget {
     this.authBloc,
     this.generalBloc,
     this.workspaceBloc,
+    this.activeWorkspaceCubit,
   });
 
   @override
@@ -65,12 +68,15 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final AuthBloc _authBloc;
+  late final ActiveWorkspaceCubit _activeWorkspaceCubit;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _authBloc = widget.authBloc ?? (AuthBloc()..add(const AuthCheckEvent()));
+    _activeWorkspaceCubit =
+        widget.activeWorkspaceCubit ?? ActiveWorkspaceCubit();
   }
 
   @override
@@ -97,9 +103,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         ),
         BlocProvider(create: (_) => widget.generalBloc ?? GeneralBloc()),
         BlocProvider(create: (_) => widget.workspaceBloc ?? WorkspaceBloc()),
+        BlocProvider.value(value: _activeWorkspaceCubit),
         BlocProvider.value(value: _authBloc),
       ],
-      child: BlocBuilder<LocaleCubit, Locale>(
+      child: BlocListener<AuthBloc, AuthState>(
+        listener: (context, state) {
+          if (state is Unauthenticated) {
+            _activeWorkspaceCubit.clear();
+          }
+        },
+        child: BlocBuilder<LocaleCubit, Locale>(
         builder: (context, locale) {
           return MaterialApp.router(
             debugShowCheckedModeBanner: false,
@@ -115,6 +128,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             routerConfig: widget.router ?? appRouter,
           );
         },
+      ),
       ),
     );
   }

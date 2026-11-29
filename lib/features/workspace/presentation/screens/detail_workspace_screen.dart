@@ -6,6 +6,8 @@ import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/loading_screen.dart';
+import 'package:roomee/core/widgets/app_avatar.dart';
+import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/features/workspace/presentation/bloc/workspace_bloc.dart';
@@ -39,17 +41,6 @@ class _DetailWorkspaceScreenState extends State<DetailWorkspaceScreen> {
         return t('workspaceTypeDormitory');
       case WorkspaceType.rentedRoom:
         return t('workspaceTypeRentedRoom');
-    }
-  }
-
-  IconData _getWorkspaceTypeIcon(WorkspaceType type) {
-    switch (type) {
-      case WorkspaceType.apartmentMiniHouse:
-        return Icons.apartment_outlined;
-      case WorkspaceType.dormitory:
-        return Icons.hotel_outlined;
-      case WorkspaceType.rentedRoom:
-        return Icons.meeting_room_outlined;
     }
   }
 
@@ -238,20 +229,13 @@ class _DetailWorkspaceScreenState extends State<DetailWorkspaceScreen> {
                       ),
                       child: Row(
                         children: [
-                          Container(
-                            width: 56,
-                            height: 56,
-                            decoration: BoxDecoration(
-                              color: DefaultColors.primary.withValues(
-                                alpha: 0.08,
-                              ),
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Icon(
-                              _getWorkspaceTypeIcon(_workspace.type),
-                              size: 32,
-                              color: DefaultColors.primary,
-                            ),
+                          AppAvatar(
+                            iconKey: _workspace.icon,
+                            colorHex: _workspace.color,
+                            fallbackIcon: _workspace.type.defaultIcon,
+                            size: 56,
+                            iconSize: 32,
+                            borderRadius: 16,
                           ),
                           const SizedBox(width: 16),
                           Expanded(
@@ -270,7 +254,15 @@ class _DetailWorkspaceScreenState extends State<DetailWorkspaceScreen> {
                                 Wrap(
                                   spacing: 8,
                                   runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
+                                    if (_workspace.code.isNotEmpty)
+                                      AppBadge(
+                                        text: _workspace.code,
+                                        colorHex: _workspace.color,
+                                        fontSize: FontSizes.small,
+                                        uppercase: true,
+                                      ),
                                     Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 10,
@@ -331,6 +323,12 @@ class _DetailWorkspaceScreenState extends State<DetailWorkspaceScreen> {
                     _buildSection(
                       title: t('basicInfo'),
                       children: [
+                        if (_workspace.code.isNotEmpty)
+                          _buildInfoRow(
+                            t('fields.workspaceCode'),
+                            _workspace.code,
+                            icon: Icons.tag_rounded,
+                          ),
                         _buildInfoRow(
                           t('fields.workspaceArea'),
                           '${_workspace.area} m²',

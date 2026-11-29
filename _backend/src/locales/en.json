@@ -56,6 +56,11 @@
     "onlyLandlordCanCreate": "Only landlords are allowed to create workspaces.",
     "provinceNotFound": "Province not found.",
     "wardNotFound": "Ward not found.",
-    "wardNotInProvince": "Ward does not belong to the selected province."
+    "wardNotInProvince": "Ward does not belong to the selected province.",
+    "codeAlreadyExists": "Workspace code \"{code}\" is already in use.",
+    "codeMaxLength": "Workspace code must be at most {max} characters.",
+    "invalidCode": "Workspace code may only contain uppercase letters (A-Z) and numbers (0-9).",
+    "invalidIcon": "Invalid workspace icon.",
+    "invalidColor": "Invalid color format (expected #RRGGBB)."
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:roomee/core/bloc/active_workspace/active_workspace_cubit.dart';
 import 'package:roomee/core/bloc/locale/locale_cubit.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
@@ -13,6 +14,7 @@ import 'package:roomee/core/screens/tenant_screen.dart';
 import 'package:roomee/features/auth/data/auth_dto.dart';
 import 'package:roomee/features/auth/data/auth_repository.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:roomee/features/workspace/data/workspace_repository.dart';
 import 'package:roomee/features/workspace/presentation/bloc/workspace_bloc.dart';
 import 'package:roomee/utils/constanst.dart';
 
@@ -75,6 +77,36 @@ class _FakeAuthRepo implements IAuthRepository {
       const AuthData(token: 'token', code: null);
 }
 
+class _FakeWorkspaceRepo implements IWorkspaceRepository {
+  @override
+  Future<PaginationModel<WorkspaceModel>> getWorkspaces({
+    Map<String, dynamic>? queryParameters,
+  }) async =>
+      const PaginationModel(
+        data: [],
+        total: 0,
+        page: 1,
+        limit: 20,
+        totalPages: 1,
+      );
+
+  @override
+  Future<WorkspaceModel> getWorkspaceById(String id) =>
+      throw UnimplementedError();
+
+  @override
+  Future<WorkspaceModel> createWorkspace(Map<String, dynamic> data) =>
+      throw UnimplementedError();
+
+  @override
+  Future<WorkspaceModel> updateWorkspace(
+          String id, Map<String, dynamic> data) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> deleteWorkspace(String id) async {}
+}
+
 void main() {
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -98,6 +130,11 @@ void main() {
         BlocProvider<AuthBloc>.value(value: authBloc),
         BlocProvider<LocaleCubit>(create: (_) => LocaleCubit()),
         BlocProvider<WorkspaceBloc>(create: (_) => WorkspaceBloc()),
+        BlocProvider<ActiveWorkspaceCubit>(
+          create: (_) => ActiveWorkspaceCubit(
+            repository: _FakeWorkspaceRepo(),
+          ),
+        ),
       ],
       child: MaterialApp.router(
         locale: const Locale('vi'),
