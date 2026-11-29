@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:dio/dio.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
@@ -8,7 +10,15 @@ abstract class IGeneralRepository {
   Future<List<WardModel>> getWardsByProvince(int provinceId);
 }
 
-class GeneralRepository implements IGeneralRepository {
+abstract class IImageUploadRepository {
+  Future<List<ImageModel>> uploadImages(
+    List<File> files, {
+    String? workspaceId,
+    ProgressCallback? onSendProgress,
+  });
+}
+
+class GeneralRepository implements IGeneralRepository, IImageUploadRepository {
   final GeneralRemoteDataSource _remoteDataSource;
 
   GeneralRepository({GeneralRemoteDataSource? remoteDataSource})
@@ -29,6 +39,26 @@ class GeneralRepository implements IGeneralRepository {
   @override
   Future<List<WardModel>> getWardsByProvince(int provinceId) async {
     final response = await _remoteDataSource.getWardsByProvince(provinceId);
+
+    final data = response.data;
+    if (data == null) {
+      throw ServerException(message: t('errors.invalidServerResponse'));
+    }
+
+    return data;
+  }
+
+  @override
+  Future<List<ImageModel>> uploadImages(
+    List<File> files, {
+    String? workspaceId,
+    ProgressCallback? onSendProgress,
+  }) async {
+    final response = await _remoteDataSource.uploadImages(
+      files,
+      workspaceId: workspaceId,
+      onSendProgress: onSendProgress,
+    );
 
     final data = response.data;
     if (data == null) {

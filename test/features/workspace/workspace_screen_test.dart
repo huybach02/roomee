@@ -11,6 +11,7 @@ import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/landlord_screen.dart';
 import 'package:roomee/core/widgets/app_color_picker.dart';
 import 'package:roomee/core/widgets/app_icon_picker.dart';
+import 'package:roomee/core/widgets/app_image_picker.dart';
 import 'package:roomee/core/widgets/filter/app_search_app_bar.dart';
 import 'package:roomee/features/auth/data/auth_dto.dart';
 import 'package:roomee/features/auth/data/auth_repository.dart';
@@ -82,6 +83,7 @@ class _FakeAuthRepo implements IAuthRepository {
 class _FakeWorkspaceRepo implements IWorkspaceRepository {
   final List<WorkspaceModel> workspaces;
   final Map<int, PaginationModel<WorkspaceModel>>? pages;
+  Map<String, dynamic>? lastUpdateData;
 
   _FakeWorkspaceRepo({this.workspaces = const [], this.pages});
 
@@ -112,6 +114,7 @@ class _FakeWorkspaceRepo implements IWorkspaceRepository {
 
   @override
   Future<WorkspaceModel> updateWorkspace(String id, Map<String, dynamic> data) async {
+    lastUpdateData = data;
     final existingIndex = workspaces.indexWhere((w) => w.id == id);
     if (existingIndex != -1) {
       final existing = workspaces[existingIndex];
@@ -777,6 +780,105 @@ void main() {
 
       expect(find.byType(AppIconPickerSheet), findsOneWidget);
       expect(find.text(t('workspacePickIconTitle')), findsOneWidget);
+    });
+
+    testWidgets('WorkspaceFormScreen renders optional AppImagePicker and submits without requiring images', (tester) async {
+      final fakeWsRepo = _FakeWorkspaceRepo(workspaces: [
+        const WorkspaceModel(
+          id: 'ws-edit-img',
+          userId: 'user-1',
+          type: WorkspaceType.rentedRoom,
+          name: 'Nhà trọ Hình Ảnh',
+          code: 'NTHA',
+          area: 100,
+          numberOfRooms: 5,
+          provinceId: 1,
+          province: ProvinceModel(
+            id: 1,
+            code: 79,
+            fullName: 'TP HCM',
+            codeName: 'hcm',
+          ),
+          wardId: 10,
+          ward: WardModel(
+            id: 10,
+            code: 1,
+            provinceId: 1,
+            fullName: 'Phường 1',
+            codeName: 'p1',
+          ),
+          address: '123 Đường ABC',
+          contactName: 'Anh A',
+          contactPhone: '0901234567',
+          images: [
+            ImageModel(
+              id: 'img-1',
+              path: 'v1/roomee/a@b.com/NTHA_ws-edit-img/landlord_a@b.com/a.png',
+              url: 'https://example.com/a.png',
+            ),
+          ],
+        ),
+      ]);
+      final wsBloc = WorkspaceBloc(repository: fakeWsRepo);
+      addTearDown(wsBloc.close);
+
+      // Test trực tiếp với GoRouter có route nền để context.pop(true) hoạt động khi submit
+      final router = createAppRouter(initialLocation: AppRoutes.workspace);
+      await tester.pumpWidget(
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<LocaleCubit>(
+              create: (_) => LocaleCubit(storage: const FlutterSecureStorage()),
+            ),
+            BlocProvider<GeneralBloc>(create: (_) => GeneralBloc()),
+            BlocProvider<WorkspaceBloc>.value(value: wsBloc),
+            BlocProvider<ActiveWorkspaceCubit>(
+              create: (_) => ActiveWorkspaceCubit(repository: fakeWsRepo),
+            ),
+            BlocProvider<AuthBloc>(
+              create: (_) => AuthBloc(authRepository: _FakeAuthRepo()),
+            ),
+          ],
+          child: MaterialApp.router(
+            routerConfig: router,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            supportedLocales: const [Locale('vi'), Locale('en')],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      router.push(AppRoutes.editWorkspace, extra: fakeWsRepo.workspaces.first);
+      await tester.pumpAndSettle();
+
+      final pickerFinder = find.byType(AppImagePicker);
+      expect(pickerFinder, findsOneWidget);
+      expect(find.text(t('fields.workspaceImages')), findsOneWidget);
+      expect(
+        find.text(t('imagePickerCount', {'count': '1', 'max': '10'})),
+        findsOneWidget,
+      );
+
+      // Xóa ảnh sẵn có để xác nhận trường ảnh là optional khi submit
+      await tester.ensureVisible(pickerFinder);
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(t('imagePickerCount', {'count': '0', 'max': '10'})),
+        findsOneWidget,
+      );
+
+      final submitBtn = find.widgetWithText(ElevatedButton, t('saveChanges'));
+      await tester.ensureVisible(submitBtn);
+      await tester.tap(submitBtn);
+      await tester.pumpAndSettle();
+
+      expect(fakeWsRepo.lastUpdateData, isNotNull);
+      expect(fakeWsRepo.lastUpdateData?['images'], isEmpty);
     });
 
     test('WorkspaceBloc loads first page and appends data on WorkspaceLoadMoreEvent', () async {

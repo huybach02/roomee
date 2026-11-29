@@ -1,3 +1,4 @@
+import 'package:roomee/core/models/image_model.dart';
 import 'package:roomee/core/models/province_model.dart';
 import 'package:roomee/core/models/ward_model.dart';
 import 'package:roomee/utils/constanst.dart';
@@ -22,6 +23,7 @@ class WorkspaceModel {
   final String contactPhone;
   final String? contactZalo;
   final int status;
+  final List<ImageModel> images;
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final String? createdBy;
@@ -49,6 +51,7 @@ class WorkspaceModel {
     required this.contactPhone,
     this.contactZalo,
     this.status = 1,
+    this.images = const [],
     this.createdAt,
     this.updatedAt,
     this.createdBy,
@@ -58,6 +61,8 @@ class WorkspaceModel {
   });
 
   bool get isActive => status == 1;
+
+  String? get primaryImageUrl => images.isNotEmpty ? images.first.url : null;
 
   factory WorkspaceModel.fromJson(Map<String, dynamic> json) {
     return WorkspaceModel(
@@ -84,6 +89,10 @@ class WorkspaceModel {
       contactPhone: json['contactPhone'] as String? ?? '',
       contactZalo: json['contactZalo'] as String?,
       status: (json['status'] as num?)?.toInt() ?? 1,
+      images: (json['images'] as List<dynamic>?)
+              ?.map((e) => ImageModel.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
       createdAt: json['createdAt'] != null
           ? DateTime.tryParse(json['createdAt'] as String)
           : null,
@@ -120,6 +129,8 @@ class WorkspaceModel {
       'contactPhone': contactPhone,
       if (contactZalo != null) 'contactZalo': contactZalo,
       'status': status,
+      if (images.isNotEmpty)
+        'images': images.map((img) => img.toJson()).toList(),
       if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
       if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
       if (createdBy != null) 'createdBy': createdBy,
@@ -149,6 +160,7 @@ class WorkspaceModel {
     String? contactPhone,
     String? contactZalo,
     int? status,
+    List<ImageModel>? images,
     DateTime? createdAt,
     DateTime? updatedAt,
     String? createdBy,
@@ -176,6 +188,7 @@ class WorkspaceModel {
       contactPhone: contactPhone ?? this.contactPhone,
       contactZalo: contactZalo ?? this.contactZalo,
       status: status ?? this.status,
+      images: images ?? this.images,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       createdBy: createdBy ?? this.createdBy,

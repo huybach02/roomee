@@ -62,5 +62,15 @@
     "invalidCode": "Workspace code may only contain uppercase letters (A-Z) and numbers (0-9).",
     "invalidIcon": "Invalid workspace icon.",
     "invalidColor": "Invalid color format (expected #RRGGBB)."
+  },
+  "upload": {
+    "success": "Images uploaded successfully.",
+    "fileRequired": "Please select at least one image file to upload.",
+    "invalidFileType": "Only JPG, PNG, WEBP, or GIF image files are allowed.",
+    "fileTooLarge": "Each image must not exceed {maxMb}MB.",
+    "tooManyFiles": "You can upload up to {max} images at a time.",
+    "invalidImagePath": "Invalid image path or you do not have permission to use it.",
+    "cloudinaryNotConfigured": "Image storage (Cloudinary) is not configured yet.",
+    "uploadFailed": "Failed to upload image. Please try again later."
   }
 }

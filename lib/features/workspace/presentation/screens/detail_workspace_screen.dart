@@ -9,6 +9,7 @@ import 'package:roomee/core/screens/loading_screen.dart';
 import 'package:roomee/core/widgets/app_avatar.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_confirm_dialog.dart';
+import 'package:roomee/core/widgets/app_image_picker.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/features/workspace/presentation/bloc/workspace_bloc.dart';
 import 'package:roomee/utils/constanst.dart';
@@ -318,6 +319,56 @@ class _DetailWorkspaceScreenState extends State<DetailWorkspaceScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
+
+                    // Hình ảnh khu trọ (nếu có)
+                    if (_workspace.images.isNotEmpty) ...[
+                      _buildSection(
+                        title: t('imagePickerSectionTitle'),
+                        children: [
+                          SizedBox(
+                            height: 104,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: _workspace.images.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 10),
+                              itemBuilder: (context, index) {
+                                final img = _workspace.images[index];
+                                return GestureDetector(
+                                  onTap: () => AppImagePicker.showImagePreview(
+                                    context,
+                                    imageUrl: img.url,
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Container(
+                                      width: 104,
+                                      height: 104,
+                                      decoration: BoxDecoration(
+                                        color: DefaultColors.background,
+                                        border: Border.all(
+                                          color: DefaultColors.border,
+                                        ),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Image.network(
+                                        img.url,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, _, _) => const Icon(
+                                          Icons.broken_image_outlined,
+                                          color: DefaultColors.textHint,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Section 1: Thông tin cơ bản
                     _buildSection(

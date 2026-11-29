@@ -2,12 +2,17 @@ import {
   initCleanExpiredRedisCron,
   stopCleanExpiredRedisCron,
 } from "./cleanExpiredRedisCron.js";
+import {
+  initCleanTempImagesCron,
+  stopCleanTempImagesCron,
+} from "./cleanTempImagesCron.js";
 
 /**
  * Khởi động toàn bộ các cronjob của hệ thống
  */
 export function startCronJobs(): void {
   initCleanExpiredRedisCron();
+  initCleanTempImagesCron();
 }
 
 /**
@@ -15,4 +20,5 @@ export function startCronJobs(): void {
  */
 export function stopCronJobs(): void {
   stopCleanExpiredRedisCron();
+  stopCleanTempImagesCron();
 }

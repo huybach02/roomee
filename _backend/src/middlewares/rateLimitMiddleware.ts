@@ -55,3 +55,9 @@ export const loginRateLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   max: 10,
 });
+
+// Rate limiter cho upload ảnh: tối đa 30 lần / phút
+export const uploadRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 30,
+});

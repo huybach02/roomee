@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ruleValidates } from "../../utils/ruleValidate.js";
 
 export const provinceIdParamSchema = z.object({
   provinceId: z.coerce
@@ -8,3 +9,9 @@ export const provinceIdParamSchema = z.object({
 });
 
 export type ProvinceIdParam = z.infer<typeof provinceIdParamSchema>;
+
+export const uploadImagesBodySchema = z.object({
+  workspaceId: ruleValidates.uuidRule("workspaceId").optional(),
+});
+
+export type UploadImagesBody = z.infer<typeof uploadImagesBodySchema>;

@@ -47,7 +47,9 @@
     "contactPhoneHint": "Số điện thoại nhận cuộc gọi thuê trọ",
     "contactZalo": "Số Zalo (tùy chọn)",
     "contactZaloHint": "Số điện thoại liên hệ qua Zalo",
-    "status": "Trạng thái"
+    "status": "Trạng thái",
+    "workspaceImages": "Hình ảnh khu trọ",
+    "workspaceImagesHint": "Tải lên tối đa {max} ảnh để minh họa khu trọ (không bắt buộc)"
   },
   "validateErrors": {
     "fieldRequired": "Vui lòng nhập trường này",
@@ -225,5 +227,17 @@
   "sortRoomsAsc": "Số phòng tăng dần",
   "sortRoomsDesc": "Số phòng giảm dần",
   "filterActiveCount": "{count} bộ lọc",
-  "searchHintGeneric": "Tìm kiếm..."
+  "searchHintGeneric": "Tìm kiếm...",
+  "imagePickerAdd": "Chọn ảnh",
+  "imagePickerAddMore": "Thêm ảnh",
+  "imagePickerChooseSource": "Chọn nguồn ảnh",
+  "imagePickerGallery": "Chọn từ thư viện",
+  "imagePickerCamera": "Chụp ảnh mới",
+  "imagePickerUploading": "Đang tải lên...",
+  "imagePickerUploadFailed": "Tải ảnh thất bại",
+  "imagePickerRetry": "Thử lại",
+  "imagePickerMaxReached": "Bạn chỉ có thể chọn tối đa {max} ảnh",
+  "imagePickerWaitingUpload": "Vui lòng chờ ảnh tải lên hoàn tất trước khi lưu",
+  "imagePickerCount": "{count}/{max} ảnh",
+  "imagePickerSectionTitle": "Hình ảnh"
 }

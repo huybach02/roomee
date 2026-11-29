@@ -4,15 +4,18 @@ import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import { UserRepository } from "../../repositories/userRepository.js";
 import { ProvinceRepository } from "../../repositories/provinceRepository.js";
 import { WardRepository } from "../../repositories/wardRepository.js";
-import { UserRole } from "../../utils/constanst.js";
+import { ImageEntityType, UserRole } from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
 import { QueryHelper, FilterSchema } from "../../utils/queryHelper.js";
+import { ImageDto, ImageService } from "../../services/imageService.js";
 import {
   CreateWorkspaceDto,
   UpdateWorkspaceDto,
   WorkspaceQueryDto,
 } from "./workspaceSchema.js";
+
+export type WorkspaceWithImages = Workspace & { images: ImageDto[] };
 
 const WORKSPACE_SEARCH_FIELDS = [
   "workspace.name",
@@ -46,6 +49,7 @@ export class WorkspaceService {
     private userRepository: UserRepository,
     private provinceRepository: ProvinceRepository,
     private wardRepository: WardRepository,
+    private imageService: ImageService,
   ) {}
 
   public async getWorkspaces(
@@ -53,7 +57,7 @@ export class WorkspaceService {
     userRole: string,
     query: WorkspaceQueryDto,
   ): Promise<{
-    data: Workspace[];
+    data: WorkspaceWithImages[];
     total: number;
     page: number;
     limit: number;
@@ -84,14 +88,32 @@ export class WorkspaceService {
       { field: "workspace.createdAt", order: "DESC" },
     );
 
-    return QueryHelper.paginate(qb, query.page, query.limit, query.all);
+    const paginated = await QueryHelper.paginate(
+      qb,
+      query.page,
+      query.limit,
+      query.all,
+    );
+
+    const imagesMap = await this.imageService.getImagesMap(
+      ImageEntityType.WORKSPACE,
+      paginated.data.map((w) => w.id),
+    );
+
+    return {
+      ...paginated,
+      data: paginated.data.map((workspace) => ({
+        ...workspace,
+        images: imagesMap.get(workspace.id) ?? [],
+      })),
+    };
   }
 
   public async getWorkspaceById(
     id: string,
     userId: string,
     userRole: string,
-  ): Promise<Workspace> {
+  ): Promise<WorkspaceWithImages> {
     const workspace = await this.workspaceRepository.findByIdWithRelations(id);
 
     if (!workspace) {
@@ -102,7 +124,15 @@ export class WorkspaceService {
       throw AppError.forbidden(t("workspace.forbidden"));
     }
 
-    return workspace;
+    const images = await this.imageService.getImagesByEntity(
+      ImageEntityType.WORKSPACE,
+      workspace.id,
+    );
+
+    return {
+      ...workspace,
+      images,
+    };
   }
 
   private async ensureUniqueCode(
@@ -128,7 +158,7 @@ export class WorkspaceService {
   public async createWorkspace(
     userId: string,
     dto: CreateWorkspaceDto,
-  ): Promise<Workspace> {
+  ): Promise<WorkspaceWithImages> {
     const user = await this.userRepository.findOneBy({ id: userId });
     if (!user || !user.isActive) {
       throw AppError.forbidden(t("auth.accountInactive"));
@@ -154,6 +184,13 @@ export class WorkspaceService {
       throw AppError.badRequest(t("workspace.wardNotInProvince"));
     }
 
+    if (dto.images && dto.images.length > 0) {
+      await this.imageService.validatePaths({
+        paths: dto.images,
+        userId,
+      });
+    }
+
     const workspace = this.workspaceRepository.create({
       userId,
       name: dto.name,
@@ -174,10 +211,22 @@ export class WorkspaceService {
     });
 
     const savedWorkspace = await this.workspaceRepository.save(workspace);
+    const images = dto.images?.length
+      ? await this.imageService.syncImages({
+          entityType: ImageEntityType.WORKSPACE,
+          entityId: savedWorkspace.id,
+          paths: dto.images,
+          userId,
+        })
+      : [];
+
     const fullWorkspace = await this.workspaceRepository.findByIdWithRelations(
       savedWorkspace.id,
     );
-    return fullWorkspace ?? savedWorkspace;
+    return {
+      ...(fullWorkspace ?? savedWorkspace),
+      images,
+    };
   }
 
   public async updateWorkspace(
@@ -185,7 +234,7 @@ export class WorkspaceService {
     userId: string,
     userRole: string,
     dto: UpdateWorkspaceDto,
-  ): Promise<Workspace> {
+  ): Promise<WorkspaceWithImages> {
     const workspace = await this.workspaceRepository.findOneBy({ id });
 
     if (!workspace) {
@@ -224,9 +273,29 @@ export class WorkspaceService {
       }
     }
 
-    this.workspaceRepository.merge(workspace, dto);
+    const { images, ...workspaceData } = dto;
+
+    if (images !== undefined) {
+      await this.imageService.validatePaths({
+        entityType: ImageEntityType.WORKSPACE,
+        entityId: workspace.id,
+        paths: images,
+        userId,
+      });
+    }
+
+    this.workspaceRepository.merge(workspace, workspaceData);
 
     await this.workspaceRepository.save(workspace);
+
+    if (images !== undefined) {
+      await this.imageService.syncImages({
+        entityType: ImageEntityType.WORKSPACE,
+        entityId: workspace.id,
+        paths: images,
+        userId,
+      });
+    }
 
     return this.getWorkspaceById(id, userId, userRole);
   }
@@ -243,6 +312,10 @@ export class WorkspaceService {
     }
 
     await this.workspaceRepository.softRemove(workspace);
+    await this.imageService.removeByEntity(
+      ImageEntityType.WORKSPACE,
+      workspace.id,
+    );
     return true;
   }
 }

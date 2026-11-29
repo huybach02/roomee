@@ -1,6 +1,9 @@
 import { Router } from "express";
 import { injectable } from "tsyringe";
 import { GeneralController } from "./generalController.js";
+import { authMiddleware } from "../../middlewares/authMiddleware.js";
+import { uploadRateLimiter } from "../../middlewares/rateLimitMiddleware.js";
+import { uploadImagesMiddleware } from "../../middlewares/uploadMiddleware.js";
 
 @injectable()
 export class GeneralRoutes {
@@ -16,6 +19,13 @@ export class GeneralRoutes {
     this.router.get(
       "/provinces/:provinceId/wards",
       this.generalController.getWardsByProvince,
+    );
+    this.router.post(
+      "/upload",
+      authMiddleware,
+      uploadRateLimiter,
+      uploadImagesMiddleware,
+      this.generalController.uploadImages,
     );
   }
 }

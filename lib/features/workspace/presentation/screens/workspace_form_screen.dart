@@ -13,6 +13,7 @@ import 'package:roomee/core/widgets/app_card_select.dart';
 import 'package:roomee/core/widgets/app_color_picker.dart';
 import 'package:roomee/core/widgets/app_dropdown_field.dart';
 import 'package:roomee/core/widgets/app_icon_picker.dart';
+import 'package:roomee/core/widgets/app_image_picker.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/core/widgets/app_text_field.dart';
 import 'package:roomee/features/general/presentation/bloc/general_bloc.dart';
@@ -51,6 +52,8 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
   bool _isIconManuallySelected = false;
   ProvinceModel? _selectedProvince;
   WardModel? _selectedWard;
+  late List<String> _imagePaths;
+  bool _isUploadingImages = false;
   bool _isLoading = false;
   AutovalidateMode _autovalidateMode = AutovalidateMode.disabled;
 
@@ -84,6 +87,7 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
     _contactZaloController = TextEditingController(text: ws?.contactZalo ?? '');
     _selectedProvince = ws?.province;
     _selectedWard = ws?.ward;
+    _imagePaths = ws?.images.map((img) => img.path).toList() ?? [];
 
     context.read<GeneralBloc>().add(const GeneralProvincesLoadEvent());
     if (ws?.provinceId != null && ws!.provinceId > 0) {
@@ -127,6 +131,11 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
   }
 
   void _submitForm() {
+    if (_isUploadingImages) {
+      AppNotification.showWarning(context, t('imagePickerWaitingUpload'));
+      return;
+    }
+
     if (!(_formKey.currentState?.validate() ?? false)) {
       setState(() {
         _autovalidateMode = AutovalidateMode.onUserInteraction;
@@ -162,6 +171,7 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
       'contactPhone': _contactPhoneController.text.trim(),
       if (_contactZaloController.text.trim().isNotEmpty)
         'contactZalo': _contactZaloController.text.trim(),
+      if (_imagePaths.isNotEmpty || widget.isEditMode) 'images': _imagePaths,
     };
 
     if (widget.isEditMode) {
@@ -701,6 +711,27 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
                           color: DefaultColors.textSecondary,
                         ),
                         validator: FieldRules.phone(required: false),
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Hình ảnh khu trọ
+                      AppImagePicker(
+                        isMultiple: true,
+                        maxImages: 10,
+                        workspaceId: widget.workspace?.id,
+                        initialImages: widget.workspace?.images ?? const [],
+                        labelText: t('fields.workspaceImages'),
+                        helperText: t('fields.workspaceImagesHint', {'max': '10'}),
+                        onChanged: (paths) {
+                          _imagePaths = paths;
+                        },
+                        onUploadingChanged: (isUploading) {
+                          if (_isUploadingImages != isUploading) {
+                            setState(() {
+                              _isUploadingImages = isUploading;
+                            });
+                          }
+                        },
                       ),
                       const SizedBox(height: 32),
 

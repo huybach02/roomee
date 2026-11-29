@@ -12,6 +12,7 @@ declare global {
         [key: string]: any;
       };
       token?: string;
+      uploadedImages?: Express.Multer.File[];
     }
   }
 

@@ -47,7 +47,9 @@
     "contactPhoneHint": "Phone number for rental inquiries",
     "contactZalo": "Zalo Number (optional)",
     "contactZaloHint": "Contact number via Zalo",
-    "status": "Status"
+    "status": "Status",
+    "workspaceImages": "Property Images",
+    "workspaceImagesHint": "Upload up to {max} images to showcase your property (optional)"
   },
   "validateErrors": {
     "fieldRequired": "This field is required",
@@ -225,5 +227,17 @@
   "sortRoomsAsc": "Rooms: Low to High",
   "sortRoomsDesc": "Rooms: High to Low",
   "filterActiveCount": "{count} filters",
-  "searchHintGeneric": "Search..."
+  "searchHintGeneric": "Search...",
+  "imagePickerAdd": "Select image",
+  "imagePickerAddMore": "Add image",
+  "imagePickerChooseSource": "Choose image source",
+  "imagePickerGallery": "Choose from gallery",
+  "imagePickerCamera": "Take a photo",
+  "imagePickerUploading": "Uploading...",
+  "imagePickerUploadFailed": "Upload failed",
+  "imagePickerRetry": "Retry",
+  "imagePickerMaxReached": "You can select up to {max} images",
+  "imagePickerWaitingUpload": "Please wait for image uploads to finish before saving",
+  "imagePickerCount": "{count}/{max} images",
+  "imagePickerSectionTitle": "Images"
 }

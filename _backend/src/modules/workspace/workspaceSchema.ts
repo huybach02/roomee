@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   HEX_COLOR_REGEX,
+  UPLOAD_MAX_FILES,
   WORKSPACE_CODE_MAX_LENGTH,
   WORKSPACE_CODE_REGEX,
   WORKSPACE_ICONS,
@@ -63,6 +64,10 @@ export const createWorkspaceSchema = z.object({
   contactPhone: ruleValidates.phoneRule(),
   contactZalo: ruleValidates.phoneRule().nullish(),
   status: ruleValidates.statusRule(),
+  images: z
+    .array(ruleValidates.requiredString({ max: 500 }))
+    .max(UPLOAD_MAX_FILES)
+    .optional(),
 });
 
 export type CreateWorkspaceDto = z.infer<typeof createWorkspaceSchema>;

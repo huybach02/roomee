@@ -62,5 +62,15 @@
     "invalidCode": "Mã kí hiệu chỉ gồm chữ cái in hoa (A-Z) và số (0-9).",
     "invalidIcon": "Icon đại diện không hợp lệ.",
     "invalidColor": "Mã màu không hợp lệ (định dạng #RRGGBB)."
+  },
+  "upload": {
+    "success": "Tải ảnh lên thành công.",
+    "fileRequired": "Vui lòng chọn ít nhất một tệp ảnh để tải lên.",
+    "invalidFileType": "Chỉ chấp nhận tệp ảnh định dạng JPG, PNG, WEBP hoặc GIF.",
+    "fileTooLarge": "Dung lượng mỗi ảnh không được vượt quá {maxMb}MB.",
+    "tooManyFiles": "Chỉ được tải lên tối đa {max} ảnh mỗi lần.",
+    "invalidImagePath": "Đường dẫn ảnh không hợp lệ hoặc không thuộc quyền sở hữu của bạn.",
+    "cloudinaryNotConfigured": "Hệ thống lưu trữ ảnh (Cloudinary) chưa được cấu hình.",
+    "uploadFailed": "Tải ảnh lên thất bại. Vui lòng thử lại sau."
   }
 }

@@ -153,3 +153,22 @@ export const WORKSPACE_ICONS = [
   "anchor",
   "globe",
 ] as const;
+
+export enum ImageStatus {
+  TEMP = "temp",
+  ACTIVE = "active",
+}
+
+export enum ImageEntityType {
+  WORKSPACE = "workspace",
+}
+
+export const UPLOAD_MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024; // 20MB mỗi ảnh
+export const UPLOAD_MAX_FILES = 10; // Tối đa 10 ảnh mỗi lần upload
+export const UPLOAD_ALLOWED_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+] as const;
+export const TEMP_IMAGE_TTL_HOURS = 24;

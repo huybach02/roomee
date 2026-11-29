@@ -14,6 +14,7 @@ import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_card_select.dart';
 import 'package:roomee/core/widgets/app_date_picker_field.dart';
 import 'package:roomee/core/widgets/app_dropdown_field.dart';
+import 'package:roomee/core/widgets/app_image_picker.dart';
 import 'package:roomee/core/widgets/app_segmented_select.dart';
 import 'package:roomee/core/widgets/app_text_field.dart';
 import 'package:roomee/features/auth/presentation/screens/login_screen.dart';
@@ -599,5 +600,85 @@ void main() {
 
     expect(selected, 'hn');
     expect(find.text('Hà Nội'), findsOneWidget);
+  });
+
+  testWidgets('AppImagePicker supports single and multiple modes and removal', (
+    WidgetTester tester,
+  ) async {
+    List<String> latestPaths = ['v1/roomee/workspaces/old.jpg'];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                AppImagePicker(
+                  isMultiple: false,
+                  labelText: 'Ảnh đại diện',
+                ),
+                AppImagePicker(
+                  isMultiple: true,
+                  maxImages: 5,
+                  labelText: 'Ảnh khu trọ',
+                  initialImages: const [
+                    ImageModel(
+                      id: '1',
+                      path: 'v1/roomee/workspaces/old.jpg',
+                      url: 'https://example.com/old.jpg',
+                    ),
+                  ],
+                  onChanged: (paths) {
+                    latestPaths = paths;
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Ảnh đại diện'), findsOneWidget);
+    expect(find.text(t('imagePickerAdd')), findsOneWidget);
+    expect(find.text('Ảnh khu trọ'), findsOneWidget);
+    expect(find.text('1/5 ảnh'), findsOneWidget);
+    expect(find.text(t('imagePickerAddMore')), findsOneWidget);
+
+    // Xóa ảnh ban đầu trong chế độ multiple
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+
+    expect(latestPaths, isEmpty);
+    expect(find.text('0/5 ảnh'), findsOneWidget);
+  });
+
+  test('WorkspaceModel parses and serializes images list', () {
+    final model = WorkspaceModel.fromJson({
+      'id': 'ws-1',
+      'userId': 'u-1',
+      'type': 'rented_room',
+      'name': 'Nhà trọ A',
+      'code': 'NTA',
+      'area': 100,
+      'numberOfRooms': 5,
+      'provinceId': 1,
+      'wardId': 10,
+      'address': '123 ABC',
+      'contactName': 'Minh',
+      'contactPhone': '0901234567',
+      'images': [
+        {
+          'id': 'img-1',
+          'path': 'v1/roomee/workspaces/a.jpg',
+          'url': 'https://res.cloudinary.com/demo/image/upload/v1/roomee/workspaces/a.jpg',
+          'sortOrder': 0,
+        },
+      ],
+    });
+
+    expect(model.images.length, 1);
+    expect(model.images.first.path, 'v1/roomee/workspaces/a.jpg');
+    expect(model.primaryImageUrl, contains('a.jpg'));
   });
 }
