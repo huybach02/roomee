@@ -30,7 +30,7 @@
     "workspaceNameHint": "VD: Nhà trọ Minh Khai, Tòa nhà Roomee...",
     "workspaceType": "Loại hình bất động sản",
     "workspaceArea": "Diện tích sàn (m²)",
-    "workspaceAreaHint": "VD: 150.5",
+    "workspaceAreaHint": "VD: 150,5",
     "numberOfRooms": "Số lượng phòng",
     "numberOfRoomsHint": "VD: 10",
     "workspaceAddress": "Địa chỉ chi tiết",
@@ -54,7 +54,9 @@
     "otpInvalid": "Vui lòng nhập đủ 6 chữ số mã OTP",
     "minLength": "Tối thiểu {min} ký tự",
     "maxLength": "Tối đa {max} ký tự",
-    "invalidDigits": "Định dạng chữ số không hợp lệ"
+    "invalidDigits": "Định dạng chữ số không hợp lệ",
+    "invalidNumber": "Giá trị không hợp lệ",
+    "mustBePositive": "Giá trị phải lớn hơn 0"
   },
   "errors": {
     "noInternet": "Không có kết nối Internet. Vui lòng kiểm tra lại mạng.",

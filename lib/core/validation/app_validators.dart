@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/utils/function_helper.dart';
 
 class ValidationConfig {
   ValidationConfig._();
@@ -86,6 +87,17 @@ class Validators {
         messageKey ?? 'validateErrors.invalidDigits',
       );
 
+  /// Số thực dương, chấp nhận cả dấu phẩy thập phân ("150,5").
+  static FormFieldValidator<String> positiveDecimal({String? messageKey}) =>
+      (v) {
+        if (_isEmpty(v)) return null;
+        final number = FunctionHelper.parseDecimal(v);
+        if (number == null) return t('validateErrors.invalidNumber');
+        return number > 0
+            ? null
+            : t(messageKey ?? 'validateErrors.mustBePositive');
+      };
+
   /// So khớp với giá trị của field khác (đọc lazy qua callback).
   static FormFieldValidator<String> matches(
     String Function() other, {
@@ -139,6 +151,16 @@ class FieldRules {
 
   static FormFieldValidator<String> bio() =>
       Validators.maxLength(ValidationConfig.bioMax);
+
+  /// Diện tích: bắt buộc, là số thực > 0 (nhận cả "150,5").
+  static FormFieldValidator<String> area() =>
+      Validators.compose([Validators.required(), Validators.positiveDecimal()]);
+
+  /// Số phòng: bắt buộc, chỉ gồm chữ số.
+  static FormFieldValidator<String> roomCount() => Validators.compose([
+    Validators.required(),
+    Validators.pattern(RegExp(r'^\d+$'), 'validateErrors.invalidNumber'),
+  ]);
 
   static FormFieldValidator<String> otp() => Validators.compose([
     Validators.required(messageKey: 'validateErrors.otpInvalid'),

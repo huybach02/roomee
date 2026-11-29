@@ -20,6 +20,13 @@ class FunctionHelper {
     if (dateTime == null) return placeholder;
     return DateFormat(pattern).format(dateTime);
   }
+
+  /// Parse số thực, chấp nhận dấu phẩy thập phân kiểu Việt Nam ("150,5").
+  static double? parseDecimal(String? value) {
+    final text = value?.trim();
+    if (text == null || text.isEmpty) return null;
+    return double.tryParse(text.replaceAll(',', '.'));
+  }
 }
 
 typedef Functionhelper = FunctionHelper;

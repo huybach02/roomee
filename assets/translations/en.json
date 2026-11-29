@@ -54,7 +54,9 @@
     "otpInvalid": "Please enter all 6 digits of the OTP",
     "minLength": "At least {min} characters",
     "maxLength": "At most {max} characters",
-    "invalidDigits": "Invalid digit format"
+    "invalidDigits": "Invalid digit format",
+    "invalidNumber": "Invalid number",
+    "mustBePositive": "Value must be greater than 0"
   },
   "errors": {
     "noInternet": "No internet connection. Please check your network.",

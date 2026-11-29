@@ -5,6 +5,7 @@ import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/widgets/app_dropdown_field.dart';
 import 'package:roomee/core/widgets/app_text_field.dart';
 import 'package:roomee/core/widgets/filter/filter_field_config.dart';
+import 'package:roomee/utils/function_helper.dart';
 
 class AppFilterSection extends StatefulWidget {
   final FilterFieldConfig config;
@@ -24,7 +25,7 @@ class AppFilterSection extends StatefulWidget {
 
 class _AppFilterSectionState extends State<AppFilterSection> {
   static final _rangeInputFormatter = FilteringTextInputFormatter.allow(
-    RegExp(r'[0-9.]'),
+    RegExp(r'[0-9.,]'),
   );
 
   List<FilterOption>? _asyncOptions;
@@ -76,15 +77,17 @@ class _AppFilterSectionState extends State<AppFilterSection> {
 
   void _applyText(TextEditingController? controller, Object? value) {
     if (controller == null) return;
-    final current = num.tryParse(controller.text.trim());
-    final incoming = num.tryParse(value?.toString() ?? '');
+    final current = FunctionHelper.parseDecimal(controller.text);
+    final incoming = value is num
+        ? value.toDouble()
+        : FunctionHelper.parseDecimal(value?.toString());
     if (current == incoming) return;
     controller.text = value?.toString() ?? '';
   }
 
   void _emitRange() {
-    final min = num.tryParse(_minController?.text.trim() ?? '');
-    final max = num.tryParse(_maxController?.text.trim() ?? '');
+    final min = FunctionHelper.parseDecimal(_minController?.text);
+    final max = FunctionHelper.parseDecimal(_maxController?.text);
     final range = <String, num>{};
     if (min != null) range['min'] = min;
     if (max != null) range['max'] = max;

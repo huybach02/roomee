@@ -11,6 +11,7 @@ import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/offline/query/offline_page.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/landlord_screen.dart';
+import 'package:roomee/core/widgets/app_text_field.dart';
 import 'package:roomee/core/widgets/filter/app_search_app_bar.dart';
 import 'package:roomee/features/auth/data/auth_dto.dart';
 import 'package:roomee/features/auth/data/auth_repository.dart';
@@ -80,6 +81,7 @@ class _FakeAuthRepo implements IAuthRepository {
 class _FakeWorkspaceRepo implements IWorkspaceRepository {
   final List<WorkspaceModel> workspaces;
   final Map<int, PaginationModel<WorkspaceModel>>? pages;
+  Map<String, dynamic>? lastQueryParameters;
 
   @override
   ValueListenable<bool>? get isSyncingNotifier => null;
@@ -95,6 +97,7 @@ class _FakeWorkspaceRepo implements IWorkspaceRepository {
 
   @override
   Future<OfflinePage<WorkspaceModel>> getWorkspaces({Map<String, dynamic>? queryParameters}) async {
+    lastQueryParameters = queryParameters;
     final page = queryParameters?['page'] as int? ?? 1;
     if (pages != null && pages!.containsKey(page)) {
       final p = pages![page]!;
@@ -154,6 +157,9 @@ class _FakeWorkspaceRepo implements IWorkspaceRepository {
 
   @override
   Future<void> syncIfPending() async {}
+
+  @override
+  void dispose() {}
 }
 
 class _FakeLocalSourceWorkspaceRepo extends _FakeWorkspaceRepo {
@@ -427,6 +433,52 @@ void main() {
               (s) => s.workspaces.first.name, 'name', 'Nhà trọ mới sau đồng bộ'),
         ]),
       );
+
+      await bloc.close();
+      syncNotifier.dispose();
+    });
+
+    test(
+        'WorkspaceBloc reloads with last search/filter/sort when sync success fires',
+        () async {
+      final syncNotifier = ValueNotifier<bool?>(null);
+      final repo = _FakeWorkspaceRepo(syncSuccessNotifier: syncNotifier);
+      final bloc = WorkspaceBloc(repository: repo);
+
+      bloc.add(const WorkspaceLoadEvent(queryParameters: {
+        'search': 'minh khai',
+        'sort': 'area:desc',
+        'areaMin': 20,
+      }));
+      await expectLater(
+        bloc.stream,
+        emitsInOrder([
+          const WorkspaceLoading(),
+          isA<WorkspaceLoaded>(),
+        ]),
+      );
+
+      expect(repo.lastQueryParameters?['page'], 1);
+      expect(repo.lastQueryParameters?['search'], 'minh khai');
+
+      syncNotifier.value = true;
+
+      await expectLater(
+        bloc.stream,
+        emitsInOrder([
+          isA<WorkspaceLoaded>()
+              .having((s) => s.isRefreshing, 'isRefreshing', isTrue),
+          isA<WorkspaceLoaded>(),
+        ]),
+      );
+
+      // Tải lại phải giữ nguyên bộ lọc/tìm kiếm/sắp xếp nhưng quay về trang 1
+      final reloaded = repo.lastQueryParameters!;
+      expect(reloaded['page'], defaultPage);
+      expect(reloaded['limit'], defaultLimit);
+      expect(reloaded['search'], 'minh khai');
+      expect(reloaded['sort'], 'area:desc');
+      expect(reloaded['areaMin'], 20);
 
       await bloc.close();
       syncNotifier.dispose();
@@ -1007,6 +1059,27 @@ void main() {
       expect(find.text(t('fields.contactName')), findsOneWidget);
       expect(find.text(t('fields.contactPhone')), findsOneWidget);
       expect(find.text(t('common.createButton')), findsOneWidget);
+    });
+
+    testWidgets('WorkspaceFormScreen rejects non-numeric area instead of sending 0', (tester) async {
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(_buildTestApp(child: const WorkspaceFormScreen()));
+      await tester.pumpAndSettle();
+
+      final areaField = find.widgetWithText(
+        AppTextField,
+        t('fields.workspaceArea'),
+      );
+      expect(areaField, findsOneWidget);
+
+      await tester.enterText(areaField, 'abc');
+      await tester.tap(find.text(t('common.createButton')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(t('validateErrors.invalidNumber')), findsOneWidget);
     });
 
     testWidgets('DetailWorkspaceScreen renders details and navigates to edit mode', (tester) async {

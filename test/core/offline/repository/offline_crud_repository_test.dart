@@ -470,6 +470,74 @@ void main() {
       expect(local.itemsById.containsKey('old-zombie-id'), isFalse);
     });
 
+    test('does not signal reload when reconcile applies no changes', () async {
+      final fakeGeneral = _FakeGeneralRemote();
+      final repo = OfflineCrudRepository(
+        remote: remote,
+        local: local,
+        getAccountId: () => 'acc-1',
+        generalRemote: fakeGeneral,
+        reconcileCooldown: Duration.zero,
+      );
+
+      local.syncItemsToReturn = [const SyncItemDto(id: '1')];
+      remote.items = [const _FakeItem('1', 'Item 1')];
+
+      await repo.getAll();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      expect(fakeGeneral.syncCallCount, 1);
+      // Không có needUpdate/needDelete/applied => giữ null, Bloc không tải lại (chống vòng lặp 15s)
+      expect(repo.syncSuccessNotifier.value, isNull);
+    });
+
+    test(
+        'does not signal reload when needUpdate only contains pending local entities',
+        () async {
+      final fakeGeneral = _FakeGeneralRemote();
+      fakeGeneral.syncResponse = const ApiResponse(
+        success: true,
+        message: 'OK',
+        data: SyncResponseDto(
+          appliedMutationIds: [],
+          rejectedMutations: [],
+          entities: {
+            'fake_items': SyncResultDto(
+              needUpdate: [
+                {'id': 'pending-1', 'name': 'Server name'},
+              ],
+              needDelete: [],
+            ),
+          },
+        ),
+      );
+
+      final repo = OfflineCrudRepository(
+        remote: remote,
+        local: local,
+        getAccountId: () => 'acc-1',
+        generalRemote: fakeGeneral,
+        syncMutationStore: mutationStore,
+        reconcileCooldown: Duration.zero,
+      );
+
+      await mutationStore.addMutation(
+        accountId: 'acc-1',
+        mutation: SyncMutation(
+          id: 'mut-1',
+          module: 'fake_items',
+          action: SyncMutationAction.update,
+          entityId: 'pending-1',
+          data: {'name': 'Local name'},
+        ),
+      );
+
+      await repo.syncNow();
+
+      // needUpdate bị guard pending loại bỏ hoàn toàn => local không đổi => không phát tín hiệu reload
+      expect(repo.syncSuccessNotifier.value, isNull);
+    });
+
     test('cooldown prevents redundant background sync calls on rapid getAll',
         () async {
       final fakeGeneral = _FakeGeneralRemote();
@@ -1052,7 +1120,8 @@ void main() {
 
       // Không bị chặn bởi cooldown 30s vì lượt trước thất bại!
       expect(fakeGeneral.syncCallCount, 2);
-      expect(repo.syncSuccessNotifier.value, isTrue);
+      // Lượt 2 thành công nhưng không có thay đổi nào được áp dụng => không phát tín hiệu reload
+      expect(repo.syncSuccessNotifier.value, isNull);
     });
 
     test(
