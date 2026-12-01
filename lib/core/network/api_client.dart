@@ -17,6 +17,7 @@ class ApiClient {
     void Function()? onUnauthorized,
     void Function()? onNetworkError,
     void Function()? onNetworkRestored,
+    String? Function()? getSocketId,
   }) : _dio =
            dio ??
            Dio(
@@ -43,6 +44,16 @@ class ApiClient {
       _authInterceptor = authInterceptor;
       _dio.interceptors.addAll([
         authInterceptor,
+        if (getSocketId != null)
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              final socketId = getSocketId();
+              if (socketId != null && socketId.isNotEmpty) {
+                options.headers['X-Socket-Id'] = socketId;
+              }
+              handler.next(options);
+            },
+          ),
         LoggingInterceptor(),
       ]);
     } else {
@@ -58,13 +69,15 @@ class ApiClient {
     void Function()? onUnauthorized,
     void Function()? onNetworkError,
     void Function()? onNetworkRestored,
+    String? Function()? getSocketId,
   }) {
     if (dio != null ||
         baseUrl != null ||
         secureStorage != null ||
         onUnauthorized != null ||
         onNetworkError != null ||
-        onNetworkRestored != null) {
+        onNetworkRestored != null ||
+        getSocketId != null) {
       _instance = ApiClient._internal(
         dio: dio,
         baseUrl: baseUrl,
@@ -72,6 +85,7 @@ class ApiClient {
         onUnauthorized: onUnauthorized,
         onNetworkError: onNetworkError,
         onNetworkRestored: onNetworkRestored,
+        getSocketId: getSocketId,
       );
       return _instance!;
     }

@@ -10,9 +10,11 @@ export function requestContextMiddleware(
   res: Response,
   next: NextFunction,
 ): void {
+  const socketIdHeader = req.get("x-socket-id");
   const store: RequestStore = {
     userId: null,
     role: null,
+    socketId: socketIdHeader?.trim() || null,
   };
 
   RequestContext.run(store, () => {

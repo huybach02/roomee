@@ -5,6 +5,8 @@ import 'package:roomee/core/types/types.dart';
 export 'package:roomee/core/types/types.dart';
 
 const int _apiPort = 5000;
+const int defaultPageSize = 20;
+const int maxPageLimit = 100;
 
 String _resolveApiBaseUrl() {
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {

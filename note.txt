@@ -20,3 +20,7 @@ npm run clean:redis
 
 # Chạy môi trường production
 npm run clean:redis:prod
+
+# Chạy flutter bằng web server
+flutter run -d web-server --web-port 8080
+=> Truy cập http://localhost:8080

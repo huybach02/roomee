@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
+import 'package:roomee/core/realtime/realtime_client.dart';
+import 'package:roomee/core/realtime/realtime_event.dart';
+import 'package:roomee/core/realtime/refresh_coalescer.dart';
 import 'package:roomee/features/workspace/data/workspace_repository.dart';
 
 class ActiveWorkspaceState {
@@ -70,20 +75,52 @@ class ActiveWorkspaceCubit extends Cubit<ActiveWorkspaceState> {
 
   final IWorkspaceRepository _repository;
   final FlutterSecureStorage _storage;
+  final IRealtimeClient? _realtimeClient;
+  late final RefreshCoalescer _refreshCoalescer;
+  StreamSubscription<RealtimeEvent>? _realtimeSub;
+  StreamSubscription<void>? _resyncSub;
+  bool _hasLoaded = false;
+  int _generation = 0;
 
   ActiveWorkspaceCubit({
     IWorkspaceRepository? repository,
     FlutterSecureStorage? storage,
+    this._realtimeClient,
+    Duration coalescerWindow = const Duration(milliseconds: 500),
   })  : _repository = repository ?? WorkspaceRepository(),
         _storage = storage ?? const FlutterSecureStorage(),
-        super(const ActiveWorkspaceState());
+        super(const ActiveWorkspaceState()) {
+    _refreshCoalescer = RefreshCoalescer(
+      () => _fetchAndResolveWorkspaces(showLoading: false),
+      window: coalescerWindow,
+    );
 
-  Future<void> loadWorkspaces() async {
-    emit(state.copyWith(isLoading: true, clearError: true));
+    if (_realtimeClient != null) {
+      _realtimeSub = _realtimeClient
+          .on(RealtimeEntity.workspace)
+          .listen(_handleRealtimeEvent);
+      _resyncSub = _realtimeClient.onResync.listen((_) {
+        if (!isClosed && _hasLoaded) {
+          _refreshCoalescer.trigger();
+        }
+      });
+    }
+  }
+
+  Future<void> loadWorkspaces() => _fetchAndResolveWorkspaces(showLoading: true);
+
+  Future<void> _fetchAndResolveWorkspaces({required bool showLoading}) async {
+    final generation = _generation;
+    if (showLoading) {
+      emit(state.copyWith(isLoading: true, clearError: true));
+    }
     try {
       final pagination = await _repository.getWorkspaces(
         queryParameters: {'all': true, 'sort': 'createdAt:desc'},
       );
+      if (isClosed || generation != _generation) return;
+
+      _hasLoaded = true;
       final workspaces = pagination.data;
 
       String? savedId;
@@ -102,8 +139,13 @@ class ActiveWorkspaceCubit extends Cubit<ActiveWorkspaceState> {
         try {
           await _storage.write(key: _storageKey, value: resolvedActive.id);
         } catch (_) {}
+      } else if (resolvedActive == null && workspaces.isEmpty) {
+        try {
+          await _storage.delete(key: _storageKey);
+        } catch (_) {}
       }
 
+      if (isClosed) return;
       emit(
         state.copyWith(
           activeWorkspace: resolvedActive,
@@ -114,9 +156,84 @@ class ActiveWorkspaceCubit extends Cubit<ActiveWorkspaceState> {
         ),
       );
     } on ApiException catch (e) {
-      emit(state.copyWith(isLoading: false, errorMessage: e.message));
+      if (showLoading && !isClosed) {
+        emit(state.copyWith(isLoading: false, errorMessage: e.message));
+      }
     } catch (e) {
-      emit(state.copyWith(isLoading: false, errorMessage: e.toString()));
+      if (showLoading && !isClosed) {
+        emit(state.copyWith(isLoading: false, errorMessage: e.toString()));
+      }
+    }
+  }
+
+  Future<void> _handleRealtimeEvent(RealtimeEvent event) async {
+    if (isClosed || !_hasLoaded) return;
+    final generation = _generation;
+
+    final id = event.id;
+    switch (event.action) {
+      case RealtimeAction.deleted:
+        if (id == null) return;
+        final remaining = state.workspaces.where((w) => w.id != id).toList();
+        final isActiveDeleted = state.activeWorkspace?.id == id;
+        if (!isActiveDeleted && remaining.length == state.workspaces.length) {
+          return;
+        }
+
+        WorkspaceModel? nextActive = state.activeWorkspace;
+        if (isActiveDeleted) {
+          nextActive = remaining.isNotEmpty ? remaining.first : null;
+          try {
+            if (nextActive != null) {
+              await _storage.write(key: _storageKey, value: nextActive.id);
+            } else {
+              await _storage.delete(key: _storageKey);
+            }
+          } catch (_) {}
+        }
+
+        if (isClosed || generation != _generation) return;
+        emit(
+          state.copyWith(
+            workspaces: remaining,
+            activeWorkspace: nextActive,
+            clearActiveWorkspace: nextActive == null,
+          ),
+        );
+      case RealtimeAction.updated:
+        if (id == null) return;
+        final existing =
+            state.workspaces.where((w) => w.id == id).firstOrNull ??
+                (state.activeWorkspace?.id == id ? state.activeWorkspace : null);
+        if (existing == null) return;
+
+        final incomingVersion = event.parsedVersion;
+        final localUpdatedAt = existing.updatedAt?.toUtc();
+        if (incomingVersion != null &&
+            localUpdatedAt != null &&
+            !incomingVersion.isAfter(localUpdatedAt)) {
+          return;
+        }
+
+        try {
+          final fresh = await _repository.getWorkspaceById(id);
+          if (isClosed || generation != _generation) return;
+
+          final updatedList =
+              state.workspaces.map((w) => w.id == id ? fresh : w).toList();
+          final updatedActive = state.activeWorkspace?.id == id
+              ? fresh
+              : state.activeWorkspace;
+          emit(
+            state.copyWith(
+              workspaces: updatedList,
+              activeWorkspace: updatedActive,
+            ),
+          );
+        } catch (_) {}
+      case RealtimeAction.created:
+      case RealtimeAction.bulkChanged:
+        _refreshCoalescer.trigger();
     }
   }
 
@@ -128,9 +245,19 @@ class ActiveWorkspaceCubit extends Cubit<ActiveWorkspaceState> {
   }
 
   Future<void> clear() async {
+    _generation++;
+    _hasLoaded = false;
     emit(const ActiveWorkspaceState());
     try {
       await _storage.delete(key: _storageKey);
     } catch (_) {}
+  }
+
+  @override
+  Future<void> close() {
+    _realtimeSub?.cancel();
+    _resyncSub?.cancel();
+    _refreshCoalescer.dispose();
+    return super.close();
   }
 }

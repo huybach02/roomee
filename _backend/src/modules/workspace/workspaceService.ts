@@ -9,6 +9,12 @@ import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
 import { QueryHelper, FilterSchema } from "../../utils/queryHelper.js";
 import { ImageDto, ImageService } from "../../services/imageService.js";
+import { RealtimeService } from "../../realtime/realtimeService.js";
+import { Rooms } from "../../realtime/realtimeRooms.js";
+import {
+  RealtimeAction,
+  RealtimeEntity,
+} from "../../realtime/realtimeTypes.js";
 import {
   CreateWorkspaceDto,
   UpdateWorkspaceDto,
@@ -50,6 +56,7 @@ export class WorkspaceService {
     private provinceRepository: ProvinceRepository,
     private wardRepository: WardRepository,
     private imageService: ImageService,
+    private realtimeService: RealtimeService,
   ) {}
 
   public async getWorkspaces(
@@ -223,10 +230,21 @@ export class WorkspaceService {
     const fullWorkspace = await this.workspaceRepository.findByIdWithRelations(
       savedWorkspace.id,
     );
-    return {
+    const result: WorkspaceWithImages = {
       ...(fullWorkspace ?? savedWorkspace),
       images,
     };
+
+    await this.realtimeService.syncRooms(userId);
+    this.realtimeService.emit(Rooms.workspace(result.id), {
+      entity: RealtimeEntity.WORKSPACE,
+      action: RealtimeAction.CREATED,
+      id: result.id,
+      workspaceId: result.id,
+      version: result.updatedAt,
+    });
+
+    return result;
   }
 
   public async updateWorkspace(
@@ -297,7 +315,17 @@ export class WorkspaceService {
       });
     }
 
-    return this.getWorkspaceById(id, userId, userRole);
+    const updatedWorkspace = await this.getWorkspaceById(id, userId, userRole);
+
+    this.realtimeService.emit(Rooms.workspace(updatedWorkspace.id), {
+      entity: RealtimeEntity.WORKSPACE,
+      action: RealtimeAction.UPDATED,
+      id: updatedWorkspace.id,
+      workspaceId: updatedWorkspace.id,
+      version: updatedWorkspace.updatedAt,
+    });
+
+    return updatedWorkspace;
   }
 
   public async deleteWorkspace(id: string, userId: string): Promise<boolean> {
@@ -316,6 +344,15 @@ export class WorkspaceService {
       ImageEntityType.WORKSPACE,
       workspace.id,
     );
+
+    this.realtimeService.emit(Rooms.workspace(workspace.id), {
+      entity: RealtimeEntity.WORKSPACE,
+      action: RealtimeAction.DELETED,
+      id: workspace.id,
+      workspaceId: workspace.id,
+    });
+    await this.realtimeService.syncRooms(workspace.userId);
+
     return true;
   }
 }

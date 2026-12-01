@@ -23,19 +23,20 @@
 - **Cache/Redis:** ioredis (`^5.11.1`)
 - **Đa ngôn ngữ (i18n):** Tự xây dựng trên `AsyncLocalStorage` (`node:async_hooks`) + JSON dictionaries (`src/locales/vi.json`, `en.json`)
 - **Tooling:** `tsx`, `typescript`
-- **Các package đã cài đặt:** Argon2 (`argon2`), JWT (`jsonwebtoken`), Cron scheduler (`node-cron`), Hàng đợi BullMQ (`bullmq`).
-- **Các package trong roadmap nhưng CHƯA cài:** Socket.io, Resend, Cloudinary (chỉ cài khi triển khai tính năng tương ứng).
+- **Các package đã cài đặt:** Argon2 (`argon2`), JWT (`jsonwebtoken`), Cron scheduler (`node-cron`), Hàng đợi BullMQ (`bullmq`), Realtime (`socket.io`).
+- **Các package trong roadmap nhưng CHƯA cài:** Resend, Cloudinary (chỉ cài khi triển khai tính năng tương ứng).
 
 **Mobile (`lib/`):**
 - **Framework:** Flutter + Dart (SDK `^3.13.5`)
 - **State management:** `flutter_bloc` (`^9.1.1`)
-- **Mạng / HTTP Client:** `dio` (`^5.9.1`)
+- **Mạng / HTTP Client:** `dio` (`^5.8.0+1`)
+- **Realtime:** `socket_io_client` (`^3.1.6`)
 - **Điều hướng:** `go_router` (`^18.1.0`)
 - **Lưu trữ bảo mật:** `flutter_secure_storage` (`^11.2.0`)
 - **Định dạng / Đa ngôn ngữ:** `intl` (`^0.20.3`) + `flutter_localizations` (SDK) + JSON dictionaries (`assets/translations/vi.json`, `en.json`)
 - **Lint:** `flutter_lints` (`^6.0.0`)
 - **Icons:** `cupertino_icons` (`^1.0.8`)
-- **Các package trong roadmap nhưng CHƯA cài:** `freezed`, `json_serializable`, `get_it`, `socket_io_client`, `firebase_messaging`, `cached_network_image`, `image_picker`, `file_picker` (chỉ cài khi triển khai tính năng tương ứng).
+- **Các package trong roadmap nhưng CHƯA cài:** `freezed`, `json_serializable`, `get_it`, `firebase_messaging`, `cached_network_image`, `file_picker` (chỉ cài khi triển khai tính năng tương ứng).
 
 ## 2. Nguyên tắc chung (bắt buộc)
 
@@ -84,6 +85,11 @@ _backend/
         mailQueue.ts
         mailWorker.ts
       index.ts                   # Export startQueueWorkers(), stopQueueWorkers(), closeAllQueues()
+    realtime/                    # Realtime Socket.io server & service
+      realtimeTypes.ts           # REALTIME_EVENT_SYNC ('sync'), RealtimeEntity, RealtimeAction, RealtimeEnvelope
+      realtimeRooms.ts           # Helper đặt tên room tập trung: Rooms.user(), Rooms.workspace(), Rooms.workspaceModule()
+      realtimeService.ts         # @singleton() RealtimeService: emit(), broadcast(), resolveRooms(), syncRooms(), disconnect*
+      socketServer.ts            # initSocketServer(): CORS, handshake auth qua verifyAccessToken, join rooms lúc connect
     repositories/                # Repository tùy biến kế thừa Repository<Entity>
       userRepository.ts
       refreshTokenRepository.ts  # Truy vấn phiên, thu hồi session theo id hoặc tokenHash
@@ -241,6 +247,24 @@ _backend/
     2. `vantoan@roomee.vn` — `tenant` (Người thuê), `hasContract: false` (Tự động vào `HomeScreen`).
     3. `huybach2002ct@gmail.com` — `landlord` (Chủ trọ), `hasContract: false` (Tự động vào `LandlordScreen`).
 
+### 3.11 Realtime (Socket.io Backend)
+- **Giao thức chuẩn:** 1 socket event chung `"sync"` mang `RealtimeEnvelope` (`entity`, `action`, `id?`, `workspaceId?`, `actorId`, `version?`, `at`, `data?`). Mặc định gửi **thin event** (không gửi `data` trừ ngoại lệ tần suất cao không phụ thuộc quyền như chat/badge/counter).
+- **Room (`src/realtime/realtimeRooms.ts`):** `user:{id}`, `ws:{id}`, `ws:{id}:{module}`. Chỉ tính qua một nguồn duy nhất `RealtimeService.resolveRooms(userId)` và đồng bộ qua `syncRooms(userId)`.
+- **Xác thực & Ngắt phiên:** Handshake dùng chung `verifyAccessToken(token)` (`src/middlewares/authMiddleware.ts`). Mọi luồng thu hồi phiên (`logout`, `resetPassword`, token reuse) bắt buộc gọi `disconnectSession` / `disconnectUser`.
+- **Chống phản hồi thừa:** `requestContextMiddleware` đọc header `X-Socket-Id` vào `RequestContext`; `RealtimeService.emit()` tự dùng `.except(socketId)` và điền `actorId`, `at`.
+- **Nguyên tắc gọi emit:** Luôn `emit` **sau khi commit DB** (nếu dùng transaction thì emit sau `commit`). Thao tác hàng loạt phát 1 event `bulk_changed`.
+
+### 3.12 Checklist lắp module Realtime mới
+- **Backend:**
+  - [ ] Thêm hằng số entity mới trong `RealtimeEntity` (`_backend/src/realtime/realtimeTypes.ts`) và mobile (`lib/core/realtime/realtime_event.dart`).
+  - [ ] Trong service, **sau khi commit DB**: gọi `this.realtimeService.emit(room, { entity, action, id, workspaceId, version })`.
+  - [ ] Thao tác hàng loạt: emit 1 lần với `RealtimeAction.BULK_CHANGED`.
+  - [ ] Không gửi `data`, trừ ngoại lệ đã thống nhất (chat, badge, bộ đếm).
+- **Mobile:**
+  - [ ] Danh sách phân trang dùng `RealtimeListSync<T>` (`lib/core/realtime/realtime_list_sync.dart`) kèm 1 event `<Module>RealtimePatchedEvent` và `dispose()` trong `close()`.
+  - [ ] Truyền `shouldHandle: (e) => e.workspaceId == activeWorkspaceId` cho các module con thuộc workspace để không refetch nhầm workspace khác.
+  - [ ] Hủy mọi subscription/timer tự tạo thêm trong `close()`.
+
 ## 4. Flutter (root `lib/`)
 
 ### 4.1 Cấu trúc thư mục thực tế
@@ -266,6 +290,11 @@ lib/
       api_client.dart
       api_exceptions.dart
       api_response.dart
+    realtime/                    # Realtime Socket.io client & coalescer
+      realtime_event.dart        # RealtimeEventName, RealtimeEntity, RealtimeAction, RealtimeEvent
+      realtime_client.dart       # IRealtimeClient, RealtimeClient (sync stream, resync, xử lý thu hồi phiên)
+      realtime_list_sync.dart    # RealtimeListSync<T> dùng chung cho mọi Bloc danh sách phân trang (chunking, version, coalescer)
+      refresh_coalescer.dart     # RefreshCoalescer (gom tín hiệu ~500ms, tối đa 1 in-flight + 1 chờ)
     router/
       app_router.dart            # Định nghĩa AppRoutes, hàm createAppRouter() (initialLocation: AppRoutes.wrapper)
     screens/                     # Màn hình gốc & điều phối luồng người dùng
@@ -395,6 +424,12 @@ test/
   - Mọi màn hình form/input (Screen/Widget) **bắt buộc ưu tiên dùng `FieldRules`** thay vì tự viết logic validate inline.
   - Với các trường chọn lựa đơn giản (dropdown, date picker, v.v.): dùng `Validators.required()`.
   - Mọi message lỗi bắt buộc khai báo trong `validateErrors.*` của cả `assets/translations/vi.json` và `en.json`.
+
+- **Realtime (Socket.io Mobile):**
+  - `RealtimeClient` (`lib/core/realtime/realtime_client.dart`) kết nối tự động khi `AuthBloc` emit `Authenticated` và ngắt khi `Unauthenticated` trong `MyApp` (`lib/main.dart`). Token đọc động qua `setAuthFn` từ `FlutterSecureStorage`.
+  - `ApiClient` tự động gắn header `X-Socket-Id` nếu socket đang kết nối.
+  - Phân biệt lý do ngắt: `io server disconnect` (thu hồi phiên) → không tự reconnect, phát `AuthCheckEvent()`; rớt mạng thường → tự reconnect và phát `onResync` để Bloc đang mở làm mới dữ liệu.
+  - `WorkspaceBloc` & `ActiveWorkspaceCubit` nhận `IRealtimeClient?` optional để dễ mock trong widget/unit test.
 
 ## 5. Workflow & Definition of Done
 

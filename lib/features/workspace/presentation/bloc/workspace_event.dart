@@ -42,3 +42,9 @@ class WorkspaceToggleStatusEvent extends WorkspaceEvent {
 
   const WorkspaceToggleStatusEvent({required this.id, required this.status});
 }
+
+class WorkspaceRealtimePatchedEvent extends WorkspaceEvent {
+  final RealtimeListPatch<WorkspaceModel> patch;
+
+  const WorkspaceRealtimePatchedEvent(this.patch);
+}

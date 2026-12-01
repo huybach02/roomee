@@ -8,6 +8,7 @@ import 'package:roomee/core/bloc/locale/locale_cubit.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/network/api_client.dart';
+import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/no_internet_screen.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
@@ -26,6 +27,15 @@ void main() async {
   }
 
   final authBloc = AuthBloc()..add(const AuthCheckEvent());
+  final realtimeClient = RealtimeClient(
+    storage: storage,
+    onSessionRevoked: () {
+      authBloc.add(const AuthCheckEvent());
+    },
+    onAuthError: () {
+      authBloc.add(const AuthCheckEvent());
+    },
+  );
 
   // Hook tự động đăng xuất khi gặp lỗi 401 Unauthorized từ bất kỳ API nào,
   // và hiển thị màn hình NoInternetScreen khi mất mạng mà không bị đăng xuất
@@ -39,9 +49,16 @@ void main() async {
         NoInternetScreen.show(context);
       }
     },
+    getSocketId: () => realtimeClient.socketId,
   );
 
-  runApp(MyApp(initialLocale: initialLocale, authBloc: authBloc));
+  runApp(
+    MyApp(
+      initialLocale: initialLocale,
+      authBloc: authBloc,
+      realtimeClient: realtimeClient,
+    ),
+  );
 }
 
 class MyApp extends StatefulWidget {
@@ -51,6 +68,7 @@ class MyApp extends StatefulWidget {
   final GeneralBloc? generalBloc;
   final WorkspaceBloc? workspaceBloc;
   final ActiveWorkspaceCubit? activeWorkspaceCubit;
+  final IRealtimeClient? realtimeClient;
 
   const MyApp({
     super.key,
@@ -60,6 +78,7 @@ class MyApp extends StatefulWidget {
     this.generalBloc,
     this.workspaceBloc,
     this.activeWorkspaceCubit,
+    this.realtimeClient,
   });
 
   @override
@@ -76,7 +95,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _authBloc = widget.authBloc ?? (AuthBloc()..add(const AuthCheckEvent()));
     _activeWorkspaceCubit =
-        widget.activeWorkspaceCubit ?? ActiveWorkspaceCubit();
+        widget.activeWorkspaceCubit ??
+        ActiveWorkspaceCubit(realtimeClient: widget.realtimeClient);
   }
 
   @override
@@ -90,7 +110,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       // Khi ứng dụng chuyển từ Background lên Foreground:
       // Tự động kích hoạt AuthCheckEvent() để làm mới thông tin mới nhất từ server
+      // và nối lại socket nếu đang bị ngắt
       _authBloc.add(const AuthCheckEvent());
+      if (_authBloc.state is Authenticated &&
+          widget.realtimeClient?.isConnected == false) {
+        widget.realtimeClient?.connect();
+      }
     }
   }
 
@@ -102,13 +127,20 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           create: (_) => LocaleCubit(initialLocale: widget.initialLocale),
         ),
         BlocProvider(create: (_) => widget.generalBloc ?? GeneralBloc()),
-        BlocProvider(create: (_) => widget.workspaceBloc ?? WorkspaceBloc()),
+        BlocProvider(
+          create: (_) =>
+              widget.workspaceBloc ??
+              WorkspaceBloc(realtimeClient: widget.realtimeClient),
+        ),
         BlocProvider.value(value: _activeWorkspaceCubit),
         BlocProvider.value(value: _authBloc),
       ],
       child: BlocListener<AuthBloc, AuthState>(
         listener: (context, state) {
-          if (state is Unauthenticated) {
+          if (state is Authenticated) {
+            widget.realtimeClient?.connect();
+          } else if (state is Unauthenticated) {
+            widget.realtimeClient?.disconnect();
             _activeWorkspaceCubit.clear();
           }
         },

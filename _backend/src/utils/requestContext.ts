@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export interface RequestStore {
   userId?: string | null;
   role?: string | null;
+  socketId?: string | null;
   [key: string]: any;
 }
 
@@ -28,6 +29,13 @@ export class RequestContext {
    */
   static getRole(): string | null {
     return requestContextStorage.getStore()?.role ?? null;
+  }
+
+  /**
+   * Lấy Socket ID của thiết bị gửi request (qua header X-Socket-Id).
+   */
+  static getSocketId(): string | null {
+    return requestContextStorage.getStore()?.socketId ?? null;
   }
 
   /**

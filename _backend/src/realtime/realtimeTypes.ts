@@ -1,0 +1,47 @@
+export const REALTIME_EVENT_SYNC = "sync" as const;
+
+export const RealtimeEntity = {
+  WORKSPACE: "workspace",
+  PERMISSION: "permission",
+} as const;
+
+export type RealtimeEntityType =
+  (typeof RealtimeEntity)[keyof typeof RealtimeEntity];
+
+export const RealtimeAction = {
+  CREATED: "created",
+  UPDATED: "updated",
+  DELETED: "deleted",
+  BULK_CHANGED: "bulk_changed",
+} as const;
+
+export type RealtimeActionType =
+  (typeof RealtimeAction)[keyof typeof RealtimeAction];
+
+export interface RealtimeEnvelope<T = unknown> {
+  entity: RealtimeEntityType;
+  action: RealtimeActionType;
+  id?: string;
+  workspaceId?: string;
+  actorId: string | null;
+  version?: string;
+  at: string;
+  data?: T;
+}
+
+export interface RealtimeEmitPayload<T = unknown> {
+  entity: RealtimeEntityType;
+  action: RealtimeActionType;
+  id?: string;
+  workspaceId?: string;
+  actorId?: string | null;
+  version?: string | Date;
+  at?: string;
+  data?: T;
+}
+
+export interface SocketAuthData {
+  userId: string;
+  role: string;
+  sid?: string;
+}

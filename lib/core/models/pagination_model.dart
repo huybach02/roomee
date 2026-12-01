@@ -1,3 +1,5 @@
+import 'package:roomee/utils/constanst.dart';
+
 class PaginationModel<T> {
   final List<T> data;
   final int total;
@@ -24,7 +26,7 @@ class PaginationModel<T> {
       data: rawList.map((item) => fromJsonT(item)).toList(),
       total: json['total'] as int? ?? 0,
       page: json['page'] as int? ?? 1,
-      limit: json['limit'] as int? ?? 20,
+      limit: json['limit'] as int? ?? defaultPageSize,
       totalPages: json['totalPages'] as int? ?? 1,
     );
   }

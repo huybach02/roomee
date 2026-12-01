@@ -27,6 +27,7 @@ import { CacheService } from "../../services/cacheService.js";
 import { RefreshTokenRepository } from "../../repositories/refreshTokenRepository.js";
 import { AppError } from "../../utils/appError.js";
 import { redis } from "../../config/redis.js";
+import { RealtimeService } from "../../realtime/realtimeService.js";
 
 @injectable()
 export class AuthService {
@@ -38,6 +39,7 @@ export class AuthService {
     private otpService: OtpService,
     private cacheService: CacheService,
     private refreshTokenRepository: RefreshTokenRepository,
+    private realtimeService: RealtimeService,
   ) {
     if (!process.env.JWT_SECRET) {
       throw new Error("JWT_SECRET environment variable is missing.");
@@ -436,8 +438,8 @@ export class AuthService {
     user.isEmailVerified = true;
     await this.userRepository.save(user);
 
-    // 4. Thu hồi toàn bộ session đăng nhập cũ của user
-    await this.refreshTokenRepository.revokeAllUserSessions(user.id);
+    // 4. Thu hồi toàn bộ session đăng nhập cũ của user và ngắt mọi socket đang mở
+    await this.revokeAllSessionsAndDisconnect(user.id);
 
     // 5. Xóa resetToken khỏi Redis & DB (dùng 1 lần duy nhất)
     await this.cacheService.del(tokenKey);
@@ -482,11 +484,36 @@ export class AuthService {
     return userWithoutPassword as User;
   }
 
+  private async revokeAllSessionsAndDisconnect(
+    userId: string,
+    ensureSessionId?: string,
+  ): Promise<void> {
+    const revokedSessionIds =
+      await this.refreshTokenRepository.revokeAllUserSessions(userId);
+    const sidsToBlacklist = new Set(revokedSessionIds);
+    if (ensureSessionId) {
+      sidsToBlacklist.add(ensureSessionId);
+    }
+
+    await Promise.all(
+      Array.from(sidsToBlacklist).map((sid) =>
+        this.cacheService.set(
+          `blacklist:session:${sid}`,
+          "1",
+          TTL_ACCESS_TOKEN_SECONDS,
+        ),
+      ),
+    );
+
+    this.realtimeService.disconnectUser(userId);
+  }
+
   public async logout(token: string): Promise<void> {
     if (!token) return;
 
     // Giải mã token để lấy thông tin session và TTL còn lại
     const decoded = jwt.decode(token) as {
+      sub?: string;
       exp?: number;
       sid?: string;
     } | null;
@@ -504,13 +531,16 @@ export class AuthService {
       }
     }
 
-    // Thu hồi session trong DB và Redis
+    // Thu hồi session trong DB và Redis, sau đó ngắt kết nối socket của phiên này
     await this.refreshTokenRepository.revokeBySessionId(decoded.sid);
     await this.cacheService.set(
       `blacklist:session:${decoded.sid}`,
       "1",
       remainingTtl,
     );
+    if (decoded.sub) {
+      await this.realtimeService.disconnectSession(decoded.sub, decoded.sid);
+    }
   }
 
   public async refreshToken(
@@ -541,7 +571,7 @@ export class AuthService {
 
     if (session.isRevoked) {
       // Session đã bị thu hồi trước đó -> Thu hồi toàn bộ session để bảo vệ tài khoản
-      await this.refreshTokenRepository.revokeAllUserSessions(session.userId);
+      await this.revokeAllSessionsAndDisconnect(session.userId, session.id);
       throw AppError.unauthorized(t("auth.invalidRefreshToken"));
     }
 
@@ -586,12 +616,7 @@ export class AuthService {
       }
 
       // Vượt quá Grace Period (> 15s): Phát hiện token cũ bị kẻ gian dùng lại!
-      await this.refreshTokenRepository.revokeAllUserSessions(session.userId);
-      await this.cacheService.set(
-        `blacklist:session:${session.id}`,
-        "1",
-        TTL_ACCESS_TOKEN_SECONDS,
-      );
+      await this.revokeAllSessionsAndDisconnect(session.userId, session.id);
       throw AppError.unauthorized(t("auth.invalidRefreshToken"));
     }
 
@@ -671,7 +696,7 @@ export class AuthService {
         }
       }
 
-      await this.refreshTokenRepository.revokeAllUserSessions(session.userId);
+      await this.revokeAllSessionsAndDisconnect(session.userId, session.id);
       throw AppError.unauthorized(t("auth.invalidRefreshToken"));
     }
 

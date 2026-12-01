@@ -41,7 +41,7 @@ export class RefreshTokenRepository extends Repository<RefreshToken> {
   public async revokeAllUserSessions(
     userId: string,
     exceptSessionId?: string,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const qb = this.createQueryBuilder()
       .update(RefreshToken)
       .set({ isRevoked: true })
@@ -52,6 +52,10 @@ export class RefreshTokenRepository extends Repository<RefreshToken> {
       qb.andWhere("id != :exceptSessionId", { exceptSessionId });
     }
 
-    await qb.execute();
+    const result = await qb.returning("id").execute();
+    const rows = Array.isArray(result.raw)
+      ? (result.raw as Array<{ id: string }>)
+      : [];
+    return rows.map((row) => row.id);
   }
 }

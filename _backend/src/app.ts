@@ -15,6 +15,8 @@ import {
   stopQueueWorkers,
   closeAllQueues,
 } from "./queues/index.js";
+import { initSocketServer } from "./realtime/socketServer.js";
+import { RealtimeService } from "./realtime/realtimeService.js";
 
 interface HttpError extends Error {
   status?: number;
@@ -141,22 +143,33 @@ export class App {
       console.log(`👉 Health check: http://localhost:${this.port}/api/health`);
     });
 
+    const io = initSocketServer(server);
+    const realtimeService = container.resolve(RealtimeService);
+
     // Graceful shutdown
     const shutdown = async (signal: string) => {
       console.log(`\nReceived ${signal}. Shutting down gracefully...`);
       stopCronJobs();
       await stopQueueWorkers();
       await closeAllQueues();
+      realtimeService.setServer(null);
+      await io.close();
+      console.log("Socket.io server closed.");
       if (AppDataSource.isInitialized) {
         await AppDataSource.destroy();
         console.log("Database connection closed.");
       }
       await closeRedis();
       console.log("Redis connection closed.");
-      server.close(() => {
+      if (server.listening) {
+        server.close(() => {
+          console.log("Server closed successfully.");
+          process.exit(0);
+        });
+      } else {
         console.log("Server closed successfully.");
         process.exit(0);
-      });
+      }
     };
 
     process.on("SIGINT", () => shutdown("SIGINT"));

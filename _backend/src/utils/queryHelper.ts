@@ -1,9 +1,15 @@
 import { SelectQueryBuilder, Brackets, ObjectLiteral } from "typeorm";
 import { z } from "zod";
+import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from "./constanst.js";
 
 export const baseQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_PAGE_LIMIT)
+    .default(DEFAULT_PAGE_LIMIT),
   search: z.string().trim().optional(),
   sort: z.union([z.string(), z.array(z.string())]).optional(),
   sortBy: z.string().trim().optional(),
@@ -265,7 +271,7 @@ export class QueryHelper {
   public static async paginate<T extends ObjectLiteral>(
     qb: SelectQueryBuilder<T>,
     page: number = 1,
-    limit: number = 20,
+    limit: number = DEFAULT_PAGE_LIMIT,
     all?: boolean,
   ): Promise<PaginationResult<T>> {
     if (all) {
@@ -280,7 +286,7 @@ export class QueryHelper {
     }
 
     const safePage = Math.max(1, page);
-    const safeLimit = Math.max(1, Math.min(limit, 100));
+    const safeLimit = Math.max(1, Math.min(limit, MAX_PAGE_LIMIT));
     const skip = (safePage - 1) * safeLimit;
 
     qb.skip(skip).take(safeLimit);
