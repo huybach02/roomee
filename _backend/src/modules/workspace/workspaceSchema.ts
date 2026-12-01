@@ -19,10 +19,7 @@ export type WorkspaceParam = z.infer<typeof workspaceParamSchema>;
 
 const WORKSPACE_ICON_SET = new Set<string>(WORKSPACE_ICONS);
 
-/**
- * Schema validate body khi tạo mới Workspace
- */
-export const createWorkspaceSchema = z.object({
+const workspaceBaseSchema = z.object({
   name: ruleValidates.requiredString({ max: 255 }),
   code: z
     .string({ error: () => t("validation.required", { field: "code" }) })
@@ -55,7 +52,7 @@ export const createWorkspaceSchema = z.object({
     .nullish(),
   type: z.nativeEnum(WorkspaceType),
   area: ruleValidates.positiveNumber(),
-  numberOfRooms: ruleValidates.nonNegativeNumber({ int: true }).default(0),
+  numberOfRooms: ruleValidates.nonNegativeNumber({ int: true }),
   provinceId: ruleValidates.idRule(),
   wardId: ruleValidates.idRule(),
   address: ruleValidates.requiredString({ max: 255 }),
@@ -70,24 +67,19 @@ export const createWorkspaceSchema = z.object({
     .optional(),
 });
 
+export const createWorkspaceSchema = workspaceBaseSchema.extend({
+  numberOfRooms: workspaceBaseSchema.shape.numberOfRooms.default(0),
+  status: workspaceBaseSchema.shape.status.default(1),
+});
 export type CreateWorkspaceDto = z.infer<typeof createWorkspaceSchema>;
 
-/**
- * Schema validate body khi cập nhật Workspace
- */
-export const updateWorkspaceSchema = createWorkspaceSchema.partial();
-
+export const updateWorkspaceSchema = workspaceBaseSchema.partial();
 export type UpdateWorkspaceDto = z.infer<typeof updateWorkspaceSchema>;
 
-/**
- * Schema validate query params khi lấy danh sách Workspace
- * Kế thừa các field cố định (page, limit, search, sortBy, sortOrder, all) từ baseQuerySchema
- */
 export const workspaceQuerySchema = baseQuerySchema.extend({
   type: z.nativeEnum(WorkspaceType).optional(),
   status: z.coerce.number().int().min(0).max(1).optional(),
   provinceId: z.coerce.number().int().optional(),
   wardId: z.coerce.number().int().optional(),
 });
-
 export type WorkspaceQueryDto = z.infer<typeof workspaceQuerySchema>;

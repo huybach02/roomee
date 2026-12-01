@@ -272,8 +272,7 @@ const statusRule = (label = "Status") =>
         .int(`${label} must be an integer`)
         .min(0, `${label} must be 0 or 1`)
         .max(1, `${label} must be 0 or 1`),
-    )
-    .default(1);
+    );
 
 /**
  * Rule kiểm tra Căn cước công dân (CCCD 12 số) hoặc CMND (9 số) Việt Nam
