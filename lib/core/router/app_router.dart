@@ -130,8 +130,13 @@ GoRouter createAppRouter({
       GoRoute(
         path: AppRoutes.landlord,
         name: 'landlord',
-        pageBuilder: (context, state) =>
-            _buildSlidePage(state, const LandlordScreen()),
+        pageBuilder: (context, state) {
+          final initialTabIndex = state.extra is int ? state.extra as int : 0;
+          return _buildSlidePage(
+            state,
+            LandlordScreen(initialTabIndex: initialTabIndex),
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.workspace,

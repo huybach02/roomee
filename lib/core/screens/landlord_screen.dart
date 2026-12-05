@@ -19,7 +19,9 @@ import 'package:roomee/utils/constanst.dart';
 
 /// Màn hình Dashboard dành cho Chủ trọ / Nhân viên quản lý (role = landlord | staff | admin).
 class LandlordScreen extends StatefulWidget {
-  const LandlordScreen({super.key});
+  final int initialTabIndex;
+
+  const LandlordScreen({super.key, this.initialTabIndex = 0});
 
   @override
   State<LandlordScreen> createState() => _LandlordScreenState();
@@ -49,13 +51,14 @@ class _LandlordScreenState extends State<LandlordScreen> {
   String _activeModuleKey = _statisticsModuleKey;
 
   AppSidebarItem get _activeSidebarItem => _sidebarItems.firstWhere(
-    (item) => item.key == _activeModuleKey,
+    (item) => item.key == _activeModuleKey, 
     orElse: () => _sidebarItems.first,
   );
 
   @override
   void initState() {
     super.initState();
+    _selectedIndex = widget.initialTabIndex;
     final cubit = context.read<ActiveWorkspaceCubit>();
     if (cubit.state.workspaces.isEmpty && !cubit.state.isLoading) {
       cubit.loadWorkspaces();

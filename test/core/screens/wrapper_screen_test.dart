@@ -56,8 +56,10 @@ class _FakeAuthRepo implements IAuthRepository {
   Future<void> resendOtp(String email) async {}
 
   @override
-  Future<AuthData> verifyOtp({required String email, required String otp}) async =>
-      const AuthData(token: 'token', code: null);
+  Future<AuthData> verifyOtp({
+    required String email,
+    required String otp,
+  }) async => const AuthData(token: 'token', code: null);
 
   @override
   Future<void> forgotPassword(String email) async {}
@@ -66,29 +68,37 @@ class _FakeAuthRepo implements IAuthRepository {
   Future<String> verifyResetOtp({
     required String email,
     required String otp,
-  }) async =>
-      'token';
+  }) async => 'token';
 
   @override
   Future<AuthData> resetPassword({
     required String resetToken,
     required String newPassword,
-  }) async =>
-      const AuthData(token: 'token', code: null);
+  }) async => const AuthData(token: 'token', code: null);
 }
 
 class _FakeWorkspaceRepo implements IWorkspaceRepository {
+  final List<WorkspaceModel> workspaces;
+  final bool throwError;
+
+  const _FakeWorkspaceRepo({
+    this.workspaces = const [],
+    this.throwError = false,
+  });
+
   @override
   Future<PaginationModel<WorkspaceModel>> getWorkspaces({
     Map<String, dynamic>? queryParameters,
-  }) async =>
-      const PaginationModel(
-        data: [],
-        total: 0,
-        page: 1,
-        limit: 20,
-        totalPages: 1,
-      );
+  }) async {
+    if (throwError) throw Exception('network error');
+    return PaginationModel(
+      data: workspaces,
+      total: workspaces.length,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    );
+  }
 
   @override
   Future<WorkspaceModel> getWorkspaceById(String id) =>
@@ -100,8 +110,9 @@ class _FakeWorkspaceRepo implements IWorkspaceRepository {
 
   @override
   Future<WorkspaceModel> updateWorkspace(
-          String id, Map<String, dynamic> data) =>
-      throw UnimplementedError();
+    String id,
+    Map<String, dynamic> data,
+  ) => throw UnimplementedError();
 
   @override
   Future<void> deleteWorkspace(String id) async {}
@@ -123,6 +134,7 @@ void main() {
   Widget buildTestableWidget({
     required AuthBloc authBloc,
     required String initialLocation,
+    IWorkspaceRepository? workspaceRepository,
   }) {
     final router = createAppRouter(initialLocation: initialLocation);
     return MultiBlocProvider(
@@ -132,7 +144,7 @@ void main() {
         BlocProvider<WorkspaceBloc>(create: (_) => WorkspaceBloc()),
         BlocProvider<ActiveWorkspaceCubit>(
           create: (_) => ActiveWorkspaceCubit(
-            repository: _FakeWorkspaceRepo(),
+            repository: workspaceRepository ?? _FakeWorkspaceRepo(),
           ),
         ),
       ],
@@ -173,7 +185,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(HomeScreen), findsOneWidget);
-      expect(find.text('Khám phá phòng trọ & tin đăng cho thuê'), findsOneWidget);
+      expect(
+        find.text('Khám phá phòng trọ & tin đăng cho thuê'),
+        findsOneWidget,
+      );
 
       authBloc.close();
     });
@@ -235,6 +250,87 @@ void main() {
 
       expect(find.byType(LandlordScreen), findsOneWidget);
       expect(find.text('Quản lý nhà trọ'), findsOneWidget);
+
+      authBloc.close();
+    });
+
+    testWidgets('redirects landlord with workspace to Manage Rentals tab', (
+      tester,
+    ) async {
+      final fakeRepo = _FakeAuthRepo();
+      final authBloc = AuthBloc(authRepository: fakeRepo);
+
+      authBloc.emit(
+        const Authenticated(
+          user: UserModel(
+            id: '3',
+            email: 'landlord@roomee.vn',
+            role: UserRole.landlord,
+          ),
+          token: 'token',
+        ),
+      );
+
+      await tester.pumpWidget(
+        buildTestableWidget(
+          authBloc: authBloc,
+          initialLocation: AppRoutes.wrapper,
+          workspaceRepository: const _FakeWorkspaceRepo(
+            workspaces: [
+              WorkspaceModel(
+                id: 'ws-1',
+                userId: '3',
+                name: 'Nhà trọ Minh Khai',
+                code: 'KT001',
+                area: 100,
+                provinceId: 1,
+                wardId: 1,
+                address: '12 Minh Khai',
+                contactName: 'Chủ trọ',
+                contactPhone: '0901234567',
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LandlordScreen), findsOneWidget);
+      expect(find.text(t('sidebarStatistics')), findsWidgets);
+      expect(find.text(t('landlordDashboardTitle')), findsNothing);
+
+      authBloc.close();
+    });
+
+    testWidgets('falls back to home tab when workspace load fails', (
+      tester,
+    ) async {
+      final fakeRepo = _FakeAuthRepo();
+      final authBloc = AuthBloc(authRepository: fakeRepo);
+
+      authBloc.emit(
+        const Authenticated(
+          user: UserModel(
+            id: '3',
+            email: 'landlord@roomee.vn',
+            role: UserRole.landlord,
+          ),
+          token: 'token',
+        ),
+      );
+
+      await tester.pumpWidget(
+        buildTestableWidget(
+          authBloc: authBloc,
+          initialLocation: AppRoutes.wrapper,
+          workspaceRepository: const _FakeWorkspaceRepo(throwError: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LandlordScreen), findsOneWidget);
+      expect(find.text(t('landlordDashboardTitle')), findsWidgets);
+      expect(find.text(t('sidebarStatistics')), findsNothing);
 
       authBloc.close();
     });
