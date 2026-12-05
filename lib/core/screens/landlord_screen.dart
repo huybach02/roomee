@@ -6,12 +6,12 @@ import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/router/app_router.dart';
-import 'package:roomee/core/widgets/app_avatar.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_color_picker.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_icon_picker.dart';
+import 'package:roomee/core/widgets/app_sidebar.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/workspace/presentation/widgets/workspace_switcher_sheet.dart';
 import 'package:roomee/utils/constanst.dart';
@@ -25,7 +25,25 @@ class LandlordScreen extends StatefulWidget {
 }
 
 class _LandlordScreenState extends State<LandlordScreen> {
+  static const String _dashboardModuleKey = 'dashboard';
+
+  static const List<AppSidebarItem> _sidebarItems = [
+    AppSidebarItem(
+      key: 'statistics',
+      labelKey: 'sidebarStatistics',
+      icon: Icons.analytics_outlined,
+      activeIcon: Icons.analytics,
+    ),
+  ];
+
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _selectedIndex = 0;
+  String _activeModuleKey = _dashboardModuleKey;
+
+  AppSidebarItem get _activeSidebarItem => _sidebarItems.firstWhere(
+        (item) => item.key == _activeModuleKey,
+        orElse: () => _sidebarItems.first,
+      );
 
   @override
   void initState() {
@@ -69,9 +87,18 @@ class _LandlordScreenState extends State<LandlordScreen> {
       if (mounted) {
         setState(() {
           _selectedIndex = 2;
+          _activeModuleKey = _dashboardModuleKey;
         });
       }
     }
+  }
+
+  void _onSidebarItemSelected(AppSidebarItem item) {
+    _scaffoldKey.currentState?.closeDrawer();
+    setState(() {
+      _selectedIndex = 2;
+      _activeModuleKey = item.key;
+    });
   }
 
   Widget _buildPlaceholderTab(String titleKey, IconData icon) {
@@ -120,117 +147,20 @@ class _LandlordScreenState extends State<LandlordScreen> {
       );
     }
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: _openWorkspaceSwitcher,
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: DefaultColors.background,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: DefaultColors.border),
-                ),
-                child: Row(
-                  children: [
-                    AppAvatar(
-                      iconKey: activeWs.icon,
-                      colorHex: activeWs.color,
-                      fallbackIcon: activeWs.type.defaultIcon,
-                      size: 44,
-                      iconSize: 24,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            activeWs.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: FontSizes.standardUp,
-                              fontWeight: FontWeight.bold,
-                              color: DefaultColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              if (activeWs.code.isNotEmpty)
-                                AppBadge(
-                                  text: activeWs.code,
-                                  colorHex: activeWs.color,
-                                  uppercase: true,
-                                ),
-                              if (!activeWs.isActive)
-                                AppBadge(
-                                  text: t('workspaceStatusInactive'),
-                                  color: DefaultColors.danger,
-                                  fontSize: FontSizes.small - 2,
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          t('changeWorkspace'),
-                          style: const TextStyle(
-                            fontSize: FontSizes.small,
-                            fontWeight: FontWeight.w600,
-                            color: DefaultColors.primary,
-                          ),
-                        ),
-                        const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          size: 18,
-                          color: DefaultColors.primary,
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.apartment_outlined,
-                      size: 64,
-                      color: AppColorPicker.parseHex(activeWs.color),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      t('navManageRentals'),
-                      style: const TextStyle(
-                        fontSize: FontSizes.medium,
-                        fontWeight: FontWeight.bold,
-                        color: DefaultColors.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    return _buildPlaceholderTab('navManageRentals', Icons.apartment_outlined);
+  }
+
+  Widget _buildModuleContent(ActiveWorkspaceState wsState) {
+    switch (_activeModuleKey) {
+      case 'statistics':
+        return _buildPlaceholderTab(
+          'sidebarStatistics',
+          Icons.analytics_outlined,
+        );
+      case _dashboardModuleKey:
+      default:
+        return _buildManageRentalsTab(wsState);
+    }
   }
 
   Widget _buildHomeDashboard(BuildContext context) {
@@ -376,31 +306,77 @@ class _LandlordScreenState extends State<LandlordScreen> {
     );
   }
 
+  Widget _buildAppBarTitle(WorkspaceModel? activeWs) {
+    final titleStyle = const TextStyle(
+      color: DefaultColors.primary,
+      fontSize: FontSizes.medium,
+      fontWeight: FontWeight.bold,
+    );
+    final titleText = _selectedIndex == 2
+        ? (_activeModuleKey == _dashboardModuleKey
+            ? t('navManageRentals')
+            : t(_activeSidebarItem.labelKey))
+        : _getAppBarTitle(_selectedIndex);
+    final title = Text(titleText, style: titleStyle);
+
+    if (_selectedIndex != 2 || activeWs == null) return title;
+
+    final wsColor = AppColorPicker.parseHex(activeWs.color);
+    final wsIcon =
+        AppIconCatalog.findByKey(activeWs.icon) ?? activeWs.type.defaultIcon;
+
+    return Row(
+      children: [
+        title,
+        const Spacer(),
+        Icon(wsIcon, size: 18, color: wsColor),
+        if (activeWs.code.isNotEmpty) ...[
+          const SizedBox(width: 6),
+          AppBadge(
+            text: activeWs.code,
+            colorHex: activeWs.color,
+            uppercase: true,
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final activeWsState = context.watch<ActiveWorkspaceCubit>().state;
 
     return Scaffold(
+      key: _scaffoldKey,
       backgroundColor: DefaultColors.white,
+      drawer: _selectedIndex == 2
+          ? AppSidebar(
+              items: _sidebarItems,
+              selectedKey: _activeModuleKey == _dashboardModuleKey
+                  ? null
+                  : _activeModuleKey,
+              onSelected: _onSidebarItemSelected,
+            )
+          : null,
       appBar: AppBar(
         backgroundColor: DefaultColors.white,
         elevation: 0,
         automaticallyImplyLeading: false,
-        title: Text(
-          _getAppBarTitle(_selectedIndex),
-          style: const TextStyle(
-            color: DefaultColors.primary,
-            fontSize: FontSizes.medium,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        leading: _selectedIndex == 2
+            ? IconButton(
+                icon: const Icon(Icons.menu_rounded),
+                color: DefaultColors.primary,
+                onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+              )
+            : null,
+        title: _buildAppBarTitle(activeWsState.activeWorkspace),
       ),
       body: IndexedStack(
         index: _selectedIndex,
         children: [
           _buildHomeDashboard(context),
           const SizedBox.shrink(),
-          _buildManageRentalsTab(activeWsState),
+          _buildModuleContent(activeWsState),
           _buildPlaceholderTab('navMessages', Icons.chat_bubble_outline),
           _buildPlaceholderTab('navMenu', Icons.menu),
         ],
@@ -414,6 +390,9 @@ class _LandlordScreenState extends State<LandlordScreen> {
           }
           setState(() {
             _selectedIndex = index;
+            if (index == 2) {
+              _activeModuleKey = _dashboardModuleKey;
+            }
           });
         },
         type: BottomNavigationBarType.fixed,
