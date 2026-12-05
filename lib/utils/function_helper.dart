@@ -29,6 +29,30 @@ class FunctionHelper {
     return DateFormat(pattern).format(dateTime);
   }
 
+  static String formatCurrency(
+    num? amount, {
+    String suffix = 'đ',
+    String placeholder = '-',
+  }) {
+    if (amount == null) return placeholder;
+    return '${formatNumber(amount)} $suffix';
+  }
+
+  /// Format số với dấu phân cách hàng nghìn theo locale Việt Nam.
+  /// Ví dụ: 1500000 -> "1.500.000".
+  static String formatNumber(num? value, {String placeholder = ''}) {
+    if (value == null) return placeholder;
+    return NumberFormat.decimalPattern('vi').format(value);
+  }
+
+  /// Parse chuỗi đã format hàng nghìn về số nguyên.
+  /// Ví dụ: "1.500.000" -> 1500000.
+  static int? parseGroupedInt(String? text) {
+    final digits = (text ?? '').replaceAll(RegExp(r'[^\d]'), '');
+    if (digits.isEmpty) return null;
+    return int.tryParse(digits);
+  }
+
   /// Loại bỏ dấu tiếng Việt để phục vụ tìm kiếm không dấu và tạo mã viết tắt.
   static String stripDiacritics(String input) {
     final buffer = StringBuffer();
@@ -86,12 +110,94 @@ class UpperCaseAlphanumericFormatter extends TextInputFormatter {
     final cleaned = FunctionHelper.stripDiacritics(newValue.text)
         .toUpperCase()
         .replaceAll(RegExp(r'[^A-Z0-9]'), '');
-    final truncated =
-        cleaned.length > maxLength ? cleaned.substring(0, maxLength) : cleaned;
+    final truncated = cleaned.length > maxLength
+        ? cleaned.substring(0, maxLength)
+        : cleaned;
 
     return TextEditingValue(
       text: truncated,
       selection: TextSelection.collapsed(offset: truncated.length),
+    );
+  }
+}
+
+/// Formatter cho mã phòng: cho phép chữ hoa, số, gạch ngang và gạch dưới.
+class RoomCodeFormatter extends TextInputFormatter {
+  final int maxLength;
+
+  const RoomCodeFormatter({this.maxLength = 20});
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final cleaned = FunctionHelper.stripDiacritics(newValue.text)
+        .toUpperCase()
+        .replaceAll(RegExp(r'[^A-Z0-9_-]'), '');
+    final truncated = cleaned.length > maxLength
+        ? cleaned.substring(0, maxLength)
+        : cleaned;
+
+    return TextEditingValue(
+      text: truncated,
+      selection: TextSelection.collapsed(offset: truncated.length),
+    );
+  }
+}
+
+/// Formatter tự động thêm dấu phân cách hàng nghìn khi nhập số nguyên.
+/// Ví dụ: 1500000 -> "1.500.000".
+class ThousandsSeparatorInputFormatter extends TextInputFormatter {
+  const ThousandsSeparatorInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final raw = newValue.text;
+    final digits = raw.replaceAll(RegExp(r'[^\d]'), '');
+
+    if (digits.isEmpty) {
+      return const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+    }
+
+    final value = int.tryParse(digits);
+    if (value == null) return newValue;
+
+    final formatted = FunctionHelper.formatNumber(value);
+    final cursor = newValue.selection.baseOffset;
+    final safeCursor = cursor < 0
+        ? raw.length
+        : cursor.clamp(0, raw.length).toInt();
+    final digitsBeforeCursor = raw
+        .substring(0, safeCursor)
+        .replaceAll(RegExp(r'[^\d]'), '')
+        .length;
+
+    var newOffset = formatted.length;
+    if (digitsBeforeCursor == 0) {
+      newOffset = 0;
+    } else {
+      var seen = 0;
+      for (var i = 0; i < formatted.length; i++) {
+        if (RegExp(r'\d').hasMatch(formatted[i])) {
+          seen++;
+          if (seen == digitsBeforeCursor) {
+            newOffset = i + 1;
+            break;
+          }
+        }
+      }
+    }
+
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: newOffset),
     );
   }
 }

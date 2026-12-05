@@ -206,7 +206,7 @@ export class WorkspaceService {
       color: dto.color ?? null,
       type: dto.type,
       area: dto.area,
-      numberOfRooms: dto.numberOfRooms ?? 0,
+      numberOfRooms: 0,
       provinceId: dto.provinceId,
       wardId: dto.wardId,
       address: dto.address,

@@ -7,6 +7,7 @@ class ValidationConfig {
   static final RegExp email = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$');
   static final RegExp vnPhone = RegExp(r'^(?:\+84|0)(?:3|5|7|8|9)\d{8}$');
   static final RegExp workspaceCode = RegExp(r'^[A-Z0-9]+$');
+  static final RegExp roomCode = RegExp(r'^[A-Z0-9_-]+$');
 
   static const int emailMax = 255;
   static const int passwordMin = 8;
@@ -15,6 +16,7 @@ class ValidationConfig {
   static const int bioMax = 500;
   static const int otpLength = 6;
   static const int workspaceCodeMax = 6;
+  static const int roomCodeMax = 20;
 }
 
 /// Tầng 1 — rule nguyên tử, mỗi rule chỉ kiểm tra MỘT điều.
@@ -157,6 +159,16 @@ class FieldRules {
         Validators.pattern(
           ValidationConfig.workspaceCode,
           'validateErrors.invalidWorkspaceCode',
+        ),
+      ]);
+
+  static FormFieldValidator<String> roomCode({bool required = true}) =>
+      Validators.compose([
+        if (required) Validators.required(),
+        Validators.maxLength(ValidationConfig.roomCodeMax),
+        Validators.pattern(
+          ValidationConfig.roomCode,
+          'validateErrors.invalidRoomCode',
         ),
       ]);
 }

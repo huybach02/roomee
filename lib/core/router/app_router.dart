@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart' show CupertinoPage;
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:roomee/core/screens/home_screen.dart';
 import 'package:roomee/core/screens/landlord_screen.dart';
@@ -11,6 +12,9 @@ import 'package:roomee/features/auth/presentation/screens/login_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/otp_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/register_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/reset_password_screen.dart';
+import 'package:roomee/features/room/presentation/bloc/room_bloc.dart';
+import 'package:roomee/features/room/presentation/screens/detail_room_screen.dart';
+import 'package:roomee/features/room/presentation/screens/room_form_screen.dart';
 import 'package:roomee/features/workspace/presentation/screens/detail_workspace_screen.dart';
 import 'package:roomee/features/workspace/presentation/screens/workspace_form_screen.dart';
 import 'package:roomee/features/workspace/presentation/screens/workspace_screen.dart';
@@ -33,13 +37,13 @@ class AppRoutes {
   static const String createWorkspace = '/workspace/create';
   static const String editWorkspace = '/workspace/edit';
   static const String workspaceDetail = '/workspace/detail';
+  static const String createRoom = '/room/create';
+  static const String editRoom = '/room/edit';
+  static const String roomDetail = '/room/detail';
 }
 
 Page<void> _buildSlidePage(GoRouterState state, Widget child) {
-  return CupertinoPage<void>(
-    key: state.pageKey,
-    child: child,
-  );
+  return CupertinoPage<void>(key: state.pageKey, child: child);
 }
 
 GoRouter createAppRouter({
@@ -53,17 +57,20 @@ GoRouter createAppRouter({
       GoRoute(
         path: AppRoutes.welcome,
         name: 'welcome',
-        pageBuilder: (context, state) => _buildSlidePage(state, const WelcomeScreen()),
+        pageBuilder: (context, state) =>
+            _buildSlidePage(state, const WelcomeScreen()),
       ),
       GoRoute(
         path: AppRoutes.login,
         name: 'login',
-        pageBuilder: (context, state) => _buildSlidePage(state, const LoginScreen()),
+        pageBuilder: (context, state) =>
+            _buildSlidePage(state, const LoginScreen()),
       ),
       GoRoute(
         path: AppRoutes.register,
         name: 'register',
-        pageBuilder: (context, state) => _buildSlidePage(state, const RegisterScreen()),
+        pageBuilder: (context, state) =>
+            _buildSlidePage(state, const RegisterScreen()),
       ),
       GoRoute(
         path: AppRoutes.otp,
@@ -80,10 +87,7 @@ GoRouter createAppRouter({
           }
           return _buildSlidePage(
             state,
-            OtpScreen(
-              destination: destination,
-              purpose: purpose,
-            ),
+            OtpScreen(destination: destination, purpose: purpose),
           );
         },
       ),
@@ -160,6 +164,56 @@ GoRouter createAppRouter({
           return _buildSlidePage(
             state,
             DetailWorkspaceScreen(workspace: workspace),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.createRoom,
+        name: 'createRoom',
+        pageBuilder: (context, state) {
+          final extra = state.extra;
+          final workspaceId = extra is Map<String, dynamic>
+              ? extra['workspaceId'] as String? ?? ''
+              : '';
+          return _buildSlidePage(
+            state,
+            BlocProvider<RoomBloc>(
+              create: (_) => RoomBloc(),
+              child: RoomFormScreen(workspaceId: workspaceId),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.editRoom,
+        name: 'editRoom',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          final workspaceId = extra['workspaceId'] as String? ?? '';
+          final room = extra['room'] as RoomModel?;
+          return _buildSlidePage(
+            state,
+            BlocProvider<RoomBloc>(
+              create: (_) => RoomBloc(),
+              child: RoomFormScreen(workspaceId: workspaceId, room: room),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.roomDetail,
+        name: 'roomDetail',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          final workspaceId = extra['workspaceId'] as String? ?? '';
+          final room = extra['room'] as RoomModel;
+          return _buildSlidePage(
+            state,
+            DetailRoomScreen(workspaceId: workspaceId, room: room),
           );
         },
       ),

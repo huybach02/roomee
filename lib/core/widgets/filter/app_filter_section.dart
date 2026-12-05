@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:roomee/core/configs/app_theme.dart';
+import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/widgets/app_dropdown_field.dart';
+import 'package:roomee/core/widgets/app_text_field.dart';
 import 'package:roomee/core/widgets/filter/filter_field_config.dart';
+import 'package:roomee/utils/function_helper.dart';
 
 class AppFilterSection extends StatefulWidget {
   final FilterFieldConfig config;
@@ -22,14 +26,87 @@ class AppFilterSection extends StatefulWidget {
 class _AppFilterSectionState extends State<AppFilterSection> {
   List<FilterOption>? _asyncOptions;
   bool _isLoadingAsync = false;
+  late final TextEditingController _minController;
+  late final TextEditingController _maxController;
 
   @override
   void initState() {
     super.initState();
+    final current = _asMap(widget.currentValue);
+    _minController = TextEditingController(
+      text: _textOf(current[widget.config.minKey]),
+    );
+    _maxController = TextEditingController(
+      text: _textOf(current[widget.config.maxKey]),
+    );
+
     if (widget.config.type == FilterType.dropdown &&
         widget.config.loadOptionsAsync != null) {
       _loadAsyncOptions();
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant AppFilterSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.config != widget.config ||
+        oldWidget.currentValue != widget.currentValue) {
+      final current = _asMap(widget.currentValue);
+      _syncController(_minController, current[widget.config.minKey]);
+      _syncController(_maxController, current[widget.config.maxKey]);
+    }
+  }
+
+  @override
+  void dispose() {
+    _minController.dispose();
+    _maxController.dispose();
+    super.dispose();
+  }
+
+  Map<String, dynamic> _asMap(dynamic value) {
+    return value is Map ? Map<String, dynamic>.from(value) : const {};
+  }
+
+  String _textOf(dynamic value) {
+    if (value == null) return '';
+    if (widget.config.formatThousands && value is num) {
+      return FunctionHelper.formatNumber(value);
+    }
+    return value.toString();
+  }
+
+  void _syncController(TextEditingController controller, dynamic value) {
+    final target = _textOf(value);
+    if (controller.text == target) return;
+
+    if (widget.config.formatThousands) {
+      final parsed = FunctionHelper.parseGroupedInt(controller.text);
+      if (value is num && parsed != null && parsed == value) return;
+    } else {
+      final parsed = num.tryParse(controller.text.trim());
+      if (value != null && parsed != null && parsed == value) return;
+    }
+
+    controller.text = target;
+    controller.selection = TextSelection.collapsed(offset: target.length);
+  }
+
+  void _emitRange() {
+    num? parse(String text) {
+      if (widget.config.formatThousands) {
+        return FunctionHelper.parseGroupedInt(text);
+      }
+      return num.tryParse(text.trim());
+    }
+
+    final min = parse(_minController.text);
+    final max = parse(_maxController.text);
+
+    widget.onChanged({
+      if (widget.config.minKey != null) widget.config.minKey!: min,
+      if (widget.config.maxKey != null) widget.config.maxKey!: max,
+    });
   }
 
   Future<void> _loadAsyncOptions() async {
@@ -98,8 +175,9 @@ class _AppFilterSectionState extends State<AppFilterSection> {
                     option.label,
                     style: TextStyle(
                       fontSize: 12,
-                      fontWeight:
-                          isSelected ? FontWeight.bold : FontWeight.w500,
+                      fontWeight: isSelected
+                          ? FontWeight.bold
+                          : FontWeight.w500,
                       color: isSelected
                           ? DefaultColors.primary
                           : DefaultColors.textSecondary,
@@ -169,8 +247,9 @@ class _AppFilterSectionState extends State<AppFilterSection> {
                     option.label,
                     style: TextStyle(
                       fontSize: 12,
-                      fontWeight:
-                          isSelected ? FontWeight.bold : FontWeight.w500,
+                      fontWeight: isSelected
+                          ? FontWeight.bold
+                          : FontWeight.w500,
                       color: isSelected
                           ? DefaultColors.primary
                           : DefaultColors.textSecondary,
@@ -185,14 +264,65 @@ class _AppFilterSectionState extends State<AppFilterSection> {
     );
   }
 
+  Widget _buildRange() {
+    final allowDecimal = widget.config.allowDecimal;
+    final TextInputFormatter formatter;
+    if (widget.config.formatThousands) {
+      formatter = const ThousandsSeparatorInputFormatter();
+    } else if (allowDecimal) {
+      formatter = FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'));
+    } else {
+      formatter = FilteringTextInputFormatter.digitsOnly;
+    }
+    final unit = widget.config.unit?.trim() ?? '';
+    final fromHint = unit.isEmpty
+        ? t('filterRangeFrom')
+        : '${t('filterRangeFrom')} ($unit)';
+    final toHint = unit.isEmpty
+        ? t('filterRangeTo')
+        : '${t('filterRangeTo')} ($unit)';
+
+    return Row(
+      children: [
+        Expanded(
+          child: AppTextField(
+            controller: _minController,
+            keyboardType: TextInputType.numberWithOptions(
+              decimal: allowDecimal,
+            ),
+            hintText: fromHint,
+            inputFormatters: [formatter],
+            onChanged: (_) => _emitRange(),
+            dense: true,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: AppTextField(
+            controller: _maxController,
+            keyboardType: TextInputType.numberWithOptions(
+              decimal: allowDecimal,
+            ),
+            hintText: toHint,
+            inputFormatters: [formatter],
+            onChanged: (_) => _emitRange(),
+            dense: true,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildDropdown() {
     final options = _asyncOptions ?? widget.config.options ?? [];
     return AppDropdownField<dynamic>(
       value: widget.currentValue,
       isLoading: _isLoadingAsync,
       options: options
-          .map((opt) =>
-              AppDropdownOption<dynamic>(value: opt.value, label: opt.label))
+          .map(
+            (opt) =>
+                AppDropdownOption<dynamic>(value: opt.value, label: opt.label),
+          )
           .toList(),
       onChanged: (val) => widget.onChanged(val),
     );
@@ -219,6 +349,7 @@ class _AppFilterSectionState extends State<AppFilterSection> {
             widget.config.options != null)
           _buildMultiChips(widget.config.options!),
         if (widget.config.type == FilterType.dropdown) _buildDropdown(),
+        if (widget.config.type == FilterType.range) _buildRange(),
       ],
     );
   }

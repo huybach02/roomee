@@ -27,8 +27,9 @@ void main() {
   });
 
   group('AppSearchAppBar Tests', () {
-    testWidgets('renders title and action buttons in normal mode',
-        (tester) async {
+    testWidgets('renders title and action buttons in normal mode', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         _buildTestApp(
           child: Scaffold(
@@ -65,8 +66,9 @@ void main() {
       expect(find.byType(Badge), findsOneWidget);
     });
 
-    testWidgets('morphs into search input when search icon is tapped',
-        (tester) async {
+    testWidgets('morphs into search input when search icon is tapped', (
+      tester,
+    ) async {
       String searchedText = '';
 
       await tester.pumpWidget(
@@ -106,8 +108,9 @@ void main() {
   });
 
   group('AppFilterDrawer Tests', () {
-    testWidgets('renders filter configs and handles selection and apply',
-        (tester) async {
+    testWidgets('renders filter configs and handles selection and apply', (
+      tester,
+    ) async {
       final configs = [
         const FilterFieldConfig.chips(
           key: 'status',
@@ -167,6 +170,77 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(appliedFilters['status'], equals(0));
+    });
+
+    testWidgets('renders range config and applies min/max values', (
+      tester,
+    ) async {
+      final configs = [
+        const FilterFieldConfig.range(
+          title: 'Giá thuê',
+          minKey: 'minRentPrice',
+          maxKey: 'maxRentPrice',
+          formatThousands: true,
+        ),
+      ];
+
+      Map<String, dynamic> appliedFilters = {};
+      bool isOpen = false;
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          child: StatefulBuilder(
+            builder: (context, setState) {
+              return Scaffold(
+                body: Stack(
+                  children: [
+                    ElevatedButton(
+                      onPressed: () => setState(() => isOpen = true),
+                      child: const Text('Open'),
+                    ),
+                    AppFilterDrawer(
+                      isOpen: isOpen,
+                      onClose: () => setState(() => isOpen = false),
+                      configs: configs,
+                      onApply: (filters) => appliedFilters = filters,
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Giá thuê'), findsOneWidget);
+      expect(find.text('Từ'), findsOneWidget);
+      expect(find.text('Đến'), findsOneWidget);
+
+      final fields = find.byType(TextField);
+      expect(fields, findsNWidgets(2));
+      expect(tester.getSize(fields.at(0)).height, lessThan(48));
+      await tester.enterText(fields.at(0), '2000000');
+      await tester.enterText(fields.at(1), '5000000');
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<TextField>(fields.at(0)).controller?.text,
+        '2.000.000',
+      );
+      expect(
+        tester.widget<TextField>(fields.at(1)).controller?.text,
+        '5.000.000',
+      );
+
+      await tester.tap(find.text('Áp dụng'));
+      await tester.pumpAndSettle();
+
+      expect(appliedFilters['minRentPrice'], equals(2000000));
+      expect(appliedFilters['maxRentPrice'], equals(5000000));
     });
   });
 }

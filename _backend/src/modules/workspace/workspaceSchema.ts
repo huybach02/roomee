@@ -52,7 +52,6 @@ const workspaceBaseSchema = z.object({
     .nullish(),
   type: z.nativeEnum(WorkspaceType),
   area: ruleValidates.positiveNumber(),
-  numberOfRooms: ruleValidates.nonNegativeNumber({ int: true }),
   provinceId: ruleValidates.idRule(),
   wardId: ruleValidates.idRule(),
   address: ruleValidates.requiredString({ max: 255 }),
@@ -68,7 +67,6 @@ const workspaceBaseSchema = z.object({
 });
 
 export const createWorkspaceSchema = workspaceBaseSchema.extend({
-  numberOfRooms: workspaceBaseSchema.shape.numberOfRooms.default(0),
   status: workspaceBaseSchema.shape.status.default(1),
 });
 export type CreateWorkspaceDto = z.infer<typeof createWorkspaceSchema>;

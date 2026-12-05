@@ -373,6 +373,13 @@ test/
     - `tenantNavItems` (4 items: Trang chủ, Trọ của tôi, Nhắn tin, Menu).
   - Tái sử dụng `BottomNavigationBar(type: BottomNavigationBarType.fixed)` map trực tiếp từ danh sách trên kèm `label: t(item.labelKey)`.
 - **Xử lý Loading toàn màn hình:** Đối với các tác vụ async / submit form (như Đăng nhập, Đăng ký, Xác thực OTP,...), **bắt buộc dùng `LoadingOverlay`** bọc màn hình (hoặc `LoadingScreen.show(context)`). Lớp phủ này hiển thị indicator chuẩn Design System, khóa toàn bộ tương tác chạm và vô hiệu hóa nút back (`PopScope(canPop: false)`), chống hiện tượng submit đúp. Không lồng thêm spinner con trên `AppButton(isLoading: true)` khi đã dùng `LoadingOverlay` để tránh lặp 2 vòng xoay cùng lúc.
+- **Format số & tiền tệ (bắt buộc):**
+  - Hiển thị số tiền/số lớn: dùng `FunctionHelper.formatCurrency()` hoặc `FunctionHelper.formatNumber()` (locale `vi`, phân cách hàng nghìn bằng dấu chấm).
+  - Field nhập số tiền hoặc số nguyên lớn (giá thuê, tiền cọc, khoảng giá...) **bắt buộc** dùng `ThousandsSeparatorInputFormatter` (`lib/utils/function_helper.dart`) để tự format khi nhập, ví dụ `1500000` → `1.500.000`.
+  - Khi submit/query: parse bằng `FunctionHelper.parseGroupedInt()` (hoặc helper tương ứng), **không** dùng `int.tryParse` trực tiếp trên chuỗi đã format.
+  - Khi mở form edit hoặc mở lại filter: format lại giá trị ban đầu bằng `FunctionHelper.formatNumber()` trước khi gán vào controller.
+  - Với `FilterFieldConfig.range`: bật `formatThousands: true` cho range tiền tệ; dùng `allowDecimal: true` cho range thập phân (diện tích).
+  - Không áp dụng format hàng nghìn cho số điện thoại, OTP, tầng, số người hoặc trường thập phân (diện tích) trừ khi có yêu cầu riêng.
 - Không viết đè style hoặc dựng widget nhập liệu/button riêng lẻ gây phân mảnh giao diện.
 
 ### 4.4 State Management & Điều hướng
@@ -453,6 +460,7 @@ test/
 - [ ] Các tác vụ submit form async phía mobile sử dụng `LoadingOverlay` / `LoadingScreen` để khóa tương tác.
 - [ ] Mọi chuỗi hiển thị đều qua i18n (`t(...)` / `context.tr(...)`), bổ sung đủ cả 2 file `vi.json` và `en.json` tuân thủ đúng cấu trúc phân nhóm (`fields`, `validateErrors`, `errors`).
 - [ ] Form input phía mobile validate qua `FieldRules` / `Validators` (`lib/core/validation/app_validators.dart`), đồng bộ với BE schema.
+- [ ] Field số tiền/số nguyên lớn dùng `ThousandsSeparatorInputFormatter`; parse bằng `FunctionHelper.parseGroupedInt()` trước khi gửi API.
 - [ ] Backend input validate qua Zod & `ruleValidates`.
 - [ ] Thao tác Cache/Redis phía backend phải qua `CacheService` để đồng bộ persist và fallback DB.
 - [ ] Truy vấn database ưu tiên dùng `createQueryBuilder` (trừ các query cực kỳ đơn giản như `findOneBy`).

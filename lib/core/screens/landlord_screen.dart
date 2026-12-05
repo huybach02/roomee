@@ -13,6 +13,7 @@ import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_icon_picker.dart';
 import 'package:roomee/core/widgets/app_sidebar.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:roomee/features/room/presentation/widgets/room_list_tab.dart';
 import 'package:roomee/features/workspace/presentation/widgets/workspace_switcher_sheet.dart';
 import 'package:roomee/utils/constanst.dart';
 
@@ -25,25 +26,32 @@ class LandlordScreen extends StatefulWidget {
 }
 
 class _LandlordScreenState extends State<LandlordScreen> {
-  static const String _dashboardModuleKey = 'dashboard';
+  static const String _statisticsModuleKey = 'statistics';
+  static const String _roomsModuleKey = 'rooms';
 
   static const List<AppSidebarItem> _sidebarItems = [
     AppSidebarItem(
-      key: 'statistics',
+      key: _statisticsModuleKey,
       labelKey: 'sidebarStatistics',
       icon: Icons.analytics_outlined,
       activeIcon: Icons.analytics,
+    ),
+    AppSidebarItem(
+      key: _roomsModuleKey,
+      labelKey: 'sidebarRooms',
+      icon: Icons.meeting_room_outlined,
+      activeIcon: Icons.meeting_room,
     ),
   ];
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _selectedIndex = 0;
-  String _activeModuleKey = _dashboardModuleKey;
+  String _activeModuleKey = _statisticsModuleKey;
 
   AppSidebarItem get _activeSidebarItem => _sidebarItems.firstWhere(
-        (item) => item.key == _activeModuleKey,
-        orElse: () => _sidebarItems.first,
-      );
+    (item) => item.key == _activeModuleKey,
+    orElse: () => _sidebarItems.first,
+  );
 
   @override
   void initState() {
@@ -56,8 +64,6 @@ class _LandlordScreenState extends State<LandlordScreen> {
 
   String _getAppBarTitle(int index) {
     switch (index) {
-      case 2:
-        return t('navManageRentals');
       case 3:
         return t('navMessages');
       case 4:
@@ -81,13 +87,13 @@ class _LandlordScreenState extends State<LandlordScreen> {
     }
 
     if (result.workspace != null) {
-      await context
-          .read<ActiveWorkspaceCubit>()
-          .selectWorkspace(result.workspace!);
+      await context.read<ActiveWorkspaceCubit>().selectWorkspace(
+        result.workspace!,
+      );
       if (mounted) {
         setState(() {
           _selectedIndex = 2;
-          _activeModuleKey = _dashboardModuleKey;
+          _activeModuleKey = _statisticsModuleKey;
         });
       }
     }
@@ -123,7 +129,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
     );
   }
 
-  Widget _buildManageRentalsTab(ActiveWorkspaceState wsState) {
+  Widget _buildRoomsTab(ActiveWorkspaceState wsState) {
     final activeWs = wsState.activeWorkspace;
 
     if (activeWs == null) {
@@ -147,19 +153,23 @@ class _LandlordScreenState extends State<LandlordScreen> {
       );
     }
 
-    return _buildPlaceholderTab('navManageRentals', Icons.apartment_outlined);
+    return RoomListTab(
+      key: ValueKey(activeWs.id),
+      workspaceId: activeWs.id,
+      isActive: _selectedIndex == 2,
+    );
   }
 
   Widget _buildModuleContent(ActiveWorkspaceState wsState) {
     switch (_activeModuleKey) {
-      case 'statistics':
+      case _roomsModuleKey:
+        return _buildRoomsTab(wsState);
+      case _statisticsModuleKey:
+      default:
         return _buildPlaceholderTab(
           'sidebarStatistics',
           Icons.analytics_outlined,
         );
-      case _dashboardModuleKey:
-      default:
-        return _buildManageRentalsTab(wsState);
     }
   }
 
@@ -284,8 +294,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
     final wsColor = AppColorPicker.parseHex(activeWs.color);
     final wsIcon =
         AppIconCatalog.findByKey(activeWs.icon) ?? activeWs.type.defaultIcon;
-    final wsLabel =
-        activeWs.code.isNotEmpty ? activeWs.code : activeWs.name;
+    final wsLabel = activeWs.code.isNotEmpty ? activeWs.code : activeWs.name;
 
     return BottomNavigationBarItem(
       icon: Row(
@@ -313,9 +322,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
       fontWeight: FontWeight.bold,
     );
     final titleText = _selectedIndex == 2
-        ? (_activeModuleKey == _dashboardModuleKey
-            ? t('navManageRentals')
-            : t(_activeSidebarItem.labelKey))
+        ? t(_activeSidebarItem.labelKey)
         : _getAppBarTitle(_selectedIndex);
     final title = Text(titleText, style: titleStyle);
 
@@ -352,9 +359,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
       drawer: _selectedIndex == 2
           ? AppSidebar(
               items: _sidebarItems,
-              selectedKey: _activeModuleKey == _dashboardModuleKey
-                  ? null
-                  : _activeModuleKey,
+              selectedKey: _activeModuleKey,
               onSelected: _onSidebarItemSelected,
             )
           : null,
@@ -391,7 +396,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
           setState(() {
             _selectedIndex = index;
             if (index == 2) {
-              _activeModuleKey = _dashboardModuleKey;
+              _activeModuleKey = _statisticsModuleKey;
             }
           });
         },

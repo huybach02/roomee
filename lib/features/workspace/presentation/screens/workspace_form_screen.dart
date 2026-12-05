@@ -38,7 +38,6 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _codeController;
   late final TextEditingController _areaController;
-  late final TextEditingController _numberOfRoomsController;
   late final TextEditingController _addressController;
   late final TextEditingController _descriptionController;
   late final TextEditingController _contactNameController;
@@ -74,9 +73,6 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
 
     _areaController = TextEditingController(
       text: ws != null ? ws.area.toString() : '',
-    );
-    _numberOfRoomsController = TextEditingController(
-      text: ws != null ? ws.numberOfRooms.toString() : '',
     );
     _addressController = TextEditingController(text: ws?.address ?? '');
     _descriptionController = TextEditingController(text: ws?.description ?? '');
@@ -121,7 +117,6 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
     _nameController.dispose();
     _codeController.dispose();
     _areaController.dispose();
-    _numberOfRoomsController.dispose();
     _addressController.dispose();
     _descriptionController.dispose();
     _contactNameController.dispose();
@@ -151,8 +146,6 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
     }
 
     final area = double.tryParse(_areaController.text.trim()) ?? 0.0;
-    final numberOfRooms =
-        int.tryParse(_numberOfRoomsController.text.trim()) ?? 0;
 
     final data = <String, dynamic>{
       'name': _nameController.text.trim(),
@@ -161,7 +154,6 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
       'color': _selectedColorHex,
       'type': _selectedType.value,
       'area': area,
-      'numberOfRooms': numberOfRooms,
       'provinceId': provinceId,
       'wardId': wardId,
       'address': _addressController.text.trim(),
@@ -470,43 +462,20 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
                       ),
                       const SizedBox(height: 20),
 
-                      // Diện tích & Số phòng (cùng hàng)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: AppTextField(
-                              controller: _areaController,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                              textInputAction: TextInputAction.next,
-                              labelText: t('fields.workspaceArea'),
-                              hintText: t('fields.workspaceAreaHint'),
-                              prefixIcon: const Icon(
-                                Icons.square_foot_outlined,
-                                color: DefaultColors.textSecondary,
-                              ),
-                              validator: Validators.required(),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: AppTextField(
-                              controller: _numberOfRoomsController,
-                              keyboardType: TextInputType.number,
-                              textInputAction: TextInputAction.next,
-                              labelText: t('fields.numberOfRooms'),
-                              hintText: t('fields.numberOfRoomsHint'),
-                              prefixIcon: const Icon(
-                                Icons.format_list_numbered,
-                                color: DefaultColors.textSecondary,
-                              ),
-                              validator: Validators.required(),
-                            ),
-                          ),
-                        ],
+                      // Diện tích sàn
+                      AppTextField(
+                        controller: _areaController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        textInputAction: TextInputAction.next,
+                        labelText: t('fields.workspaceArea'),
+                        hintText: t('fields.workspaceAreaHint'),
+                        prefixIcon: const Icon(
+                          Icons.square_foot_outlined,
+                          color: DefaultColors.textSecondary,
+                        ),
+                        validator: Validators.required(),
                       ),
                       const SizedBox(height: 20),
 
@@ -721,7 +690,9 @@ class _WorkspaceFormScreenState extends State<WorkspaceFormScreen> {
                         workspaceId: widget.workspace?.id,
                         initialImages: widget.workspace?.images ?? const [],
                         labelText: t('fields.workspaceImages'),
-                        helperText: t('fields.workspaceImagesHint', {'max': '10'}),
+                        helperText: t('fields.workspaceImagesHint', {
+                          'max': '10',
+                        }),
                         onChanged: (paths) {
                           _imagePaths = paths;
                         },

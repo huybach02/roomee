@@ -47,6 +47,26 @@ enum WorkspaceType {
       values.firstWhere((e) => e.value == value, orElse: () => rentedRoom);
 }
 
+enum RoomStatus {
+  available('available'),
+  occupied('occupied'),
+  maintenance('maintenance'),
+  inactive('inactive');
+
+  final String value;
+  const RoomStatus(this.value);
+
+  String get labelKey => switch (this) {
+        RoomStatus.available => 'roomStatusAvailable',
+        RoomStatus.occupied => 'roomStatusOccupied',
+        RoomStatus.maintenance => 'roomStatusMaintenance',
+        RoomStatus.inactive => 'roomStatusInactive',
+      };
+
+  static RoomStatus fromValue(String? value) =>
+      values.firstWhere((e) => e.value == value, orElse: () => available);
+}
+
 /// Danh sách các item trong Bottom Bar của Chủ trọ / Quản lý trọ
 const List<AppNavItem> landlordNavItems = [
   AppNavItem(

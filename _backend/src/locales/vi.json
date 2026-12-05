@@ -63,6 +63,15 @@
     "invalidIcon": "Icon đại diện không hợp lệ.",
     "invalidColor": "Mã màu không hợp lệ (định dạng #RRGGBB)."
   },
+  "room": {
+    "createSuccess": "Tạo phòng thành công.",
+    "updateSuccess": "Cập nhật phòng thành công.",
+    "deleteSuccess": "Xóa phòng thành công.",
+    "notFound": "Không tìm thấy phòng yêu cầu.",
+    "codeAlreadyExists": "Mã phòng \"{code}\" đã tồn tại trong khu trọ này.",
+    "codeMaxLength": "Mã phòng chỉ được tối đa {max} ký tự.",
+    "invalidCode": "Mã phòng chỉ gồm chữ cái, số, dấu gạch ngang hoặc gạch dưới."
+  },
   "upload": {
     "success": "Tải ảnh lên thành công.",
     "fileRequired": "Vui lòng chọn ít nhất một tệp ảnh để tải lên.",

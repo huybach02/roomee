@@ -3,6 +3,7 @@ import {
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
+  OneToMany,
   JoinColumn,
   Index,
   type Relation,
@@ -14,6 +15,7 @@ import { SoftDeletableTrait } from "../mixins/softDeletableTrait.js";
 import { User } from "./user.js";
 import { Province } from "./province.js";
 import { Ward } from "./ward.js";
+import { Room } from "./room.js";
 
 @Entity({ name: "workspaces" })
 @Index("IDX_workspaces_user_code_active", ["userId", "code"], {
@@ -94,4 +96,7 @@ export class Workspace extends Mixin(AuditableTrait, SoftDeletableTrait) {
 
   @Column({ type: "integer", default: 1 })
   status: number;
+
+  @OneToMany(() => Room, (room) => room.workspace)
+  rooms: Relation<Room[]>;
 }

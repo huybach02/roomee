@@ -32,6 +32,13 @@ export enum WorkspaceType {
   DORMITORY = "dormitory", // Ký túc xá
 }
 
+export enum RoomStatus {
+  AVAILABLE = "available", // Phòng trống
+  OCCUPIED = "occupied", // Đang có người thuê
+  MAINTENANCE = "maintenance", // Đang sửa chữa
+  INACTIVE = "inactive", // Ngưng sử dụng
+}
+
 export enum Gender {
   MALE = "male",
   FEMALE = "female",
@@ -44,6 +51,8 @@ export const CODE_RESPONSE = {
 
 export const WORKSPACE_CODE_MAX_LENGTH = 6;
 export const WORKSPACE_CODE_REGEX = /^[A-Z0-9]{1,6}$/;
+export const ROOM_CODE_MAX_LENGTH = 20;
+export const ROOM_CODE_REGEX = /^[A-Z0-9_-]{1,20}$/;
 export const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
 
 export const WORKSPACE_COLORS = [
@@ -161,6 +170,7 @@ export enum ImageStatus {
 
 export enum ImageEntityType {
   WORKSPACE = "workspace",
+  ROOM = "room",
 }
 
 export const UPLOAD_MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024; // 20MB mỗi ảnh

@@ -63,6 +63,15 @@
     "invalidIcon": "Invalid workspace icon.",
     "invalidColor": "Invalid color format (expected #RRGGBB)."
   },
+  "room": {
+    "createSuccess": "Room created successfully.",
+    "updateSuccess": "Room updated successfully.",
+    "deleteSuccess": "Room deleted successfully.",
+    "notFound": "Requested room not found.",
+    "codeAlreadyExists": "Room code \"{code}\" already exists in this workspace.",
+    "codeMaxLength": "Room code must be at most {max} characters.",
+    "invalidCode": "Room code may only contain letters, numbers, hyphens or underscores."
+  },
   "upload": {
     "success": "Images uploaded successfully.",
     "fileRequired": "Please select at least one image file to upload.",

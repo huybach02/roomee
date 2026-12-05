@@ -19,11 +19,7 @@ class FilterOption {
   final dynamic value;
   final IconData? icon;
 
-  const FilterOption({
-    required this.label,
-    required this.value,
-    this.icon,
-  });
+  const FilterOption({required this.label, required this.value, this.icon});
 
   @override
   bool operator ==(Object other) =>
@@ -59,6 +55,8 @@ class FilterFieldConfig {
   final String? minKey;
   final String? maxKey;
   final String? unit;
+  final bool allowDecimal;
+  final bool formatThousands;
 
   /// Đánh dấu cấu hình này là trường sắp xếp (tự động gom vào query param 'sort')
   final bool isSort;
@@ -69,11 +67,13 @@ class FilterFieldConfig {
     required this.options,
     this.defaultValue,
     this.isSort = false,
-  })  : type = FilterType.chips,
-        loadOptionsAsync = null,
-        minKey = null,
-        maxKey = null,
-        unit = null;
+  }) : type = FilterType.chips,
+       loadOptionsAsync = null,
+       minKey = null,
+       maxKey = null,
+       unit = null,
+       allowDecimal = false,
+       formatThousands = false;
 
   const FilterFieldConfig.multiChips({
     required this.key,
@@ -81,23 +81,27 @@ class FilterFieldConfig {
     required this.options,
     this.defaultValue,
     this.isSort = false,
-  })  : type = FilterType.multiChips,
-        loadOptionsAsync = null,
-        minKey = null,
-        maxKey = null,
-        unit = null;
+  }) : type = FilterType.multiChips,
+       loadOptionsAsync = null,
+       minKey = null,
+       maxKey = null,
+       unit = null,
+       allowDecimal = false,
+       formatThousands = false;
 
   const FilterFieldConfig.dropdown({
     required this.key,
     required this.title,
     required this.loadOptionsAsync,
     this.defaultValue,
-  })  : type = FilterType.dropdown,
-        options = null,
-        minKey = null,
-        maxKey = null,
-        unit = null,
-        isSort = false;
+  }) : type = FilterType.dropdown,
+       options = null,
+       minKey = null,
+       maxKey = null,
+       unit = null,
+       allowDecimal = false,
+       formatThousands = false,
+       isSort = false;
 
   const FilterFieldConfig.range({
     required this.title,
@@ -105,9 +109,11 @@ class FilterFieldConfig {
     required this.maxKey,
     this.unit,
     this.defaultValue,
-  })  : key = '',
-        type = FilterType.range,
-        options = null,
-        loadOptionsAsync = null,
-        isSort = false;
+    this.allowDecimal = false,
+    this.formatThousands = false,
+  }) : key = '',
+       type = FilterType.range,
+       options = null,
+       loadOptionsAsync = null,
+       isSort = false;
 }

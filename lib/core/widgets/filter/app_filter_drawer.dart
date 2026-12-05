@@ -50,6 +50,7 @@ class _AppFilterDrawerState extends State<AppFilterDrawer> {
     setState(() {
       _filters.clear();
       for (final cfg in widget.configs) {
+        if (cfg.type == FilterType.range) continue;
         if (cfg.defaultValue != null) {
           _filters[cfg.key] = cfg.defaultValue;
         }
@@ -80,9 +81,7 @@ class _AppFilterDrawerState extends State<AppFilterDrawer> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onClose,
-              child: Container(
-                color: Colors.black.withValues(alpha: 0.35),
-              ),
+              child: Container(color: Colors.black.withValues(alpha: 0.35)),
             ),
           ),
 
@@ -159,17 +158,44 @@ class _AppFilterDrawerState extends State<AppFilterDrawer> {
                         itemCount: widget.configs.length,
                         separatorBuilder: (context, index) => const Padding(
                           padding: EdgeInsets.symmetric(vertical: 8),
-                          child:
-                              Divider(height: 1, color: DefaultColors.border),
+                          child: Divider(
+                            height: 1,
+                            color: DefaultColors.border,
+                          ),
                         ),
                         itemBuilder: (context, index) {
                           final config = widget.configs[index];
+                          final currentValue = config.type == FilterType.range
+                              ? <String, dynamic>{
+                                  if (config.minKey != null)
+                                    config.minKey!: _filters[config.minKey],
+                                  if (config.maxKey != null)
+                                    config.maxKey!: _filters[config.maxKey],
+                                }
+                              : _filters[config.key];
+
                           return AppFilterSection(
                             config: config,
-                            currentValue: _filters[config.key],
+                            currentValue: currentValue,
                             onChanged: (val) {
                               setState(() {
-                                if (val == null ||
+                                if (config.type == FilterType.range) {
+                                  final range = val is Map
+                                      ? val
+                                      : const <String, dynamic>{};
+                                  for (final key in [
+                                    config.minKey,
+                                    config.maxKey,
+                                  ]) {
+                                    if (key == null) continue;
+                                    final value = range[key];
+                                    if (value == null || value == '') {
+                                      _filters.remove(key);
+                                    } else {
+                                      _filters[key] = value;
+                                    }
+                                  }
+                                } else if (val == null ||
                                     (val is String && val.isEmpty)) {
                                   _filters.remove(config.key);
                                 } else {

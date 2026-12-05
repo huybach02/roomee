@@ -22,6 +22,7 @@ class AppTextField extends StatelessWidget {
   final bool autofocus;
   final List<TextInputFormatter>? inputFormatters;
   final AutovalidateMode? autovalidateMode;
+  final bool dense;
 
   const AppTextField({
     super.key,
@@ -44,6 +45,7 @@ class AppTextField extends StatelessWidget {
     this.autofocus = false,
     this.inputFormatters,
     this.autovalidateMode,
+    this.dense = false,
   });
 
   @override
@@ -85,10 +87,10 @@ class AppTextField extends StatelessWidget {
         fillColor: enabled
             ? DefaultColors.surface
             : DefaultColors.disabled.withValues(alpha: 0.1),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
-        ),
+        isDense: dense,
+        contentPadding: dense
+            ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+            : const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: DefaultColors.border),
