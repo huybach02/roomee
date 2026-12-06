@@ -16,3 +16,11 @@ export interface SendOtpEmailParams {
   subject?: string;
   intro?: string;
 }
+
+export interface SendStaffCredentialsEmailParams {
+  to: string;
+  password: string;
+  fullName?: string | null;
+  workspaceName?: string | null;
+  locale?: SupportedLocale;
+}

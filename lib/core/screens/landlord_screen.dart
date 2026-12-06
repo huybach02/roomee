@@ -14,6 +14,8 @@ import 'package:roomee/core/widgets/app_icon_picker.dart';
 import 'package:roomee/core/widgets/app_sidebar.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/room/presentation/screens/room_screen.dart';
+import 'package:roomee/features/staff/presentation/bloc/staff_bloc.dart';
+import 'package:roomee/features/staff/presentation/screens/list_staff_screen.dart';
 import 'package:roomee/features/workspace/presentation/widgets/workspace_switcher_sheet.dart';
 import 'package:roomee/utils/constanst.dart';
 
@@ -30,6 +32,7 @@ class LandlordScreen extends StatefulWidget {
 class _LandlordScreenState extends State<LandlordScreen> {
   static const String _statisticsModuleKey = 'statistics';
   static const String _roomsModuleKey = 'rooms';
+  static const String _staffModuleKey = 'staff';
 
   static const List<AppSidebarItem> _sidebarItems = [
     AppSidebarItem(
@@ -44,14 +47,31 @@ class _LandlordScreenState extends State<LandlordScreen> {
       icon: Icons.meeting_room_outlined,
       activeIcon: Icons.meeting_room,
     ),
+    AppSidebarItem(
+      key: _staffModuleKey,
+      labelKey: 'sidebarStaff',
+      icon: Icons.badge_outlined,
+      activeIcon: Icons.badge,
+    ),
   ];
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _selectedIndex = 0;
   String _activeModuleKey = _statisticsModuleKey;
 
-  AppSidebarItem get _activeSidebarItem => _sidebarItems.firstWhere(
-    (item) => item.key == _activeModuleKey, 
+  List<AppSidebarItem> get _visibleSidebarItems {
+    final authState = context.read<AuthBloc>().state;
+    final isStaff =
+        authState is Authenticated &&
+        authState.user?.role == UserRole.staff;
+    if (!isStaff) return _sidebarItems;
+    return _sidebarItems
+        .where((item) => item.key != _staffModuleKey)
+        .toList();
+  }
+
+  AppSidebarItem get _activeSidebarItem => _visibleSidebarItems.firstWhere(
+    (item) => item.key == _activeModuleKey,
     orElse: () => _sidebarItems.first,
   );
 
@@ -163,10 +183,46 @@ class _LandlordScreenState extends State<LandlordScreen> {
     );
   }
 
+  Widget _buildStaffTab(ActiveWorkspaceState wsState) {
+    final activeWs = wsState.activeWorkspace;
+
+    if (activeWs == null) {
+      if (wsState.isLoading) {
+        return const Center(
+          child: CircularProgressIndicator(color: DefaultColors.primary),
+        );
+      }
+
+      return AppEmptyState(
+        icon: Icons.domain_add_outlined,
+        title: t('noWorkspaceSelectedTitle'),
+        subtitle: t('noWorkspaceSelectedSubtitle'),
+        action: SizedBox(
+          width: 190,
+          child: AppButton(
+            text: t('selectWorkspaceButton'),
+            onPressed: _openWorkspaceSwitcher,
+          ),
+        ),
+      );
+    }
+
+    return BlocProvider<StaffBloc>(
+      key: ValueKey('staff-${activeWs.id}'),
+      create: (_) => StaffBloc(),
+      child: ListStaffScreen(
+        workspaceId: activeWs.id,
+        embedded: true,
+      ),
+    );
+  }
+
   Widget _buildModuleContent(ActiveWorkspaceState wsState) {
     switch (_activeModuleKey) {
       case _roomsModuleKey:
         return _buildRoomsTab(wsState);
+      case _staffModuleKey:
+        return _buildStaffTab(wsState);
       case _statisticsModuleKey:
       default:
         return _buildPlaceholderTab(
@@ -361,7 +417,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
       backgroundColor: DefaultColors.white,
       drawer: _selectedIndex == 2
           ? AppSidebar(
-              items: _sidebarItems,
+              items: _visibleSidebarItems,
               selectedKey: _activeModuleKey,
               onSelected: _onSidebarItemSelected,
             )

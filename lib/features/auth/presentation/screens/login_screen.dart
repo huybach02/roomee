@@ -85,6 +85,11 @@ class _LoginScreenState extends State<LoginScreen> {
           if (state is Authenticated) {
             AppNotification.showSuccess(context, t('loginSuccess'));
             context.go(AppRoutes.wrapper);
+          } else if (state is AuthSetPasswordRequired) {
+            context.push(
+              AppRoutes.resetPassword,
+              extra: state.resetToken,
+            );
           } else if (state is AuthOtpRequired) {
             context.push(
               AppRoutes.otp,

@@ -45,7 +45,13 @@
     "otpExpireNote": "This verification code will expire in {minutes} minutes. For security reasons, do not share this code with anyone.",
     "footerNote": "If you did not request this, please ignore this email.",
     "otpEmailText": "Your verification OTP is: {otp}. This code is valid for {minutes} minutes.",
-    "copyright": "All rights reserved."
+    "copyright": "All rights reserved.",
+    "staffCredentialsSubject": "Your Roomee staff account",
+    "staffCredentialsIntro": "You have been added to the workspace \"{workspace}\" as a staff member. Here are your temporary login credentials:",
+    "staffEmailLabel": "Login email",
+    "staffPasswordLabel": "Temporary password",
+    "staffCredentialsNote": "For security reasons, you must change your password on first login.",
+    "staffCredentialsText": "Roomee staff account\nEmail: {email}\nTemporary password: {password}\nYou must change your password on first login."
   },
   "workspace": {
     "createSuccess": "Workspace created successfully.",
@@ -82,5 +88,12 @@
     "invalidImagePath": "Invalid image path or you do not have permission to use it.",
     "cloudinaryNotConfigured": "Image storage (Cloudinary) is not configured yet.",
     "uploadFailed": "Failed to upload image. Please try again later."
+  },
+  "staff": {
+    "createSuccess": "Staff account created successfully. Login credentials have been sent to the staff email.",
+    "updateSuccess": "Staff information updated successfully.",
+    "deleteSuccess": "Staff removed from the workspace successfully.",
+    "notFound": "The requested staff could not be found.",
+    "emailAlreadyExists": "This email is already used by another account."
   }
 }

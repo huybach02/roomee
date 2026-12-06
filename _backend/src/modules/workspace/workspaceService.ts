@@ -1,10 +1,17 @@
 import { injectable } from "tsyringe";
+import { Brackets } from "typeorm";
 import { Workspace } from "../../entities/workspace.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import { UserRepository } from "../../repositories/userRepository.js";
 import { ProvinceRepository } from "../../repositories/provinceRepository.js";
 import { WardRepository } from "../../repositories/wardRepository.js";
-import { ImageEntityType, UserRole } from "../../utils/constanst.js";
+import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
+import { WorkspaceStaff } from "../../entities/workspaceStaff.js";
+import {
+  ImageEntityType,
+  StaffEmploymentStatus,
+  UserRole,
+} from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
 import { QueryHelper, FilterSchema } from "../../utils/queryHelper.js";
@@ -55,6 +62,7 @@ export class WorkspaceService {
     private userRepository: UserRepository,
     private provinceRepository: ProvinceRepository,
     private wardRepository: WardRepository,
+    private workspaceStaffRepository: WorkspaceStaffRepository,
     private imageService: ImageService,
     private realtimeService: RealtimeService,
   ) {}
@@ -76,7 +84,24 @@ export class WorkspaceService {
       .leftJoinAndSelect("workspace.ward", "ward");
 
     if (userRole !== UserRole.ADMIN) {
-      qb.andWhere("workspace.userId = :userId", { userId });
+      qb.leftJoin(
+        WorkspaceStaff,
+        "staff_membership",
+        "staff_membership.workspaceId = workspace.id AND staff_membership.userId = :userId AND staff_membership.deletedAt IS NULL AND staff_membership.employeeStatus IN (:...activeStaffStatuses)",
+      )
+        .andWhere(
+          new Brackets((subQb) => {
+            subQb
+              .where("workspace.userId = :userId")
+              .orWhere("staff_membership.id IS NOT NULL");
+          }),
+        )
+        .setParameter("userId", userId)
+        .setParameter("activeStaffStatuses", [
+          StaffEmploymentStatus.PROBATION,
+          StaffEmploymentStatus.ACTIVE,
+        ])
+        .distinct(true);
     }
 
     QueryHelper.applySearch(qb, query.search, WORKSPACE_SEARCH_FIELDS);
@@ -128,7 +153,13 @@ export class WorkspaceService {
     }
 
     if (userRole !== UserRole.ADMIN && workspace.userId !== userId) {
-      throw AppError.forbidden(t("workspace.forbidden"));
+      const isStaff = await this.workspaceStaffRepository.hasWorkspaceAccess(
+        workspace.id,
+        userId,
+      );
+      if (!isStaff) {
+        throw AppError.forbidden(t("workspace.forbidden"));
+      }
     }
 
     const images = await this.imageService.getImagesByEntity(

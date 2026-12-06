@@ -81,7 +81,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(const AuthLoading());
     try {
       final authData = await _authRepository.login(event.request);
-      if (authData.code == AuthOtpRequired.needVerifyEmail) {
+      if (authData.code == AuthOtpRequired.needSetPassword) {
+        emit(
+          AuthSetPasswordRequired(
+            resetToken: authData.resetToken ?? '',
+            user: authData.user,
+          ),
+        );
+      } else if (authData.code == AuthOtpRequired.needVerifyEmail) {
         emit(
           AuthOtpRequired(
             destination: event.request.email,

@@ -1,0 +1,77 @@
+import { injectable } from "tsyringe";
+import { Repository } from "typeorm";
+import { WorkspaceStaff } from "../entities/workspaceStaff.js";
+import { AppDataSource } from "../config/data-source.js";
+import { StaffEmploymentStatus } from "../utils/constanst.js";
+
+const ACTIVE_STAFF_STATUSES = [
+  StaffEmploymentStatus.PROBATION,
+  StaffEmploymentStatus.ACTIVE,
+];
+
+@injectable()
+export class WorkspaceStaffRepository extends Repository<WorkspaceStaff> {
+  constructor() {
+    super(WorkspaceStaff, AppDataSource.manager);
+  }
+
+  public async findByIdAndWorkspace(
+    id: string,
+    workspaceId: string,
+  ): Promise<WorkspaceStaff | null> {
+    return this.createQueryBuilder("staff")
+      .innerJoinAndSelect("staff.user", "user")
+      .where("staff.id = :id", { id })
+      .andWhere("staff.workspaceId = :workspaceId", { workspaceId })
+      .getOne();
+  }
+
+  public async hasWorkspaceAccess(
+    workspaceId: string,
+    userId: string,
+  ): Promise<boolean> {
+    return this.createQueryBuilder("staff")
+      .where("staff.workspaceId = :workspaceId", { workspaceId })
+      .andWhere("staff.userId = :userId", { userId })
+      .andWhere("staff.employeeStatus IN (:...statuses)", {
+        statuses: ACTIVE_STAFF_STATUSES,
+      })
+      .getExists();
+  }
+
+  public async findWorkspaceIdsByUser(userId: string): Promise<string[]> {
+    const staffs = await this.createQueryBuilder("staff")
+      .select(["staff.workspaceId"])
+      .where("staff.userId = :userId", { userId })
+      .andWhere("staff.employeeStatus IN (:...statuses)", {
+        statuses: ACTIVE_STAFF_STATUSES,
+      })
+      .getMany();
+
+    return staffs.map((staff) => staff.workspaceId);
+  }
+
+  public async generateStaffCode(
+    workspaceId: string,
+    workspaceCode: string,
+  ): Promise<string> {
+    const prefix = `${workspaceCode}-NV`;
+    const existing = await this.createQueryBuilder("staff")
+      .withDeleted()
+      .select(["staff.staffCode"])
+      .where("staff.workspaceId = :workspaceId", { workspaceId })
+      .andWhere("staff.staffCode LIKE :pattern", { pattern: `${prefix}%` })
+      .getMany();
+
+    const usedCodes = new Set(existing.map((staff) => staff.staffCode));
+    let sequence = 1;
+    let candidate = "";
+
+    do {
+      candidate = `${prefix}${String(sequence).padStart(2, "0")}`;
+      sequence++;
+    } while (usedCodes.has(candidate));
+
+    return candidate;
+  }
+}

@@ -23,6 +23,11 @@ class ActiveWorkspaceState {
     this.errorMessage,
   });
 
+  WorkspaceModel? findById(String id) {
+    if (activeWorkspace?.id == id) return activeWorkspace;
+    return workspaces.where((w) => w.id == id).firstOrNull;
+  }
+
   ActiveWorkspaceState copyWith({
     WorkspaceModel? activeWorkspace,
     bool clearActiveWorkspace = false,
@@ -58,16 +63,16 @@ class ActiveWorkspaceState {
 
   @override
   int get hashCode => Object.hash(
-        activeWorkspace?.id,
-        activeWorkspace?.name,
-        activeWorkspace?.code,
-        activeWorkspace?.icon,
-        activeWorkspace?.color,
-        activeWorkspace?.status,
-        Object.hashAll(workspaces),
-        isLoading,
-        errorMessage,
-      );
+    activeWorkspace?.id,
+    activeWorkspace?.name,
+    activeWorkspace?.code,
+    activeWorkspace?.icon,
+    activeWorkspace?.color,
+    activeWorkspace?.status,
+    Object.hashAll(workspaces),
+    isLoading,
+    errorMessage,
+  );
 }
 
 class ActiveWorkspaceCubit extends Cubit<ActiveWorkspaceState> {
@@ -87,9 +92,9 @@ class ActiveWorkspaceCubit extends Cubit<ActiveWorkspaceState> {
     FlutterSecureStorage? storage,
     this._realtimeClient,
     Duration coalescerWindow = const Duration(milliseconds: 500),
-  })  : _repository = repository ?? WorkspaceRepository(),
-        _storage = storage ?? const FlutterSecureStorage(),
-        super(const ActiveWorkspaceState()) {
+  }) : _repository = repository ?? WorkspaceRepository(),
+       _storage = storage ?? const FlutterSecureStorage(),
+       super(const ActiveWorkspaceState()) {
     _refreshCoalescer = RefreshCoalescer(
       () => _fetchAndResolveWorkspaces(showLoading: false),
       window: coalescerWindow,
@@ -107,7 +112,8 @@ class ActiveWorkspaceCubit extends Cubit<ActiveWorkspaceState> {
     }
   }
 
-  Future<void> loadWorkspaces() => _fetchAndResolveWorkspaces(showLoading: true);
+  Future<void> loadWorkspaces() =>
+      _fetchAndResolveWorkspaces(showLoading: true);
 
   Future<void> _fetchAndResolveWorkspaces({required bool showLoading}) async {
     final generation = _generation;
@@ -131,8 +137,9 @@ class ActiveWorkspaceCubit extends Cubit<ActiveWorkspaceState> {
       final preferredId = savedId ?? state.activeWorkspace?.id;
       WorkspaceModel? resolvedActive;
       if (preferredId != null) {
-        resolvedActive =
-            workspaces.where((w) => w.id == preferredId).firstOrNull;
+        resolvedActive = workspaces
+            .where((w) => w.id == preferredId)
+            .firstOrNull;
       }
       if (resolvedActive == null && workspaces.isNotEmpty) {
         resolvedActive = workspaces.first;
@@ -204,7 +211,7 @@ class ActiveWorkspaceCubit extends Cubit<ActiveWorkspaceState> {
         if (id == null) return;
         final existing =
             state.workspaces.where((w) => w.id == id).firstOrNull ??
-                (state.activeWorkspace?.id == id ? state.activeWorkspace : null);
+            (state.activeWorkspace?.id == id ? state.activeWorkspace : null);
         if (existing == null) return;
 
         final incomingVersion = event.parsedVersion;
@@ -219,8 +226,9 @@ class ActiveWorkspaceCubit extends Cubit<ActiveWorkspaceState> {
           final fresh = await _repository.getWorkspaceById(id);
           if (isClosed || generation != _generation) return;
 
-          final updatedList =
-              state.workspaces.map((w) => w.id == id ? fresh : w).toList();
+          final updatedList = state.workspaces
+              .map((w) => w.id == id ? fresh : w)
+              .toList();
           final updatedActive = state.activeWorkspace?.id == id
               ? fresh
               : state.activeWorkspace;

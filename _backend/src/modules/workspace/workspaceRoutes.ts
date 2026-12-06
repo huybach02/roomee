@@ -2,6 +2,7 @@ import { Router } from "express";
 import { injectable } from "tsyringe";
 import { WorkspaceController } from "./workspaceController.js";
 import { RoomRoutes } from "../room/roomRoutes.js";
+import { StaffRoutes } from "../staff/staffRoutes.js";
 import { authMiddleware } from "../../middlewares/authMiddleware.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
 import {
@@ -16,6 +17,7 @@ export class WorkspaceRoutes {
   constructor(
     private workspaceController: WorkspaceController,
     private roomRoutes: RoomRoutes,
+    private staffRoutes: StaffRoutes,
   ) {
     this.router = Router();
     this.initializeRoutes();
@@ -25,6 +27,7 @@ export class WorkspaceRoutes {
     this.router.use(authMiddleware);
 
     this.router.use("/:workspaceId/rooms", this.roomRoutes.router);
+    this.router.use("/:workspaceId/staffs", this.staffRoutes.router);
 
     this.router.get("/", this.workspaceController.getWorkspaces);
     this.router.get("/:id", this.workspaceController.getWorkspaceById);

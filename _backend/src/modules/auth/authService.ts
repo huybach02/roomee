@@ -15,6 +15,7 @@ import {
   LOGIN_LOCKOUT_SECONDS,
   MAX_LOGIN_ATTEMPTS,
   OTP_EXPIRES_IN_MINUTES,
+  PASSWORD_RESET_TOKEN_TTL_SECONDS,
   REFRESH_TOKEN_EXPIRES_IN_DAYS,
   REFRESH_TOKEN_GRACE_PERIOD_MS,
   TTL_ACCESS_TOKEN_SECONDS,
@@ -203,6 +204,10 @@ export class AuthService {
     });
     const savedSession = await this.refreshTokenRepository.save(session);
 
+    const lastLoginAt = new Date();
+    await this.userRepository.update(user.id, { lastLoginAt });
+    user.lastLoginAt = lastLoginAt;
+
     // Sinh Access Token ngắn hạn mang sid (Session ID)
     const accessToken = jwt.sign(
       {
@@ -237,6 +242,7 @@ export class AuthService {
     accessToken: string;
     refreshToken: string;
     code?: string;
+    resetToken?: string;
   }> {
     const normalizedEmail = email.trim().toLowerCase();
     const clientIp = ipAddress ? ipAddress.trim() : "unknown";
@@ -299,6 +305,25 @@ export class AuthService {
     const { password: _, ...userWithoutPassword } = user;
 
     if (!user.isEmailVerified) {
+      // Nhân sự được chủ trọ tạo với mật khẩu tạm: đăng nhập thành công
+      // nhưng phải chuyển sang bước tự đặt mật khẩu mới.
+      if (user.role === UserRole.STAFF) {
+        const resetToken = crypto.randomUUID();
+        await this.cacheService.set(
+          `password_reset_token:${resetToken}`,
+          normalizedEmail,
+          PASSWORD_RESET_TOKEN_TTL_SECONDS,
+        );
+
+        return {
+          user: userWithoutPassword as User,
+          accessToken: "",
+          refreshToken: "",
+          code: CODE_RESPONSE.NEED_SET_PASSWORD,
+          resetToken,
+        };
+      }
+
       const cooldownKey = `otp:cooldown:${normalizedEmail}`;
       const canSend = await this.cacheService.setNx(cooldownKey, "1", 60);
       if (canSend) {
@@ -394,7 +419,7 @@ export class AuthService {
     await this.cacheService.set(
       `password_reset_token:${resetToken}`,
       normalizedEmail,
-      900,
+      PASSWORD_RESET_TOKEN_TTL_SECONDS,
     );
 
     return { resetToken };
@@ -506,6 +531,14 @@ export class AuthService {
     );
 
     this.realtimeService.disconnectUser(userId);
+  }
+
+  /**
+   * Thu hồi toàn bộ phiên đăng nhập và ngắt socket của một user.
+   * Dùng cho các thao tác quản trị như khóa / xóa nhân sự.
+   */
+  public async revokeUserSessions(userId: string): Promise<void> {
+    await this.revokeAllSessionsAndDisconnect(userId);
   }
 
   public async logout(token: string): Promise<void> {

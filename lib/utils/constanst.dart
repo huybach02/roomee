@@ -67,6 +67,24 @@ enum RoomStatus {
       values.firstWhere((e) => e.value == value, orElse: () => available);
 }
 
+enum StaffEmploymentStatus {
+  probation('probation'),
+  active('active'),
+  onLeave('on_leave');
+
+  final String value;
+  const StaffEmploymentStatus(this.value);
+
+  String get labelKey => switch (this) {
+        StaffEmploymentStatus.probation => 'staffStatusProbation',
+        StaffEmploymentStatus.active => 'staffStatusActive',
+        StaffEmploymentStatus.onLeave => 'staffStatusOnLeave',
+      };
+
+  static StaffEmploymentStatus fromValue(String? value) =>
+      values.firstWhere((e) => e.value == value, orElse: () => active);
+}
+
 /// Danh sách các item trong Bottom Bar của Chủ trọ / Quản lý trọ
 const List<AppNavItem> landlordNavItems = [
   AppNavItem(

@@ -3,6 +3,7 @@ export const REALTIME_EVENT_SYNC = "sync" as const;
 export const RealtimeEntity = {
   WORKSPACE: "workspace",
   ROOM: "room",
+  STAFF: "staff",
   PERMISSION: "permission",
 } as const;
 

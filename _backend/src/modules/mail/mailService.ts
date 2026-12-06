@@ -1,7 +1,14 @@
 import { injectable } from "tsyringe";
 import nodemailer, { type Transporter } from "nodemailer";
-import { SendEmailOptions, SendOtpEmailParams } from "./mailTypes.js";
-import { renderOtpEmailTemplate } from "./mailTemplates.js";
+import {
+  SendEmailOptions,
+  SendOtpEmailParams,
+  SendStaffCredentialsEmailParams,
+} from "./mailTypes.js";
+import {
+  renderOtpEmailTemplate,
+  renderStaffCredentialsEmailTemplate,
+} from "./mailTemplates.js";
 import { t } from "../../utils/i18n.js";
 import { OTP_EXPIRES_IN_MINUTES } from "../../utils/constanst.js";
 
@@ -108,6 +115,45 @@ export class MailService {
       text: t(
         "mail.otpEmailText",
         { otp, minutes: String(expiresInMinutes) },
+        locale,
+      ),
+    });
+
+    return result.success;
+  }
+
+  /**
+   * Gửi email chứa thông tin tài khoản nhân sự được tạo tự động
+   */
+  public async sendStaffCredentialsEmail(
+    params: SendStaffCredentialsEmailParams,
+  ): Promise<boolean> {
+    const { to, password, fullName, workspaceName, locale } = params;
+
+    // Trong môi trường dev, in thông tin tài khoản ra console để dễ test
+    if (process.env.NODE_ENV !== "production") {
+      console.log(
+        `\n🔑 [DEV STAFF CREDENTIALS] ${to} | Mật khẩu tạm: ${password}\n`,
+      );
+    }
+
+    const subject = t("mail.staffCredentialsSubject", undefined, locale);
+    const html = renderStaffCredentialsEmailTemplate({
+      email: to,
+      password,
+      fullName: fullName || to,
+      workspaceName: workspaceName || "",
+      locale,
+      title: subject,
+    });
+
+    const result = await this.sendMail({
+      to,
+      subject,
+      html,
+      text: t(
+        "mail.staffCredentialsText",
+        { email: to, password },
         locale,
       ),
     });

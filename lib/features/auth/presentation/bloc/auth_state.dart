@@ -37,6 +37,26 @@ final class AuthOtpRequired extends AuthState {
   int get hashCode => Object.hash(destination, purpose, user);
 
   static String get needVerifyEmail => 'NEED_VERIFY_EMAIL';
+  static String get needSetPassword => 'NEED_SET_PASSWORD';
+}
+
+
+final class AuthSetPasswordRequired extends AuthState {
+  final String resetToken;
+  final UserModel? user;
+
+  const AuthSetPasswordRequired({required this.resetToken, this.user});
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AuthSetPasswordRequired &&
+          runtimeType == other.runtimeType &&
+          resetToken == other.resetToken &&
+          user == other.user;
+
+  @override
+  int get hashCode => Object.hash(resetToken, user);
 }
 
 final class Authenticated extends AuthState {

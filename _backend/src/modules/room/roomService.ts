@@ -3,6 +3,7 @@ import { Room } from "../../entities/room.js";
 import { Workspace } from "../../entities/workspace.js";
 import { RoomRepository } from "../../repositories/roomRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
+import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
 import {
   ImageEntityType,
   ROOM_CODE_MAX_LENGTH,
@@ -55,6 +56,7 @@ export class RoomService {
   constructor(
     private roomRepository: RoomRepository,
     private workspaceRepository: WorkspaceRepository,
+    private workspaceStaffRepository: WorkspaceStaffRepository,
     private imageService: ImageService,
     private realtimeService: RealtimeService,
   ) {}
@@ -73,7 +75,13 @@ export class RoomService {
     }
 
     if (userRole !== UserRole.ADMIN && workspace.userId !== userId) {
-      throw AppError.forbidden(t("workspace.forbidden"));
+      const isStaff = await this.workspaceStaffRepository.hasWorkspaceAccess(
+        workspaceId,
+        userId,
+      );
+      if (!isStaff) {
+        throw AppError.forbidden(t("workspace.forbidden"));
+      }
     }
 
     return workspace;

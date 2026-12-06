@@ -1,6 +1,7 @@
 import { Server } from "socket.io";
 import { singleton } from "tsyringe";
 import { WorkspaceRepository } from "../repositories/workspaceRepository.js";
+import { WorkspaceStaffRepository } from "../repositories/workspaceStaffRepository.js";
 import { RequestContext } from "../utils/requestContext.js";
 import { Rooms } from "./realtimeRooms.js";
 import {
@@ -25,7 +26,10 @@ let ioInstance: TypedSocketServer | null = null;
  */
 @singleton()
 export class RealtimeService {
-  constructor(private workspaceRepository: WorkspaceRepository) {}
+  constructor(
+    private workspaceRepository: WorkspaceRepository,
+    private workspaceStaffRepository: WorkspaceStaffRepository,
+  ) {}
 
   /**
    * Gắn hoặc gỡ instance Socket.io Server đang hoạt động.
@@ -108,16 +112,26 @@ export class RealtimeService {
    * Nguồn tính room duy nhất cho user: user:{id} + các ws:{id} mà user sở hữu.
    */
   public async resolveRooms(userId: string): Promise<string[]> {
-    const workspaces = await this.workspaceRepository
-      .createQueryBuilder("workspace")
-      .select(["workspace.id"])
-      .where("workspace.userId = :userId", { userId })
-      .andWhere("workspace.deletedAt IS NULL")
-      .getMany();
+    const [workspaces, staffWorkspaceIds] = await Promise.all([
+      this.workspaceRepository
+        .createQueryBuilder("workspace")
+        .select(["workspace.id"])
+        .where("workspace.userId = :userId", { userId })
+        .andWhere("workspace.deletedAt IS NULL")
+        .getMany(),
+      this.workspaceStaffRepository.findWorkspaceIdsByUser(userId),
+    ]);
+
+    const workspaceIds = new Set([
+      ...workspaces.map((workspace) => workspace.id),
+      ...staffWorkspaceIds,
+    ]);
 
     return [
       Rooms.user(userId),
-      ...workspaces.map((workspace) => Rooms.workspace(workspace.id)),
+      ...Array.from(workspaceIds).map((workspaceId) =>
+        Rooms.workspace(workspaceId),
+      ),
     ];
   }
 

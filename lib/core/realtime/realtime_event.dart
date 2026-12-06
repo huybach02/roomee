@@ -5,6 +5,7 @@ abstract final class RealtimeEventName {
 abstract final class RealtimeEntity {
   static const String workspace = 'workspace';
   static const String room = 'room';
+  static const String staff = 'staff';
   static const String permission = 'permission';
 }
 

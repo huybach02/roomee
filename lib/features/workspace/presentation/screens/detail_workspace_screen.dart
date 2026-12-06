@@ -17,8 +17,16 @@ import 'package:roomee/utils/function_helper.dart';
 
 class DetailWorkspaceScreen extends StatefulWidget {
   final WorkspaceModel workspace;
+  final String? currentUserId;
 
-  const DetailWorkspaceScreen({super.key, required this.workspace});
+  const DetailWorkspaceScreen({
+    super.key,
+    required this.workspace,
+    this.currentUserId,
+  });
+
+  bool get isOwner =>
+      currentUserId == null || currentUserId == workspace.userId;
 
   @override
   State<DetailWorkspaceScreen> createState() => _DetailWorkspaceScreenState();
@@ -163,6 +171,8 @@ class _DetailWorkspaceScreenState extends State<DetailWorkspaceScreen> {
         }
       },
       builder: (context, state) {
+        final isOwner = widget.isOwner;
+
         return LoadingOverlay(
           isLoading: _isLoading,
           child: Scaffold(
@@ -186,22 +196,24 @@ class _DetailWorkspaceScreenState extends State<DetailWorkspaceScreen> {
                 ),
               ),
               actions: [
-                IconButton(
-                  icon: const Icon(
-                    Icons.edit_outlined,
-                    color: DefaultColors.primary,
+                if (isOwner)
+                  IconButton(
+                    icon: const Icon(
+                      Icons.edit_outlined,
+                      color: DefaultColors.primary,
+                    ),
+                    tooltip: t('actionEdit'),
+                    onPressed: _navigateToEdit,
                   ),
-                  tooltip: t('actionEdit'),
-                  onPressed: _navigateToEdit,
-                ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.delete_outline_rounded,
-                    color: DefaultColors.danger,
+                if (isOwner)
+                  IconButton(
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: DefaultColors.danger,
+                    ),
+                    tooltip: t('actionDelete'),
+                    onPressed: _confirmDelete,
                   ),
-                  tooltip: t('actionDelete'),
-                  onPressed: _confirmDelete,
-                ),
               ],
             ),
             body: SafeArea(
@@ -393,6 +405,62 @@ class _DetailWorkspaceScreenState extends State<DetailWorkspaceScreen> {
                       ],
                     ),
                     const SizedBox(height: 16),
+
+                    if (isOwner) ...[
+                      _buildSection(
+                        title: t('staffManagement'),
+                        children: [
+                          InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => context.push(
+                              AppRoutes.staff,
+                              extra: {'workspaceId': _workspace.id},
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.badge_outlined,
+                                    color: DefaultColors.primary,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          t('staffListTitle'),
+                                          style: const TextStyle(
+                                            fontSize: FontSizes.standard,
+                                            fontWeight: FontWeight.bold,
+                                            color: DefaultColors.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          t('staffManagementSubtitle'),
+                                          style: const TextStyle(
+                                            fontSize: FontSizes.small,
+                                            color: DefaultColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: DefaultColors.textSecondary,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Section 2: Địa điểm & Vị trí
                     _buildSection(

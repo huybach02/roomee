@@ -45,7 +45,13 @@
     "otpExpireNote": "Mã xác thực có hiệu lực trong {minutes} phút. Tuyệt đối không chia sẻ mã này cho bất kỳ ai để bảo vệ tài khoản.",
     "footerNote": "Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email.",
     "otpEmailText": "Mã OTP xác thực của bạn là: {otp}. Mã này có hiệu lực trong {minutes} phút.",
-    "copyright": "Tất cả các quyền được bảo lưu."
+    "copyright": "Tất cả các quyền được bảo lưu.",
+    "staffCredentialsSubject": "Thông tin tài khoản nhân sự Roomee",
+    "staffCredentialsIntro": "Bạn được thêm vào khu trọ \"{workspace}\" với vai trò nhân sự. Dưới đây là thông tin đăng nhập tạm thời:",
+    "staffEmailLabel": "Email đăng nhập",
+    "staffPasswordLabel": "Mật khẩu tạm",
+    "staffCredentialsNote": "Vì lý do bảo mật, bạn bắt buộc phải đổi mật khẩu ở lần đăng nhập đầu tiên.",
+    "staffCredentialsText": "Tài khoản nhân sự Roomee\nEmail: {email}\nMật khẩu tạm: {password}\nBạn phải đổi mật khẩu ở lần đăng nhập đầu tiên."
   },
   "workspace": {
     "createSuccess": "Tạo nhà trọ / khu trọ thành công.",
@@ -82,5 +88,12 @@
     "invalidImagePath": "Đường dẫn ảnh không hợp lệ hoặc không thuộc quyền sở hữu của bạn.",
     "cloudinaryNotConfigured": "Hệ thống lưu trữ ảnh (Cloudinary) chưa được cấu hình.",
     "uploadFailed": "Tải ảnh lên thất bại. Vui lòng thử lại sau."
+  },
+  "staff": {
+    "createSuccess": "Tạo tài khoản nhân sự thành công. Thông tin đăng nhập đã được gửi tới email nhân sự.",
+    "updateSuccess": "Cập nhật thông tin nhân sự thành công.",
+    "deleteSuccess": "Xóa nhân sự khỏi khu trọ thành công.",
+    "notFound": "Không tìm thấy nhân sự yêu cầu.",
+    "emailAlreadyExists": "Email này đã được sử dụng cho một tài khoản khác."
   }
 }

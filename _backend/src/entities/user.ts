@@ -86,6 +86,9 @@ export class User extends Mixin(AuditableTrait, SoftDeletableTrait) {
   @Column({ type: "boolean", default: false })
   hasContract: boolean;
 
+  @Column({ type: "timestamp with time zone", nullable: true })
+  lastLoginAt: Date | null;
+
   @OneToMany(() => Workspace, (workspace) => workspace.user)
   workspaces: Relation<Workspace[]>;
 }

@@ -15,6 +15,7 @@ export const TTL_ACCESS_TOKEN_SECONDS = 900; // 15 phút
 export const REFRESH_TOKEN_EXPIRES_IN_DAYS = 7;
 export const TTL_REFRESH_TOKEN_SECONDS = 7 * 24 * 3600; // 7 ngày
 export const REFRESH_TOKEN_GRACE_PERIOD_MS = 15000; // 15 giây Grace Period cho xoay vòng Refresh Token (chống rớt mạng mobile)
+export const PASSWORD_RESET_TOKEN_TTL_SECONDS = 900; // 15 phút cho token đặt lại / thiết lập mật khẩu
 
 export const JWT_ALGORITHM: Algorithm = "HS256";
 export const JWT_ALLOWED_ALGORITHMS: Algorithm[] = [JWT_ALGORITHM];
@@ -32,6 +33,12 @@ export enum WorkspaceType {
   DORMITORY = "dormitory", // Ký túc xá
 }
 
+export enum StaffEmploymentStatus {
+  PROBATION = "probation", // Thử việc
+  ACTIVE = "active", // Đang làm việc
+  ON_LEAVE = "on_leave", // Tạm nghỉ
+}
+
 export enum RoomStatus {
   AVAILABLE = "available", // Phòng trống
   OCCUPIED = "occupied", // Đang có người thuê
@@ -47,6 +54,7 @@ export enum Gender {
 
 export const CODE_RESPONSE = {
   NEED_VERIFY_EMAIL: "NEED_VERIFY_EMAIL",
+  NEED_SET_PASSWORD: "NEED_SET_PASSWORD",
 };
 
 export const WORKSPACE_CODE_MAX_LENGTH = 6;

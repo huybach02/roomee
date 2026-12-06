@@ -95,12 +95,14 @@ class AuthData {
   final String token;
   final String? refreshToken;
   final String? code;
+  final String? resetToken;
 
   const AuthData({
     this.user,
     required this.token,
     this.refreshToken,
     required this.code,
+    this.resetToken,
   });
 
   factory AuthData.fromJson(Map<String, dynamic> json) {
@@ -114,6 +116,7 @@ class AuthData {
       token: token,
       refreshToken: refreshToken,
       code: json['code'] as String? ?? '',
+      resetToken: json['resetToken'] as String?,
     );
   }
 
@@ -123,6 +126,7 @@ class AuthData {
       'token': token,
       if (refreshToken != null) 'refreshToken': refreshToken,
       'code': code,
+      if (resetToken != null) 'resetToken': resetToken,
     };
   }
 
@@ -133,10 +137,11 @@ class AuthData {
           runtimeType == other.runtimeType &&
           user == other.user &&
           token == other.token &&
-          refreshToken == other.refreshToken;
+          refreshToken == other.refreshToken &&
+          resetToken == other.resetToken;
 
   @override
-  int get hashCode => Object.hash(user, token, refreshToken);
+  int get hashCode => Object.hash(user, token, refreshToken, resetToken);
 }
 
 class ForgotPasswordRequest {

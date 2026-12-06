@@ -7,6 +7,7 @@ import 'package:roomee/core/screens/landlord_screen.dart';
 import 'package:roomee/core/screens/tenant_screen.dart';
 import 'package:roomee/core/screens/welcome_screen.dart';
 import 'package:roomee/core/screens/wrapper_screen.dart';
+import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/auth/presentation/screens/forgot_password_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/login_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/otp_screen.dart';
@@ -15,6 +16,10 @@ import 'package:roomee/features/auth/presentation/screens/reset_password_screen.
 import 'package:roomee/features/room/presentation/bloc/room_bloc.dart';
 import 'package:roomee/features/room/presentation/screens/detail_room_screen.dart';
 import 'package:roomee/features/room/presentation/screens/room_form_screen.dart';
+import 'package:roomee/features/staff/presentation/bloc/staff_bloc.dart';
+import 'package:roomee/features/staff/presentation/screens/detail_staff_screen.dart';
+import 'package:roomee/features/staff/presentation/screens/list_staff_screen.dart';
+import 'package:roomee/features/staff/presentation/screens/staff_form_screen.dart';
 import 'package:roomee/features/workspace/presentation/screens/detail_workspace_screen.dart';
 import 'package:roomee/features/workspace/presentation/screens/workspace_form_screen.dart';
 import 'package:roomee/features/workspace/presentation/screens/workspace_screen.dart';
@@ -40,6 +45,10 @@ class AppRoutes {
   static const String createRoom = '/room/create';
   static const String editRoom = '/room/edit';
   static const String roomDetail = '/room/detail';
+  static const String staff = '/staff';
+  static const String createStaff = '/staff/create';
+  static const String editStaff = '/staff/edit';
+  static const String staffDetail = '/staff/detail';
 }
 
 Page<void> _buildSlidePage(GoRouterState state, Widget child) {
@@ -166,9 +175,16 @@ GoRouter createAppRouter({
         name: 'workspaceDetail',
         pageBuilder: (context, state) {
           final workspace = state.extra as WorkspaceModel;
+          final authState = context.read<AuthBloc>().state;
+          final currentUserId = authState is Authenticated
+              ? authState.user?.id
+              : null;
           return _buildSlidePage(
             state,
-            DetailWorkspaceScreen(workspace: workspace),
+            DetailWorkspaceScreen(
+              workspace: workspace,
+              currentUserId: currentUserId,
+            ),
           );
         },
       ),
@@ -219,6 +235,73 @@ GoRouter createAppRouter({
           return _buildSlidePage(
             state,
             DetailRoomScreen(workspaceId: workspaceId, room: room),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.staff,
+        name: 'staff',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          final workspaceId = extra['workspaceId'] as String? ?? '';
+          return _buildSlidePage(
+            state,
+            BlocProvider<StaffBloc>(
+              create: (_) => StaffBloc(),
+              child: ListStaffScreen(workspaceId: workspaceId),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.createStaff,
+        name: 'createStaff',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          final workspaceId = extra['workspaceId'] as String? ?? '';
+          return _buildSlidePage(
+            state,
+            BlocProvider<StaffBloc>(
+              create: (_) => StaffBloc(),
+              child: StaffFormScreen(workspaceId: workspaceId),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.editStaff,
+        name: 'editStaff',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          final workspaceId = extra['workspaceId'] as String? ?? '';
+          final staff = extra['staff'] as StaffModel?;
+          return _buildSlidePage(
+            state,
+            BlocProvider<StaffBloc>(
+              create: (_) => StaffBloc(),
+              child: StaffFormScreen(workspaceId: workspaceId, staff: staff),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.staffDetail,
+        name: 'staffDetail',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          final workspaceId = extra['workspaceId'] as String? ?? '';
+          final staff = extra['staff'] as StaffModel;
+          return _buildSlidePage(
+            state,
+            DetailStaffScreen(workspaceId: workspaceId, staff: staff),
           );
         },
       ),

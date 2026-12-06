@@ -16,6 +16,7 @@ import 'package:roomee/core/widgets/filter/app_filter_drawer.dart';
 import 'package:roomee/core/widgets/filter/app_search_app_bar.dart';
 import 'package:roomee/core/widgets/filter/filter_field_config.dart';
 import 'package:roomee/features/general/data/general_repository.dart';
+import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/general/presentation/bloc/general_bloc.dart';
 import 'package:roomee/features/workspace/presentation/bloc/workspace_bloc.dart';
 import 'package:roomee/utils/constanst.dart';
@@ -260,6 +261,19 @@ class _ListWorkspaceScreenState extends State<ListWorkspaceScreen> {
     }
   }
 
+  bool get _canCreateWorkspace {
+    final authState = context.read<AuthBloc>().state;
+    if (authState is! Authenticated) return true;
+    final role = authState.user?.role;
+    return role == UserRole.landlord || role == UserRole.admin;
+  }
+
+  bool _isOwner(WorkspaceModel ws) {
+    final authState = context.read<AuthBloc>().state;
+    if (authState is! Authenticated) return true;
+    return authState.user?.id == ws.userId;
+  }
+
   Widget _buildCardMenu(WorkspaceModel ws) {
     return AppPopupMenu<String>(
       items: [
@@ -270,20 +284,22 @@ class _ListWorkspaceScreenState extends State<ListWorkspaceScreen> {
           iconColor: DefaultColors.primary,
           onTap: () => _handleViewDetail(ws),
         ),
-        AppMenuItem(
-          value: 'edit',
-          title: t('actionEdit'),
-          icon: Icons.edit_outlined,
-          iconColor: DefaultColors.secondary,
-          onTap: () => _handleEdit(ws),
-        ),
-        AppMenuItem(
-          value: 'delete',
-          title: t('actionDelete'),
-          icon: Icons.delete_outline_rounded,
-          isDanger: true,
-          onTap: () => _handleDelete(ws),
-        ),
+        if (_isOwner(ws))
+          AppMenuItem(
+            value: 'edit',
+            title: t('actionEdit'),
+            icon: Icons.edit_outlined,
+            iconColor: DefaultColors.secondary,
+            onTap: () => _handleEdit(ws),
+          ),
+        if (_isOwner(ws))
+          AppMenuItem(
+            value: 'delete',
+            title: t('actionDelete'),
+            icon: Icons.delete_outline_rounded,
+            isDanger: true,
+            onTap: () => _handleDelete(ws),
+          ),
       ],
     );
   }
@@ -549,25 +565,26 @@ class _ListWorkspaceScreenState extends State<ListWorkspaceScreen> {
                       ],
                     ),
                     const Spacer(),
-                    SizedBox(
-                      height: 32,
-                      child: Transform.scale(
-                        scale: 0.8,
-                        child: Switch(
-                          value: ws.isActive,
-                          activeTrackColor: DefaultColors.primary,
-                          activeThumbColor: DefaultColors.white,
-                          inactiveThumbColor: DefaultColors.white,
-                          inactiveTrackColor: DefaultColors.disabled,
-                          trackOutlineColor: WidgetStateProperty.resolveWith(
-                            (states) => Colors.transparent,
+                    if (_isOwner(ws))
+                      SizedBox(
+                        height: 32,
+                        child: Transform.scale(
+                          scale: 0.8,
+                          child: Switch(
+                            value: ws.isActive,
+                            activeTrackColor: DefaultColors.primary,
+                            activeThumbColor: DefaultColors.white,
+                            inactiveThumbColor: DefaultColors.white,
+                            inactiveTrackColor: DefaultColors.disabled,
+                            trackOutlineColor: WidgetStateProperty.resolveWith(
+                              (states) => Colors.transparent,
+                            ),
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onChanged: (val) => _handleToggleStatus(ws, val),
                           ),
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          onChanged: (val) => _handleToggleStatus(ws, val),
                         ),
                       ),
-                    ),
                     _buildCardMenu(ws),
                   ],
                 ),
@@ -610,7 +627,7 @@ class _ListWorkspaceScreenState extends State<ListWorkspaceScreen> {
           });
         },
       ),
-      floatingActionButton: _isFilterOpen
+      floatingActionButton: _isFilterOpen || !_canCreateWorkspace
           ? null
           : FloatingActionButton(
               backgroundColor: DefaultColors.primary,
