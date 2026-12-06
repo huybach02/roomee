@@ -192,6 +192,11 @@ class _FakeRoomRepo implements IRoomRepository {
   }
 
   @override
+  Future<RoomModel> duplicateRoom(String workspaceId, String id) async {
+    throw UnimplementedError();
+  }
+
+  @override
   Future<void> deleteRoom(String workspaceId, String id) async {}
 }
 

@@ -65,6 +65,7 @@
   },
   "room": {
     "createSuccess": "Room created successfully.",
+    "duplicateSuccess": "Room duplicated successfully.",
     "updateSuccess": "Room updated successfully.",
     "deleteSuccess": "Room deleted successfully.",
     "notFound": "Requested room not found.",

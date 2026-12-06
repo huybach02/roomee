@@ -72,6 +72,13 @@ class RoomUpdateSuccess extends RoomState {
   const RoomUpdateSuccess({required this.workspaceId, required this.room});
 }
 
+class RoomDuplicateSuccess extends RoomState {
+  final String workspaceId;
+  final RoomModel room;
+
+  const RoomDuplicateSuccess({required this.workspaceId, required this.room});
+}
+
 class RoomDeleteSuccess extends RoomState {
   final String workspaceId;
   final String id;

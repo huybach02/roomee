@@ -181,6 +181,64 @@ export class CloudinaryService {
   }
 
   /**
+   * Nhân bản 1 ảnh đã có sang tên mới trong cùng thư mục gốc của ảnh
+   * (dùng cơ chế remote upload của Cloudinary) và trả về record ảnh mới.
+   */
+  public async duplicateImage(
+    sourcePath: string,
+  ): Promise<CloudinaryUploadResult> {
+    this.ensureConfigured();
+
+    const sourceUrl = this.buildUrl(sourcePath);
+    if (!sourceUrl) {
+      throw AppError.internal(t("upload.uploadFailed"));
+    }
+
+    const folder = this.resolveFolderFromPath(sourcePath);
+    const targetFolder = folder
+      ? `${this.baseFolder}/${folder}`
+      : this.baseFolder;
+
+    try {
+      const result = (await cloudinary.uploader.upload(sourceUrl, {
+        folder: targetFolder,
+        asset_folder: targetFolder,
+        resource_type: "image",
+        use_filename: false,
+        unique_filename: true,
+      })) as UploadApiResponse;
+
+      return {
+        publicId: result.public_id,
+        path: this.extractRelativePath(result),
+        url: result.secure_url,
+        bytes: result.bytes,
+        format: result.format,
+      };
+    } catch (error) {
+      console.error(
+        `[CloudinaryService] Failed to duplicate "${sourcePath}":`,
+        error,
+      );
+      throw AppError.internal(t("upload.uploadFailed"));
+    }
+  }
+
+  /**
+   * Lấy thư mục chứa ảnh (tương đối so với folder gốc) từ path lưu trong DB.
+   */
+  private resolveFolderFromPath(path: string): string {
+    const cleanPath = path.trim().replace(/^\/+/, "");
+    const base = this.baseFolder.replace(/^\/+|\/+$/g, "");
+    const relativePath = cleanPath.startsWith(`${base}/`)
+      ? cleanPath.slice(base.length + 1)
+      : cleanPath;
+    const segments = relativePath.split("/");
+    segments.pop();
+    return segments.join("/");
+  }
+
+  /**
    * Xóa 1 ảnh trên Cloudinary (best-effort, không ném lỗi làm hỏng luồng DB).
    */
   public async deleteByPublicId(publicId: string): Promise<void> {

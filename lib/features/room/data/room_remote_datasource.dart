@@ -61,6 +61,13 @@ class RoomRemoteDataSource extends BaseService {
     );
   }
 
+  Future<ApiResponse<RoomModel>> duplicateRoom(String workspaceId, String id) {
+    return postData<RoomModel>(
+      '/workspaces/$workspaceId/rooms/$id/duplicate',
+      fromJsonT: (json) => RoomModel.fromJson(json as Map<String, dynamic>),
+    );
+  }
+
   Future<ApiResponse<RoomModel>> updateRoom(
     String workspaceId,
     String id,

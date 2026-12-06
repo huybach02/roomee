@@ -269,6 +269,12 @@ class _RoomListTabState extends State<RoomListTab> {
     }
   }
 
+  void _handleDuplicate(RoomModel room) {
+    context.read<RoomBloc>().add(
+      RoomDuplicateEvent(workspaceId: widget.workspaceId, id: room.id),
+    );
+  }
+
   void _handleDelete(RoomModel room) {
     AppConfirmDialog.show(
       context,
@@ -562,6 +568,13 @@ class _RoomListTabState extends State<RoomListTab> {
                       onTap: () => _openEdit(room),
                     ),
                     AppMenuItem(
+                      value: 'duplicate',
+                      title: t('actionDuplicate'),
+                      icon: Icons.copy_all_outlined,
+                      iconColor: DefaultColors.primary,
+                      onTap: () => _handleDuplicate(room),
+                    ),
+                    AppMenuItem(
                       value: 'delete',
                       title: t('actionDelete'),
                       icon: Icons.delete_outline_rounded,
@@ -637,6 +650,10 @@ class _RoomListTabState extends State<RoomListTab> {
         if (state is RoomDeleteSuccess &&
             state.workspaceId == widget.workspaceId) {
           AppNotification.showSuccess(context, t('roomDeleteSuccess'));
+          _loadRooms();
+        } else if (state is RoomDuplicateSuccess &&
+            state.workspaceId == widget.workspaceId) {
+          AppNotification.showSuccess(context, t('roomDuplicateSuccess'));
           _loadRooms();
         } else if (state is RoomFailure) {
           AppNotification.showError(context, state.message);

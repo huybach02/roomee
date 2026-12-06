@@ -2,7 +2,10 @@ import { injectable } from "tsyringe";
 import { Image } from "../entities/image.js";
 import { ImageRepository } from "../repositories/imageRepository.js";
 import { WorkspaceRepository } from "../repositories/workspaceRepository.js";
-import { CloudinaryService } from "./cloudinaryService.js";
+import {
+  CloudinaryService,
+  type CloudinaryUploadResult,
+} from "./cloudinaryService.js";
 import { AppError } from "../utils/appError.js";
 import { t } from "../utils/i18n.js";
 import {
@@ -376,6 +379,62 @@ export class ImageService {
     }
 
     return saved.map((img) => this.toDto(img));
+  }
+
+  /**
+   * Nhân bản toàn bộ ảnh của 1 bản ghi sang bản ghi khác (phục vụ duplicate).
+   * Ảnh được upload lại trên Cloudinary dưới tên mới rồi gắn ACTIVE vào bản ghi đích.
+   */
+  public async duplicateImagesByEntity({
+    sourceEntityType,
+    sourceEntityId,
+    targetEntityType,
+    targetEntityId,
+    userId,
+  }: {
+    sourceEntityType: string;
+    sourceEntityId: string;
+    targetEntityType: string;
+    targetEntityId: string;
+    userId: string;
+  }): Promise<ImageDto[]> {
+    const sourceImages = await this.imageRepository.findByEntity(
+      sourceEntityType,
+      sourceEntityId,
+    );
+    if (sourceImages.length === 0) return [];
+
+    const duplicated: CloudinaryUploadResult[] = [];
+    try {
+      for (const image of sourceImages) {
+        duplicated.push(
+          await this.cloudinaryService.duplicateImage(image.path),
+        );
+      }
+
+      const entities = sourceImages.map((image, index) =>
+        this.imageRepository.create({
+          entityType: targetEntityType,
+          entityId: targetEntityId,
+          path: duplicated[index].path,
+          publicId: duplicated[index].publicId,
+          sortOrder: image.sortOrder,
+          status: ImageStatus.ACTIVE,
+          mimeType: image.mimeType,
+          size: duplicated[index].bytes || image.size,
+          createdBy: userId,
+          updatedBy: userId,
+        }),
+      );
+
+      const saved = await this.imageRepository.save(entities);
+      return saved.map((img) => this.toDto(img));
+    } catch (error) {
+      await this.cloudinaryService.deleteManyByPublicIds(
+        duplicated.map((img) => img.publicId),
+      );
+      throw error;
+    }
   }
 
   /**

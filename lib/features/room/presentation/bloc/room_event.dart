@@ -38,6 +38,13 @@ class RoomUpdateEvent extends RoomEvent {
   });
 }
 
+class RoomDuplicateEvent extends RoomEvent {
+  final String workspaceId;
+  final String id;
+
+  const RoomDuplicateEvent({required this.workspaceId, required this.id});
+}
+
 class RoomDeleteEvent extends RoomEvent {
   final String workspaceId;
   final String id;

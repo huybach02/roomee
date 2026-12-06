@@ -27,6 +27,7 @@ class RoomBloc extends Bloc<RoomEvent, RoomState> {
     on<RoomLoadMoreEvent>(_onRoomLoadMoreRequested);
     on<RoomCreateEvent>(_onRoomCreateRequested);
     on<RoomUpdateEvent>(_onRoomUpdateRequested);
+    on<RoomDuplicateEvent>(_onRoomDuplicateRequested);
     on<RoomDeleteEvent>(_onRoomDeleteRequested);
     on<RoomRealtimePatchedEvent>(_onRoomRealtimePatched);
 
@@ -172,6 +173,29 @@ class RoomBloc extends Bloc<RoomEvent, RoomState> {
         event.data,
       );
       emit(RoomUpdateSuccess(workspaceId: event.workspaceId, room: updated));
+    } on ApiException catch (e) {
+      emit(RoomFailure(e.message));
+    } catch (e) {
+      emit(RoomFailure(e.toString()));
+    }
+  }
+
+  Future<void> _onRoomDuplicateRequested(
+    RoomDuplicateEvent event,
+    Emitter<RoomState> emit,
+  ) async {
+    emit(const RoomLoading());
+    try {
+      final duplicated = await _roomRepository.duplicateRoom(
+        event.workspaceId,
+        event.id,
+      );
+      emit(
+        RoomDuplicateSuccess(
+          workspaceId: event.workspaceId,
+          room: duplicated,
+        ),
+      );
     } on ApiException catch (e) {
       emit(RoomFailure(e.message));
     } catch (e) {

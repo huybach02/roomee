@@ -65,6 +65,7 @@
   },
   "room": {
     "createSuccess": "Tạo phòng thành công.",
+    "duplicateSuccess": "Nhân bản phòng thành công.",
     "updateSuccess": "Cập nhật phòng thành công.",
     "deleteSuccess": "Xóa phòng thành công.",
     "notFound": "Không tìm thấy phòng yêu cầu.",

@@ -3,7 +3,12 @@ import { Room } from "../../entities/room.js";
 import { Workspace } from "../../entities/workspace.js";
 import { RoomRepository } from "../../repositories/roomRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
-import { ImageEntityType, UserRole } from "../../utils/constanst.js";
+import {
+  ImageEntityType,
+  ROOM_CODE_MAX_LENGTH,
+  RoomStatus,
+  UserRole,
+} from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
 import { QueryHelper, FilterSchema } from "../../utils/queryHelper.js";
@@ -107,6 +112,28 @@ export class RoomService {
     const exists = await qb.getExists();
     if (exists) {
       throw AppError.conflict(t("room.codeAlreadyExists", { code }));
+    }
+  }
+
+  private async generateDuplicateCode(
+    workspaceId: string,
+    sourceCode: string,
+  ): Promise<string> {
+    let index = 1;
+
+    while (true) {
+      const suffix = index === 1 ? "_COPY" : `_COPY${index}`;
+      const base = sourceCode.slice(0, ROOM_CODE_MAX_LENGTH - suffix.length);
+      const candidate = `${base}${suffix}`;
+
+      const exists = await this.roomRepository
+        .createQueryBuilder("room")
+        .where("room.workspaceId = :workspaceId", { workspaceId })
+        .andWhere("room.code = :code", { code: candidate })
+        .getExists();
+
+      if (!exists) return candidate;
+      index++;
     }
   }
 
@@ -244,6 +271,63 @@ export class RoomService {
           workspaceId,
         })
       : [];
+
+    const result: RoomWithImages = {
+      ...savedRoom,
+      images,
+    };
+
+    await this.syncWorkspaceRoomCount(workspaceId);
+
+    this.realtimeService.emit(Rooms.workspace(workspaceId), {
+      entity: RealtimeEntity.ROOM,
+      action: RealtimeAction.CREATED,
+      id: result.id,
+      workspaceId,
+      version: result.updatedAt,
+    });
+
+    return result;
+  }
+
+  public async duplicateRoom(
+    workspaceId: string,
+    id: string,
+    userId: string,
+    userRole: string,
+  ): Promise<RoomWithImages> {
+    await this.assertWorkspaceAccess(workspaceId, userId, userRole);
+    const sourceRoom = await this.getRoomOrFail(workspaceId, id);
+    const code = await this.generateDuplicateCode(workspaceId, sourceRoom.code);
+
+    const room = this.roomRepository.create({
+      workspaceId,
+      code,
+      name: sourceRoom.name,
+      floor: sourceRoom.floor,
+      area: sourceRoom.area,
+      rentPrice: sourceRoom.rentPrice,
+      deposit: sourceRoom.deposit,
+      maxOccupants: sourceRoom.maxOccupants,
+      status: RoomStatus.AVAILABLE,
+      description: sourceRoom.description,
+    });
+
+    const savedRoom = await this.roomRepository.save(room);
+
+    let images: ImageDto[] = [];
+    try {
+      images = await this.imageService.duplicateImagesByEntity({
+        sourceEntityType: ImageEntityType.ROOM,
+        sourceEntityId: sourceRoom.id,
+        targetEntityType: ImageEntityType.ROOM,
+        targetEntityId: savedRoom.id,
+        userId,
+      });
+    } catch (error) {
+      await this.roomRepository.remove(savedRoom);
+      throw error;
+    }
 
     const result: RoomWithImages = {
       ...savedRoom,

@@ -15,6 +15,7 @@ abstract class IRoomRepository {
     String id,
     Map<String, dynamic> data,
   );
+  Future<RoomModel> duplicateRoom(String workspaceId, String id);
   Future<void> deleteRoom(String workspaceId, String id);
 }
 
@@ -70,6 +71,16 @@ class RoomRepository implements IRoomRepository {
     Map<String, dynamic> data,
   ) async {
     final response = await _remoteDataSource.updateRoom(workspaceId, id, data);
+    final responseData = response.data;
+    if (responseData == null) {
+      throw ServerException(message: t('errors.invalidServerResponse'));
+    }
+    return responseData;
+  }
+
+  @override
+  Future<RoomModel> duplicateRoom(String workspaceId, String id) async {
+    final response = await _remoteDataSource.duplicateRoom(workspaceId, id);
     final responseData = response.data;
     if (responseData == null) {
       throw ServerException(message: t('errors.invalidServerResponse'));

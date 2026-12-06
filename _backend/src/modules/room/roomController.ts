@@ -73,6 +73,25 @@ export class RoomController {
     }
   };
 
+  public duplicateRoom = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = roomParamSchema.parse(req.params);
+      const room = await this.roomService.duplicateRoom(
+        workspaceId,
+        id,
+        req.user?.sub as string,
+        req.user?.role ?? "",
+      );
+      CustomResponse.success(res, room, t("room.duplicateSuccess"), 201);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   public updateRoom = async (
     req: Request,
     res: Response,

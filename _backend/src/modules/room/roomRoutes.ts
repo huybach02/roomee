@@ -21,6 +21,7 @@ export class RoomRoutes {
       validate(createRoomSchema),
       this.roomController.createRoom,
     );
+    this.router.post("/:id/duplicate", this.roomController.duplicateRoom);
     this.router.put(
       "/:id",
       validate(updateRoomSchema),
