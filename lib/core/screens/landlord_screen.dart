@@ -13,7 +13,7 @@ import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_icon_picker.dart';
 import 'package:roomee/core/widgets/app_sidebar.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
-import 'package:roomee/features/room/presentation/widgets/room_list_tab.dart';
+import 'package:roomee/features/room/presentation/screens/room_screen.dart';
 import 'package:roomee/features/workspace/presentation/widgets/workspace_switcher_sheet.dart';
 import 'package:roomee/utils/constanst.dart';
 
@@ -156,7 +156,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
       );
     }
 
-    return RoomListTab(
+    return RoomScreen(
       key: ValueKey(activeWs.id),
       workspaceId: activeWs.id,
       isActive: _selectedIndex == 2,
