@@ -1,9 +1,28 @@
 import { z } from "zod";
+import { PERMISSION_CATALOG } from "../../config/permissionCatalog.js";
 import { ruleValidates } from "../../utils/ruleValidate.js";
 import { baseQuerySchema } from "../../utils/queryHelper.js";
 import { rolePermissionsSchema } from "../../utils/permission.js";
 
 export const ROLE_NAME_MAX_LENGTH = 100;
+
+const PERMISSION_MODULES = Object.keys(PERMISSION_CATALOG) as [
+  keyof typeof PERMISSION_CATALOG,
+  ...(keyof typeof PERMISSION_CATALOG)[],
+];
+
+const modulesQuerySchema = z.preprocess(
+  (val) => {
+    if (val === undefined || val === null || val === "") return undefined;
+    const rawList = Array.isArray(val) ? val : [val];
+    const items = rawList
+      .flatMap((item) => String(item).split(","))
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return items.length > 0 ? Array.from(new Set(items)) : undefined;
+  },
+  z.array(z.enum(PERMISSION_MODULES)).optional(),
+);
 
 export const roleWorkspaceParamSchema = z.object({
   workspaceId: ruleValidates.uuidRule(),
@@ -38,6 +57,9 @@ export const deleteRoleQuerySchema = z.object({
     .optional(),
 });
 
-export const roleQuerySchema = baseQuerySchema;
+export const roleQuerySchema = baseQuerySchema.extend({
+  inUse: ruleValidates.booleanRule().optional(),
+  modules: modulesQuerySchema,
+});
 
 export type RoleQueryDto = z.infer<typeof roleQuerySchema>;

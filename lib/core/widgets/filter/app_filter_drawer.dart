@@ -196,7 +196,8 @@ class _AppFilterDrawerState extends State<AppFilterDrawer> {
                                     }
                                   }
                                 } else if (val == null ||
-                                    (val is String && val.isEmpty)) {
+                                    (val is String && val.isEmpty) ||
+                                    (val is List && val.isEmpty)) {
                                   _filters.remove(config.key);
                                 } else {
                                   _filters[config.key] = val;

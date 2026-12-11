@@ -421,5 +421,11 @@
   "revokeRoleConfirm": "Revoke role \"{role}\" from {name}?",
   "roleAssignmentCreateSuccess": "Role assigned successfully.",
   "roleAssignmentPeriodUpdateSuccess": "Period updated successfully.",
-  "roleAssignmentRevokeSuccess": "Role revoked."
+  "roleAssignmentRevokeSuccess": "Role revoked.",
+  "sortAssignmentsDesc": "Most assigned",
+  "sortAssignmentsAsc": "Least assigned",
+  "roleUsageStatus": "Usage status",
+  "roleInUse": "In use",
+  "roleUnused": "Unassigned",
+  "rolePermissionModules": "Permission modules"
 }

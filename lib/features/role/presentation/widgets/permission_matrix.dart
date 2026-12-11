@@ -66,17 +66,30 @@ class PermissionMatrix extends StatelessWidget {
 
   bool _isOn(String module, String action) => value[module]?[action] == true;
 
-  Widget _buildCustomBadge(PermissionCatalogModel module, String action) {
-    if (!customKeys.contains('${module.module}.$action')) {
-      return const SizedBox.shrink();
-    }
-    return Padding(
-      padding: const EdgeInsets.only(left: 8),
-      child: AppBadge(text: t('customized'), color: DefaultColors.secondary),
+  Widget _buildActionLabel(
+    PermissionCatalogModel module,
+    PermissionActionModel a, {
+    required Color textColor,
+  }) {
+    final isCustom = customKeys.contains('${module.module}.${a.key}');
+    return Expanded(
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            a.label,
+            style: TextStyle(fontSize: FontSizes.standard, color: textColor),
+          ),
+          if (isCustom)
+            AppBadge(text: t('customized'), color: DefaultColors.secondary),
+        ],
+      ),
     );
   }
 
-  Widget _buildActionRow(
+  Widget _buildActionItem(
     PermissionCatalogModel module,
     PermissionActionModel a,
   ) {
@@ -92,17 +105,14 @@ class PermissionMatrix extends StatelessWidget {
               size: 20,
               color: checked ? DefaultColors.success : DefaultColors.disabled,
             ),
-            const SizedBox(width: 10),
-            Text(
-              a.label,
-              style: TextStyle(
-                fontSize: FontSizes.standard,
-                color: checked
-                    ? DefaultColors.textPrimary
-                    : DefaultColors.textSecondary,
-              ),
+            const SizedBox(width: 8),
+            _buildActionLabel(
+              module,
+              a,
+              textColor: checked
+                  ? DefaultColors.textPrimary
+                  : DefaultColors.textSecondary,
             ),
-            _buildCustomBadge(module, a.key),
           ],
         ),
       );
@@ -116,17 +126,11 @@ class PermissionMatrix extends StatelessWidget {
           Checkbox(
             value: checked,
             activeColor: DefaultColors.primary,
+            visualDensity: const VisualDensity(horizontal: -2),
             onChanged: (v) =>
                 onChanged?.call(toggle(value, module, a.key, v ?? false)),
           ),
-          Text(
-            a.label,
-            style: const TextStyle(
-              fontSize: FontSizes.standard,
-              color: DefaultColors.textPrimary,
-            ),
-          ),
-          _buildCustomBadge(module, a.key),
+          _buildActionLabel(module, a, textColor: DefaultColors.textPrimary),
         ],
       ),
     );
@@ -200,7 +204,18 @@ class PermissionMatrix extends StatelessWidget {
             ],
           ),
           const Divider(height: 12, color: DefaultColors.border),
-          ...module.actions.map((a) => _buildActionRow(module, a)),
+          for (var i = 0; i < module.actions.length; i += 2)
+            Row(
+              children: [
+                Expanded(child: _buildActionItem(module, module.actions[i])),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: i + 1 < module.actions.length
+                      ? _buildActionItem(module, module.actions[i + 1])
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
         ],
       ),
     );

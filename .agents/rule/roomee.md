@@ -262,6 +262,7 @@ _backend/
   - [ ] Không gửi `data`, trừ ngoại lệ đã thống nhất (chat, badge, bộ đếm).
 - **Mobile:**
   - [ ] Danh sách phân trang dùng `RealtimeListSync<T>` (`lib/core/realtime/realtime_list_sync.dart`) kèm 1 event `<Module>RealtimePatchedEvent` và `dispose()` trong `close()`.
+  - [ ] **Wiring `realtimeClient` tại nơi tạo `BlocProvider`:** Bloc global ở `lib/main.dart` truyền `realtimeClient: widget.realtimeClient`; Bloc tạo cục bộ theo tab/route (`LandlordScreen`, `app_router.dart`,...) **bắt buộc** truyền `realtimeClient: realtimeClientOf(context)` (không để trống `XxxBloc()` vì param nullable sẽ âm thầm không lắng nghe socket).
   - [ ] Truyền `shouldHandle: (e) => e.workspaceId == activeWorkspaceId` cho các module con thuộc workspace để không refetch nhầm workspace khác.
   - [ ] Hủy mọi subscription/timer tự tạo thêm trong `close()`.
 

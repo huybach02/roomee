@@ -9,7 +9,7 @@ import { t } from "../../utils/i18n.js";
 import { QueryHelper } from "../../utils/queryHelper.js";
 import { syncAssignmentWithRole } from "../../utils/permission.js";
 import { AppDataSource } from "../../config/data-source.js";
-import { In } from "typeorm";
+import { Brackets, In } from "typeorm";
 import { PermissionQueue } from "../../queues/permission/permissionQueue.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
 import { Rooms } from "../../realtime/realtimeRooms.js";
@@ -44,7 +44,22 @@ const ROLE_SORT_MAP: Record<string, string> = {
   createdAt: "role.createdAt",
   updatedAt: "role.updatedAt",
   name: "role.name",
+  assignmentCount: "assignment_count",
 };
+
+const ACTIVE_ASSIGNMENT_EXISTS_SQL = `EXISTS (
+  SELECT 1 FROM role_assignments ra
+  WHERE ra."roleId" = role.id
+    AND ra."deletedAt" IS NULL
+    AND (ra."expiresAt" IS NULL OR ra."expiresAt" > NOW())
+)`;
+
+const ACTIVE_ASSIGNMENT_COUNT_SQL = `(
+  SELECT COUNT(*)::int FROM role_assignments ra
+  WHERE ra."roleId" = role.id
+    AND ra."deletedAt" IS NULL
+    AND (ra."expiresAt" IS NULL OR ra."expiresAt" > NOW())
+)`;
 
 @injectable()
 export class RoleService {
@@ -100,25 +115,63 @@ export class RoleService {
     limit: number;
     totalPages: number;
   }> {
-
     const qb = this.roleRepository
       .createQueryBuilder("role")
       .where("role.workspaceId = :workspaceId", { workspaceId });
 
     QueryHelper.applySearch(qb, query.search, ROLE_SEARCH_FIELDS);
 
+    if (query.inUse !== undefined) {
+      qb.andWhere(
+        query.inUse
+          ? ACTIVE_ASSIGNMENT_EXISTS_SQL
+          : `NOT ${ACTIVE_ASSIGNMENT_EXISTS_SQL}`,
+      );
+    }
+
+    if (query.modules && query.modules.length > 0) {
+      qb.andWhere(
+        new Brackets((subQb) => {
+          query.modules!.forEach((moduleName, index) => {
+            const paramKey = `permModule_${index}`;
+            const condition = `EXISTS (
+              SELECT 1
+              FROM jsonb_each_text(COALESCE(role.permissions -> :${paramKey}, '{}'::jsonb)) kv
+              WHERE kv.value = 'true'
+            )`;
+            if (index === 0) {
+              subQb.where(condition, { [paramKey]: moduleName });
+            } else {
+              subQb.orWhere(condition, { [paramKey]: moduleName });
+            }
+          });
+        }),
+      );
+    }
+
+    const parsedSorts = QueryHelper.parseSort(
+      query.sort,
+      query.sortBy
+        ? [{ field: query.sortBy, order: query.sortOrder }]
+        : undefined,
+    );
+    const sortsByAssignmentCount = parsedSorts.some(
+      (s) => s.field === "assignmentCount",
+    );
+    if (sortsByAssignmentCount) {
+      qb.addSelect(ACTIVE_ASSIGNMENT_COUNT_SQL, "assignment_count");
+    }
+
     QueryHelper.applySorting(
       qb,
-      QueryHelper.parseSort(
-        query.sort,
-        query.sortBy
-          ? [{ field: query.sortBy, order: query.sortOrder }]
-          : undefined,
-      ),
+      parsedSorts,
       ROLE_SORT_MAP,
       {},
       { field: "role.createdAt", order: "DESC" },
     );
+    if (sortsByAssignmentCount) {
+      qb.addOrderBy("role.createdAt", "DESC");
+    }
 
     const paginated = await QueryHelper.paginate(
       qb,
@@ -228,7 +281,10 @@ export class RoleService {
       version: savedRole.updatedAt,
     });
 
-    return this.toRoleItem(savedRole, await this.countAssignments(savedRole.id));
+    return this.toRoleItem(
+      savedRole,
+      await this.countAssignments(savedRole.id),
+    );
   }
 
   public async deleteRole(

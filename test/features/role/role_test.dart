@@ -13,6 +13,7 @@ import 'package:roomee/features/role/data/models/role_model.dart';
 import 'package:roomee/features/role/data/role_repository.dart';
 import 'package:roomee/features/role/presentation/bloc/permission_catalog_cubit.dart';
 import 'package:roomee/features/role/presentation/bloc/role_bloc.dart';
+import 'package:roomee/features/role/presentation/screens/list_role_screen.dart';
 import 'package:roomee/features/role/presentation/screens/role_form_screen.dart';
 import 'package:roomee/features/role/presentation/widgets/delete_role_dialog.dart';
 import 'package:roomee/features/role/presentation/widgets/permission_matrix.dart';
@@ -31,6 +32,7 @@ const _catalog = [
 
 class _FakeRoleRepo implements IRoleRepository {
   Map<String, dynamic>? createdData;
+  final List<Map<String, dynamic>> getRolesQueries = [];
 
   /// Lỗi ném ra khi xoá không `force` (giả lập `409 ROLE_IN_USE`).
   ApiException? deleteError;
@@ -53,6 +55,7 @@ class _FakeRoleRepo implements IRoleRepository {
     String workspaceId, {
     Map<String, dynamic>? queryParameters,
   }) async {
+    getRolesQueries.add(Map<String, dynamic>.from(queryParameters ?? {}));
     return const PaginationModel(
       data: [],
       total: 0,
@@ -175,6 +178,61 @@ void main() {
   });
 
   group('PermissionMatrix widget', () {
+    testWidgets('hiển thị 2 checkbox trên mỗi hàng', (tester) async {
+      final notifier = ValueNotifier<RolePermissions>({});
+      await tester.pumpWidget(_matrixHost(notifier));
+
+      final viewPos = tester.getCenter(_actionCheckbox(0, 'Xem'));
+      final createPos = tester.getCenter(_actionCheckbox(0, 'Thêm'));
+      final editPos = tester.getCenter(_actionCheckbox(0, 'Sửa'));
+      final deletePos = tester.getCenter(_actionCheckbox(0, 'Xoá'));
+
+      expect(viewPos.dy, createPos.dy);
+      expect(createPos.dx, greaterThan(viewPos.dx));
+      expect(editPos.dy, greaterThan(viewPos.dy));
+      expect(editPos.dy, deletePos.dy);
+      expect(deletePos.dx, greaterThan(editPos.dx));
+    });
+
+    testWidgets('không tràn layout trên màn hẹp khi có badge Chỉnh riêng', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        _wrap(
+          Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: PermissionMatrix(
+                catalog: const [
+                  PermissionCatalogModel(
+                    module: 'room',
+                    label: 'Phòng trọ',
+                    actions: [
+                      PermissionActionModel(key: 'view', label: 'Xem'),
+                      PermissionActionModel(key: 'create', label: 'Thêm'),
+                      PermissionActionModel(key: 'delete', label: 'Xoá'),
+                    ],
+                  ),
+                ],
+                value: const {
+                  'room': {'view': true, 'create': true, 'delete': false},
+                },
+                customKeys: const {'room.create', 'room.delete'},
+                onChanged: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(t('customized')), findsNWidgets(2));
+    });
+
     testWidgets('tick Sửa ở Phòng trọ → Xem tự được tick', (tester) async {
       final notifier = ValueNotifier<RolePermissions>({});
       await tester.pumpWidget(_matrixHost(notifier));
@@ -209,6 +267,61 @@ void main() {
         find.text(t('permissionCount', {'granted': '2', 'total': '4'})),
         findsOneWidget,
       );
+    });
+  });
+
+  group('ListRoleScreen – bộ lọc & sắp xếp', () {
+    Widget buildList(_FakeRoleRepo repo) {
+      return _wrap(
+        BlocProvider(
+          create: (_) => RoleBloc(repository: repo),
+          child: Scaffold(
+            body: ListRoleScreen(workspaceId: 'ws-1', repository: repo),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('mở drawer chọn sort + inUse + modules, áp dụng và reset', (
+      tester,
+    ) async {
+      final repo = _FakeRoleRepo();
+      await tester.pumpWidget(buildList(repo));
+      await tester.pumpAndSettle();
+
+      // Mặc định: sort createdAt:desc, chưa có filter nâng cao
+      expect(repo.getRolesQueries.last['sort'], 'createdAt:desc');
+      expect(repo.getRolesQueries.last.containsKey('inUse'), isFalse);
+      expect(repo.getRolesQueries.last.containsKey('modules'), isFalse);
+
+      // Mở drawer lọc
+      await tester.tap(find.byTooltip(t('filterTitle')));
+      await tester.pumpAndSettle();
+
+      // Chọn sắp xếp theo số nhân sự, trạng thái đang sử dụng, module Phòng trọ
+      await tester.tap(find.text(t('sortAssignmentsDesc')));
+      await tester.tap(find.text(t('roleInUse')));
+      await tester.tap(find.text('Phòng trọ'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(t('filterApply')));
+      await tester.pumpAndSettle();
+
+      expect(repo.getRolesQueries.last['sort'], 'assignmentCount:desc');
+      expect(repo.getRolesQueries.last['inUse'], isTrue);
+      expect(repo.getRolesQueries.last['modules'], 'room');
+      expect(find.text('3'), findsOneWidget);
+
+      // Mở lại drawer và thiết lập lại
+      await tester.tap(find.byTooltip(t('filterTitle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('filterReset')));
+      await tester.pumpAndSettle();
+
+      expect(repo.getRolesQueries.last['sort'], 'createdAt:desc');
+      expect(repo.getRolesQueries.last.containsKey('inUse'), isFalse);
+      expect(repo.getRolesQueries.last.containsKey('modules'), isFalse);
+      expect(find.text('3'), findsNothing);
     });
   });
 
@@ -385,9 +498,9 @@ void main() {
       bloc.add(
         const RoleDeleteEvent(workspaceId: 'ws-X', id: 'role-TN', force: true),
       );
-      final success =
-          await bloc.stream.firstWhere((s) => s is RoleDeleteSuccess)
-              as RoleDeleteSuccess;
+      final success = await bloc.stream.firstWhere(
+        (s) => s is RoleDeleteSuccess,
+      ) as RoleDeleteSuccess;
 
       expect(success.result.revokedCount, 3);
       expect(success.result.primaryRevokedCount, 2);

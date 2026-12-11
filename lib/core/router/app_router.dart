@@ -70,7 +70,7 @@ Page<void> _buildSlidePage(GoRouterState state, Widget child) {
 }
 
 /// Socket realtime do `MyApp` cung cấp (không có khi test dựng router riêng).
-IRealtimeClient? _realtimeClientOf(BuildContext context) {
+IRealtimeClient? realtimeClientOf(BuildContext context) {
   try {
     return context.read<IRealtimeClient>();
   } on ProviderNotFoundException {
@@ -273,7 +273,8 @@ GoRouter createAppRouter({
           return _buildSlidePage(
             state,
             BlocProvider<StaffBloc>(
-              create: (_) => StaffBloc(),
+              create: (context) =>
+                  StaffBloc(realtimeClient: realtimeClientOf(context)),
               child: ListStaffScreen(workspaceId: workspaceId),
             ),
           );
@@ -330,9 +331,8 @@ GoRouter createAppRouter({
             MultiBlocProvider(
               providers: [
                 BlocProvider<StaffRoleBloc>(
-                  create: (context) => StaffRoleBloc(
-                    realtimeClient: _realtimeClientOf(context),
-                  ),
+                  create: (context) =>
+                      StaffRoleBloc(realtimeClient: realtimeClientOf(context)),
                 ),
                 BlocProvider<PermissionCatalogCubit>(
                   create: (_) => PermissionCatalogCubit()..load(),

@@ -229,11 +229,8 @@ class _LandlordScreenState extends State<LandlordScreen> {
 
     return BlocProvider<StaffBloc>(
       key: ValueKey('staff-${activeWs.id}'),
-      create: (_) => StaffBloc(),
-      child: ListStaffScreen(
-        workspaceId: activeWs.id,
-        embedded: true,
-      ),
+      create: (context) => StaffBloc(realtimeClient: realtimeClientOf(context)),
+      child: ListStaffScreen(workspaceId: activeWs.id, embedded: true),
     );
   }
 

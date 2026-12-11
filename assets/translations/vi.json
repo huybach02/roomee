@@ -421,5 +421,11 @@
   "revokeRoleConfirm": "Thu hồi vai trò \"{role}\" của {name}?",
   "roleAssignmentCreateSuccess": "Gán vai trò thành công.",
   "roleAssignmentPeriodUpdateSuccess": "Cập nhật thời hạn thành công.",
-  "roleAssignmentRevokeSuccess": "Đã thu hồi vai trò."
+  "roleAssignmentRevokeSuccess": "Đã thu hồi vai trò.",
+  "sortAssignmentsDesc": "Nhiều nhân sự nhất",
+  "sortAssignmentsAsc": "Ít nhân sự nhất",
+  "roleUsageStatus": "Trạng thái sử dụng",
+  "roleInUse": "Đang có nhân sự",
+  "roleUnused": "Chưa gán ai",
+  "rolePermissionModules": "Quyền theo mục"
 }

@@ -1,17 +1,56 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/realtime/realtime_client.dart';
+import 'package:roomee/core/realtime/realtime_event.dart';
+import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/filter/app_filter_drawer.dart';
 import 'package:roomee/features/staff/data/staff_repository.dart';
 import 'package:roomee/features/staff/presentation/bloc/staff_bloc.dart';
 import 'package:roomee/features/staff/presentation/screens/list_staff_screen.dart';
 import 'package:roomee/utils/constanst.dart';
 
+class _FakeRealtimeClient implements IRealtimeClient {
+  final StreamController<RealtimeEvent> _events =
+      StreamController<RealtimeEvent>.broadcast();
+  final StreamController<void> _resyncs = StreamController<void>.broadcast();
+
+  @override
+  bool get isConnected => true;
+
+  @override
+  String? get socketId => 'fake-socket-1';
+
+  @override
+  Future<void> connect() async {}
+
+  @override
+  void disconnect() {}
+
+  @override
+  Stream<RealtimeEvent> on(String entity) =>
+      _events.stream.where((e) => e.entity == entity);
+
+  @override
+  Stream<void> get onResync => _resyncs.stream;
+
+  void emitEvent(RealtimeEvent event) => _events.add(event);
+
+  @override
+  void dispose() {
+    _events.close();
+    _resyncs.close();
+  }
+}
+
 class _FakeStaffRepo implements IStaffRepository {
   final List<Map<String, dynamic>?> queryHistory = [];
+  List<StaffModel>? items;
 
   @override
   Future<PaginationModel<StaffModel>> getStaffs(
@@ -23,22 +62,25 @@ class _FakeStaffRepo implements IStaffRepository {
           ? null
           : Map<String, dynamic>.from(queryParameters),
     );
+    final data =
+        items ??
+        [
+          StaffModel(
+            id: 'staff-1',
+            workspaceId: workspaceId,
+            userId: 'user-2',
+            staffCode: 'KT028-NV01',
+            fullName: 'Vũ Văn Long',
+            email: 'kt028.vuvanlong@gmail.com',
+            phoneNumber: '0910000270',
+            joinedAt: DateTime(2026, 12, 6),
+            employeeStatus: StaffEmploymentStatus.active,
+            isActive: true,
+          ),
+        ];
     return PaginationModel(
-      data: [
-        StaffModel(
-          id: 'staff-1',
-          workspaceId: workspaceId,
-          userId: 'user-2',
-          staffCode: 'KT028-NV01',
-          fullName: 'Vũ Văn Long',
-          email: 'kt028.vuvanlong@gmail.com',
-          phoneNumber: '0910000270',
-          joinedAt: DateTime(2026, 12, 6),
-          employeeStatus: StaffEmploymentStatus.active,
-          isActive: true,
-        ),
-      ],
-      total: 1,
+      data: List<StaffModel>.from(data),
+      total: data.length,
       page: 1,
       limit: 20,
       totalPages: 1,
@@ -71,9 +113,13 @@ class _FakeStaffRepo implements IStaffRepository {
   Future<void> deleteStaff(String workspaceId, String id) async {}
 }
 
-Widget _buildTestApp(IStaffRepository repo) {
-  return BlocProvider<StaffBloc>(
-    create: (_) => StaffBloc(repository: repo),
+Widget _buildTestApp(IStaffRepository repo, {IRealtimeClient? realtimeClient}) {
+  Widget app = BlocProvider<StaffBloc>(
+    create: (context) => StaffBloc(
+      repository: repo,
+      realtimeClient: realtimeClientOf(context),
+      coalescerWindow: const Duration(milliseconds: 20),
+    ),
     child: MaterialApp(
       locale: const Locale('vi'),
       localizationsDelegates: const [
@@ -88,6 +134,15 @@ Widget _buildTestApp(IStaffRepository repo) {
       ),
     ),
   );
+
+  if (realtimeClient != null) {
+    app = RepositoryProvider<IRealtimeClient>.value(
+      value: realtimeClient,
+      child: app,
+    );
+  }
+
+  return app;
 }
 
 void main() {
@@ -156,6 +211,77 @@ void main() {
         'limit': 20,
       });
       expect(find.text('6'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'ListStaffScreen refreshes list in realtime when staff is created in active workspace',
+    (tester) async {
+      final realtime = _FakeRealtimeClient();
+      addTearDown(realtime.dispose);
+
+      final repo = _FakeStaffRepo()
+        ..items = [
+          StaffModel(
+            id: 'staff-1',
+            workspaceId: 'ws-1',
+            userId: 'user-2',
+            staffCode: 'BMINH-NV01',
+            fullName: 'Trần Thị Bình',
+            email: 'binh@roomee.vn',
+            joinedAt: DateTime(2026, 12, 6),
+            employeeStatus: StaffEmploymentStatus.active,
+            isActive: true,
+          ),
+        ];
+
+      await tester.pumpWidget(_buildTestApp(repo, realtimeClient: realtime));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Trần Thị Bình'), findsOneWidget);
+      expect(find.text('Test user 2'), findsNothing);
+
+      // Sự kiện ở workspace khác -> bỏ qua
+      realtime.emitEvent(
+        const RealtimeEvent(
+          entity: RealtimeEntity.staff,
+          action: RealtimeAction.created,
+          id: 'staff-other',
+          workspaceId: 'ws-other',
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(repo.queryHistory.length, 1);
+
+      // Nhân sự mới được tạo ở workspace hiện tại -> tự động đồng bộ
+      repo.items = [
+        StaffModel(
+          id: 'staff-2',
+          workspaceId: 'ws-1',
+          userId: 'user-3',
+          staffCode: 'BMINH-NV03',
+          fullName: 'Test user 2',
+          email: 'bminh.testuser2@gmail.com',
+          joinedAt: DateTime(2026, 12, 11),
+          employeeStatus: StaffEmploymentStatus.active,
+          isActive: true,
+        ),
+        ...repo.items!,
+      ];
+
+      realtime.emitEvent(
+        const RealtimeEvent(
+          entity: RealtimeEntity.staff,
+          action: RealtimeAction.created,
+          id: 'staff-2',
+          workspaceId: 'ws-1',
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpAndSettle();
+
+      expect(repo.queryHistory.length, 2);
+      expect(find.text('Test user 2'), findsOneWidget);
     },
   );
 }
