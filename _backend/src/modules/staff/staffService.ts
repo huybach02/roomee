@@ -10,12 +10,18 @@ import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
 import { FilterSchema, QueryHelper } from "../../utils/queryHelper.js";
 import { AppDataSource } from "../../config/data-source.js";
+import { EntityManager } from "typeorm";
 import { User } from "../../entities/user.js";
 import { Workspace } from "../../entities/workspace.js";
 import { WorkspaceStaff } from "../../entities/workspaceStaff.js";
+import { Role } from "../../entities/role.js";
+import { RoleAssignment } from "../../entities/roleAssignment.js";
 import { UserRepository } from "../../repositories/userRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
+import { RoleRepository } from "../../repositories/roleRepository.js";
+import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
+import { buildAssignmentPermissions } from "../../utils/permission.js";
 import { MailQueue } from "../../queues/mail/mailQueue.js";
 import { AuthService } from "../auth/authService.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
@@ -48,9 +54,12 @@ export interface StaffItem {
   employeeStatus: StaffEmploymentStatus;
   notes: string | null;
   lastLoginAt: Date | null;
+  primaryRole: PrimaryRoleBrief | null;
   createdAt: Date;
   updatedAt: Date;
 }
+
+type PrimaryRoleBrief = { id: string; name: string };
 
 const STAFF_SEARCH_FIELDS = [
   "staff.staffCode",
@@ -84,7 +93,50 @@ export class StaffService {
     private mailQueue: MailQueue,
     private authService: AuthService,
     private realtimeService: RealtimeService,
+    private roleRepository: RoleRepository,
+    private roleAssignmentRepository: RoleAssignmentRepository,
   ) {}
+
+  private async getRoleOrFail(workspaceId: string, roleId: string): Promise<Role> {
+    const role = await this.roleRepository.findByIdAndWorkspace(
+      roleId,
+      workspaceId,
+    );
+    if (!role) {
+      throw AppError.notFound(t("role.notFound"));
+    }
+    return role;
+  }
+
+  /** userId → vai trò chính. */
+  private async findPrimaryRoles(
+    userIds: string[],
+  ): Promise<Map<string, PrimaryRoleBrief>> {
+    const assignments =
+      await this.roleAssignmentRepository.findPrimaryByUsers(userIds);
+    return new Map(
+      assignments.map((assignment) => [
+        assignment.userId,
+        { id: assignment.role.id, name: assignment.role.name },
+      ]),
+    );
+  }
+
+  private createPrimaryAssignment(
+    manager: EntityManager,
+    userId: string,
+    role: Role,
+  ): Promise<RoleAssignment> {
+    return manager.save(
+      RoleAssignment,
+      manager.create(RoleAssignment, {
+        userId,
+        roleId: role.id,
+        isPrimary: true,
+        permissions: buildAssignmentPermissions(role.permissions),
+      }),
+    );
+  }
 
   private async assertWorkspaceOwner(
     workspaceId: string,
@@ -106,7 +158,10 @@ export class StaffService {
     return workspace;
   }
 
-  private toStaffItem(staff: WorkspaceStaff): StaffItem {
+  private toStaffItem(
+    staff: WorkspaceStaff,
+    primaryRole: PrimaryRoleBrief | null = null,
+  ): StaffItem {
     const user = staff.user;
     return {
       id: staff.id,
@@ -126,6 +181,7 @@ export class StaffService {
       employeeStatus: staff.employeeStatus,
       notes: staff.notes,
       lastLoginAt: user.lastLoginAt,
+      primaryRole,
       createdAt: staff.createdAt,
       updatedAt:
         user.updatedAt > staff.updatedAt ? user.updatedAt : staff.updatedAt,
@@ -191,9 +247,15 @@ export class StaffService {
       query.all,
     );
 
+    const primaryRoles = await this.findPrimaryRoles(
+      paginated.data.map((staff) => staff.userId),
+    );
+
     return {
       ...paginated,
-      data: paginated.data.map((staff) => this.toStaffItem(staff)),
+      data: paginated.data.map((staff) =>
+        this.toStaffItem(staff, primaryRoles.get(staff.userId) ?? null),
+      ),
     };
   }
 
@@ -213,7 +275,8 @@ export class StaffService {
       throw AppError.notFound(t("staff.notFound"));
     }
 
-    return this.toStaffItem(staff);
+    const primaryRoles = await this.findPrimaryRoles([staff.userId]);
+    return this.toStaffItem(staff, primaryRoles.get(staff.userId) ?? null);
   }
 
   public async createStaff(
@@ -235,6 +298,10 @@ export class StaffService {
     if (existingUser) {
       throw AppError.conflict(t("staff.emailAlreadyExists"));
     }
+
+    const role = dto.roleId
+      ? await this.getRoleOrFail(workspaceId, dto.roleId)
+      : null;
 
     const temporaryPassword = this.generateTemporaryPassword();
     const hashedPassword = await argon2.hash(temporaryPassword);
@@ -269,6 +336,10 @@ export class StaffService {
       const created = await manager.save(WorkspaceStaff, staff);
       created.user = savedUser;
 
+      if (role) {
+        await this.createPrimaryAssignment(manager, savedUser.id, role);
+      }
+
       return created;
     });
 
@@ -294,7 +365,10 @@ export class StaffService {
       version: savedStaff.updatedAt,
     });
 
-    return this.toStaffItem(savedStaff);
+    return this.toStaffItem(
+      savedStaff,
+      role ? { id: role.id, name: role.name } : null,
+    );
   }
 
   public async updateStaff(
@@ -313,6 +387,22 @@ export class StaffService {
     if (!staff) {
       throw AppError.notFound(t("staff.notFound"));
     }
+
+    // Đổi vai trò chính: kiểm tra trước khi ghi bất kỳ dữ liệu nào.
+    const currentPrimary =
+      dto.roleId !== undefined
+        ? await this.roleAssignmentRepository.findOneBy({
+            userId: staff.userId,
+            isPrimary: true,
+          })
+        : null;
+    const isPrimaryRoleChanged =
+      dto.roleId !== undefined &&
+      (currentPrimary?.roleId ?? null) !== (dto.roleId ?? null);
+    const newPrimaryRole =
+      isPrimaryRoleChanged && dto.roleId
+        ? await this.getRoleOrFail(workspaceId, dto.roleId)
+        : null;
 
     const user = staff.user;
 
@@ -337,6 +427,22 @@ export class StaffService {
     const savedUser = await this.userRepository.save(user);
     const savedStaff = await this.staffRepository.save(staff);
 
+    // Quyền chỉnh riêng của vai trò cũ không mang sang vai trò mới.
+    if (isPrimaryRoleChanged) {
+      await AppDataSource.transaction(async (manager) => {
+        if (currentPrimary) {
+          await manager.softRemove(RoleAssignment, currentPrimary);
+        }
+        if (newPrimaryRole) {
+          await this.createPrimaryAssignment(
+            manager,
+            savedUser.id,
+            newPrimaryRole,
+          );
+        }
+      });
+    }
+
     if (dto.isActive === false) {
       await this.authService.revokeUserSessions(savedUser.id);
     }
@@ -358,7 +464,8 @@ export class StaffService {
       version: savedUser.updatedAt,
     });
 
-    return this.toStaffItem(staff);
+    const primaryRoles = await this.findPrimaryRoles([savedUser.id]);
+    return this.toStaffItem(staff, primaryRoles.get(savedUser.id) ?? null);
   }
 
   public async deleteStaff(
@@ -377,7 +484,16 @@ export class StaffService {
       throw AppError.notFound(t("staff.notFound"));
     }
 
-    await this.staffRepository.softRemove(staff);
+    // Xoá mềm nhân sự + thu hồi (xoá mềm) mọi vai trò của user trong cùng transaction.
+    await AppDataSource.transaction(async (manager) => {
+      await manager.softRemove(WorkspaceStaff, staff);
+      const assignments = await manager.findBy(RoleAssignment, {
+        userId: staff.userId,
+      });
+      if (assignments.length > 0) {
+        await manager.softRemove(RoleAssignment, assignments);
+      }
+    });
 
     const remainingMemberships = await this.staffRepository.countBy({
       userId: staff.userId,

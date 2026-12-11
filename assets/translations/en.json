@@ -356,5 +356,19 @@
   "rolePermissions": "Role permissions",
   "roleGrantedCount": "{count} permissions",
   "permissionCount": "{granted}/{total} permissions",
-  "selectAll": "Select all"
+  "selectAll": "Select all",
+  "primary": "Primary",
+  "primaryRole": "Primary role",
+  "noRole": "No role",
+  "changePrimaryRoleTitle": "Change primary role?",
+  "changePrimaryRoleWarning": "Custom permissions of the previous role will be discarded.",
+  "generalInfo": "General info",
+  "rolesAndPermissions": "Roles & permissions",
+  "effectivePermissions": "Effective permissions",
+  "fullAccess": "Full access",
+  "noPermissions": "This staff member has no permissions yet",
+  "noPrimaryRole": "No primary role — this staff member has no permissions yet",
+  "assignPrimaryRole": "Assign primary role",
+  "roleHolders": "Staff holding this role ({count})",
+  "noRoleHolders": "No staff member holds this role yet"
 }

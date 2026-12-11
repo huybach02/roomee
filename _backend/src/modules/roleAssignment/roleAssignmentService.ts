@@ -1,0 +1,180 @@
+import { injectable } from "tsyringe";
+import { RoleAssignment } from "../../entities/roleAssignment.js";
+import { Workspace } from "../../entities/workspace.js";
+import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
+import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
+import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
+import { PermissionService } from "../../services/permissionService.js";
+import { UserRole } from "../../utils/constanst.js";
+import { AppError } from "../../utils/appError.js";
+import { t } from "../../utils/i18n.js";
+import type {
+  AssignmentPermissions,
+  PermissionKey,
+  RolePermissions,
+} from "../../utils/permission.js";
+import { RoleAssignmentQueryDto } from "./roleAssignmentSchema.js";
+
+interface WorkspaceBrief {
+  id: string;
+  name: string;
+  code: string;
+}
+
+export interface RoleAssignmentItem {
+  id: string;
+  isPrimary: boolean;
+  status: "upcoming" | "active";
+  startsAt: Date;
+  expiresAt: Date | null;
+  note: string | null;
+  role: { id: string; name: string; permissions: RolePermissions };
+  workspace: WorkspaceBrief;
+  permissions: AssignmentPermissions;
+}
+
+export interface RoleHolderItem extends RoleAssignmentItem {
+  user: {
+    id: string;
+    fullName: string | null;
+    email: string;
+    staffId: string | null;
+    homeWorkspace: WorkspaceBrief | null;
+  };
+}
+
+export interface StaffRoleAssignments {
+  effective: { workspace: WorkspaceBrief; permissions: PermissionKey[] }[];
+  assignments: RoleAssignmentItem[];
+}
+
+@injectable()
+export class RoleAssignmentService {
+  constructor(
+    private roleAssignmentRepository: RoleAssignmentRepository,
+    private workspaceRepository: WorkspaceRepository,
+    private workspaceStaffRepository: WorkspaceStaffRepository,
+    private permissionService: PermissionService,
+  ) {}
+
+  private async assertWorkspaceOwner(
+    workspaceId: string,
+    userId: string,
+    userRole: string,
+  ): Promise<Workspace> {
+    const workspace = await this.workspaceRepository.findOneBy({
+      id: workspaceId,
+    });
+
+    if (!workspace) {
+      throw AppError.notFound(t("workspace.notFound"));
+    }
+
+    if (userRole !== UserRole.ADMIN && workspace.userId !== userId) {
+      throw AppError.forbidden(t("workspace.forbidden"));
+    }
+
+    return workspace;
+  }
+
+  private toWorkspaceBrief(workspace: Workspace): WorkspaceBrief {
+    return { id: workspace.id, name: workspace.name, code: workspace.code };
+  }
+
+  private toItem(assignment: RoleAssignment): RoleAssignmentItem {
+    const { role } = assignment;
+    return {
+      id: assignment.id,
+      isPrimary: assignment.isPrimary,
+      status: assignment.startsAt.getTime() > Date.now() ? "upcoming" : "active",
+      startsAt: assignment.startsAt,
+      expiresAt: assignment.expiresAt,
+      note: assignment.note,
+      role: { id: role.id, name: role.name, permissions: role.permissions },
+      workspace: this.toWorkspaceBrief(role.workspace),
+      permissions: assignment.permissions,
+    };
+  }
+
+  /** Tab "Vai trò & quyền" của 1 nhân sự (`:workspaceId` = workspace gốc của nhân sự). */
+  public async getStaffRoleAssignments(
+    workspaceId: string,
+    staffId: string,
+    userId: string,
+    userRole: string,
+  ): Promise<StaffRoleAssignments> {
+    const workspace = await this.assertWorkspaceOwner(
+      workspaceId,
+      userId,
+      userRole,
+    );
+
+    const staff = await this.workspaceStaffRepository.findByIdAndWorkspace(
+      staffId,
+      workspaceId,
+    );
+    if (!staff) {
+      throw AppError.notFound(t("staff.notFound"));
+    }
+
+    const [assignments, permissionMap] = await Promise.all([
+      this.roleAssignmentRepository.listByUserForOwner(
+        staff.userId,
+        workspace.userId,
+      ),
+      this.permissionService.computeUserPermissions(staff.userId),
+    ]);
+
+    // Chính → tạm cùng workspace gốc → tạm workspace khác (SQL đã sắp isPrimary, startsAt).
+    const items = assignments
+      .map((assignment) => this.toItem(assignment))
+      .sort(
+        (a, b) =>
+          Number(b.isPrimary) - Number(a.isPrimary) ||
+          Number(a.workspace.id !== workspaceId) -
+            Number(b.workspace.id !== workspaceId),
+      );
+
+    // Chỉ giữ workspace của chủ trọ hiện tại (đều có trong assignments) và có ít nhất 1 quyền.
+    const workspaces = new Map(items.map((item) => [item.workspace.id, item.workspace]));
+    const effective = [...workspaces.values()]
+      .map((ws) => ({ workspace: ws, permissions: permissionMap[ws.id] ?? [] }))
+      .filter((entry) => entry.permissions.length > 0);
+
+    return { effective, assignments: items };
+  }
+
+  /** Ai đang giữ vai trò của workspace này (dùng cho chi tiết vai trò). */
+  public async getRoleAssignments(
+    workspaceId: string,
+    userId: string,
+    userRole: string,
+    query: RoleAssignmentQueryDto,
+  ): Promise<RoleHolderItem[]> {
+    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
+
+    const assignments = await this.roleAssignmentRepository.listByWorkspace(
+      workspaceId,
+      { roleId: query.roleId, userId: query.userId },
+    );
+
+    const staffs = await this.workspaceStaffRepository.findByUserIds([
+      ...new Set(assignments.map((assignment) => assignment.userId)),
+    ]);
+    const staffByUser = new Map(staffs.map((staff) => [staff.userId, staff]));
+
+    return assignments.map((assignment) => {
+      const staff = staffByUser.get(assignment.userId);
+      return {
+        ...this.toItem(assignment),
+        user: {
+          id: assignment.user.id,
+          fullName: assignment.user.fullName,
+          email: assignment.user.email,
+          staffId: staff?.id ?? null,
+          homeWorkspace: staff ? this.toWorkspaceBrief(staff.workspace) : null,
+        },
+      };
+    });
+  }
+}

@@ -32,6 +32,8 @@ const staffProfileSchema = z.object({
     ] as const)
     .optional(),
   notes: ruleValidates.optionalString(),
+  /** Vai trò chính tại workspace gốc. `null` = gỡ vai trò chính. */
+  roleId: ruleValidates.uuidRule().nullish(),
 });
 
 export const createStaffSchema = staffProfileSchema.extend({

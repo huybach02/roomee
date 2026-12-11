@@ -17,4 +17,13 @@ export class WorkspaceRepository extends Repository<Workspace> {
       .where("workspace.id = :id", { id })
       .getOne();
   }
+
+  public async findIdsByOwner(userId: string): Promise<string[]> {
+    const workspaces = await this.createQueryBuilder("workspace")
+      .select(["workspace.id"])
+      .where("workspace.userId = :userId", { userId })
+      .getMany();
+
+    return workspaces.map((workspace) => workspace.id);
+  }
 }

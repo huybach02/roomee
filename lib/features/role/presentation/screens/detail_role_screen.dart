@@ -3,27 +3,38 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/loading_screen.dart';
+import 'package:roomee/core/widgets/app_avatar.dart';
+import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
+import 'package:roomee/features/role/data/models/role_assignment_model.dart';
 import 'package:roomee/features/role/data/models/role_model.dart';
+import 'package:roomee/features/role/data/role_assignment_repository.dart';
 import 'package:roomee/features/role/presentation/bloc/permission_catalog_cubit.dart';
 import 'package:roomee/features/role/presentation/bloc/role_bloc.dart';
 import 'package:roomee/features/role/presentation/widgets/permission_matrix.dart';
+import 'package:roomee/features/staff/data/staff_repository.dart';
 import 'package:roomee/utils/function_helper.dart';
 
-/// Chi tiết vai trò: thông tin + quyền (chỉ xem). Cần `RoleBloc` và `PermissionCatalogCubit` phía trên.
+/// Chi tiết vai trò: thông tin + quyền + người đang giữ (chỉ xem).
+/// Cần `RoleBloc` và `PermissionCatalogCubit` phía trên.
 class DetailRoleScreen extends StatefulWidget {
   final String workspaceId;
   final RoleModel role;
+  final IRoleAssignmentRepository? roleAssignmentRepository;
+  final IStaffRepository? staffRepository;
 
   const DetailRoleScreen({
     super.key,
     required this.workspaceId,
     required this.role,
+    this.roleAssignmentRepository,
+    this.staffRepository,
   });
 
   @override
@@ -32,8 +43,50 @@ class DetailRoleScreen extends StatefulWidget {
 
 class _DetailRoleScreenState extends State<DetailRoleScreen> {
   bool _isLoading = false;
+  late Future<List<RoleAssignmentModel>> _holdersFuture;
 
   RoleModel get _role => widget.role;
+
+  @override
+  void initState() {
+    super.initState();
+    _holdersFuture = _loadHolders();
+  }
+
+  Future<List<RoleAssignmentModel>> _loadHolders() {
+    return (widget.roleAssignmentRepository ?? RoleAssignmentRepository())
+        .getRoleHolders(widget.workspaceId, _role.id);
+  }
+
+  /// Mở chi tiết nhân sự (tab Vai trò & quyền) tại workspace gốc của họ.
+  Future<void> _openHolder(RoleHolderUserModel user) async {
+    final staffId = user.staffId;
+    final homeWorkspaceId = user.homeWorkspace?.id;
+    if (staffId == null || homeWorkspaceId == null) return;
+
+    LoadingScreen.show(context);
+    try {
+      final staff = await (widget.staffRepository ?? StaffRepository())
+          .getStaffById(homeWorkspaceId, staffId);
+      if (!mounted) return;
+      LoadingScreen.hide(context);
+      final changed = await context.push<bool>(
+        AppRoutes.staffDetail,
+        extra: {
+          'workspaceId': homeWorkspaceId,
+          'staff': staff,
+          'initialTabIndex': 1,
+        },
+      );
+      if (changed == true && mounted) {
+        setState(() => _holdersFuture = _loadHolders());
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      LoadingScreen.hide(context);
+      AppNotification.showError(context, e.message);
+    }
+  }
 
   Future<void> _openEdit() async {
     final result = await context.push<bool>(
@@ -162,6 +215,111 @@ class _DetailRoleScreenState extends State<DetailRoleScreen> {
     );
   }
 
+  Widget _buildHolderTile(RoleAssignmentModel holder) {
+    final user = holder.user;
+    if (user == null) return const SizedBox.shrink();
+    final home = user.homeWorkspace;
+    final fromOtherWorkspace = home != null && home.id != widget.workspaceId;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _openHolder(user),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            AppAvatar(
+              initials: user.displayName.isNotEmpty
+                  ? user.displayName[0].toUpperCase()
+                  : '?',
+              color: DefaultColors.primary,
+              size: 36,
+              borderRadius: 10,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    user.displayName,
+                    style: const TextStyle(
+                      fontSize: FontSizes.standard,
+                      fontWeight: FontWeight.w600,
+                      color: DefaultColors.textPrimary,
+                    ),
+                  ),
+                  if (fromOtherWorkspace)
+                    Text(
+                      home.name,
+                      style: const TextStyle(
+                        fontSize: FontSizes.small,
+                        color: DefaultColors.textSecondary,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (holder.isPrimary)
+              AppBadge(text: t('primary'), color: DefaultColors.primary),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: DefaultColors.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHolders() {
+    return FutureBuilder<List<RoleAssignmentModel>>(
+      future: _holdersFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(
+              child: CircularProgressIndicator(color: DefaultColors.primary),
+            ),
+          );
+        }
+        if (snapshot.hasError) {
+          final error = snapshot.error;
+          return AppEmptyState(
+            icon: Icons.error_outline_rounded,
+            iconColor: DefaultColors.danger,
+            title: error is ApiException ? error.message : error.toString(),
+            action: SizedBox(
+              width: 140,
+              child: AppButton(
+                text: t('retry'),
+                type: AppButtonType.outline,
+                onPressed: () =>
+                    setState(() => _holdersFuture = _loadHolders()),
+              ),
+            ),
+          );
+        }
+        final holders = snapshot.data ?? const [];
+        return _buildSection(
+          title: t('roleHolders', {'count': '${holders.length}'}),
+          children: holders.isEmpty
+              ? [
+                  Text(
+                    t('noRoleHolders'),
+                    style: const TextStyle(
+                      fontSize: FontSizes.standard,
+                      color: DefaultColors.textSecondary,
+                    ),
+                  ),
+                ]
+              : holders.map(_buildHolderTile).toList(),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocListener<RoleBloc, RoleState>(
@@ -260,6 +418,8 @@ class _DetailRoleScreenState extends State<DetailRoleScreen> {
                   ),
                   const SizedBox(height: 12),
                   _buildPermissions(),
+                  const SizedBox(height: 16),
+                  _buildHolders(),
                   const SizedBox(height: 24),
                 ],
               ),

@@ -6,14 +6,19 @@ import 'package:roomee/core/bloc/active_workspace/active_workspace_cubit.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/network/api_exceptions.dart';
+import 'package:roomee/core/permission/permission_extension.dart';
 import 'package:roomee/core/screens/loading_screen.dart';
 import 'package:roomee/core/validation/app_validators.dart';
 import 'package:roomee/core/widgets/app_button.dart';
+import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_date_picker_field.dart';
 import 'package:roomee/core/widgets/app_dropdown_field.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/core/widgets/app_segmented_select.dart';
 import 'package:roomee/core/widgets/app_text_field.dart';
+import 'package:roomee/features/role/data/models/role_model.dart';
+import 'package:roomee/features/role/data/role_repository.dart';
 import 'package:roomee/features/staff/presentation/bloc/staff_bloc.dart';
 import 'package:roomee/utils/constanst.dart';
 import 'package:roomee/utils/function_helper.dart';
@@ -21,8 +26,14 @@ import 'package:roomee/utils/function_helper.dart';
 class StaffFormScreen extends StatefulWidget {
   final String workspaceId;
   final StaffModel? staff;
+  final IRoleRepository? roleRepository;
 
-  const StaffFormScreen({super.key, required this.workspaceId, this.staff});
+  const StaffFormScreen({
+    super.key,
+    required this.workspaceId,
+    this.staff,
+    this.roleRepository,
+  });
 
   bool get isEditMode => staff != null;
 
@@ -48,6 +59,14 @@ class _StaffFormScreenState extends State<StaffFormScreen> {
   bool _emailManuallyEdited = false;
   AutovalidateMode _autovalidateMode = AutovalidateMode.disabled;
 
+  /// Chỉ chủ trọ được chọn / đổi vai trò chính.
+  late final bool _isOwner;
+
+  /// `''` = không có vai trò chính.
+  late String _primaryRoleId;
+  List<RoleModel> _roles = const [];
+  bool _isLoadingRoles = false;
+
   @override
   void initState() {
     super.initState();
@@ -62,6 +81,24 @@ class _StaffFormScreenState extends State<StaffFormScreen> {
     _isActive = staff?.isActive ?? true;
     _joinedAt = staff?.joinedAt ?? DateTime.now();
     _birthday = staff?.birthday;
+    _primaryRoleId = staff?.primaryRoleId ?? '';
+    _isOwner = context.isWorkspaceOwnerOf(widget.workspaceId);
+    if (_isOwner) _loadRoles();
+  }
+
+  Future<void> _loadRoles() async {
+    setState(() => _isLoadingRoles = true);
+    try {
+      final result = await (widget.roleRepository ?? RoleRepository()).getRoles(
+        widget.workspaceId,
+        queryParameters: {'all': true},
+      );
+      if (mounted) setState(() => _roles = result.data);
+    } on ApiException catch (e) {
+      if (mounted) AppNotification.showError(context, e.message);
+    } finally {
+      if (mounted) setState(() => _isLoadingRoles = false);
+    }
   }
 
   @override
@@ -104,7 +141,7 @@ class _StaffFormScreenState extends State<StaffFormScreen> {
         : '$prefix.$localName@gmail.com';
   }
 
-  void _submitForm() {
+  Future<void> _submitForm() async {
     if (!(_formKey.currentState?.validate() ?? false)) {
       setState(() {
         _autovalidateMode = AutovalidateMode.onUserInteraction;
@@ -127,6 +164,24 @@ class _StaffFormScreenState extends State<StaffFormScreen> {
       'employeeStatus': _employeeStatus.value,
       'notes': notes.isEmpty ? null : notes,
     };
+
+    if (_isOwner) {
+      final roleId = _primaryRoleId.isEmpty ? null : _primaryRoleId;
+      final previousRoleId = widget.staff?.primaryRoleId;
+      if (!widget.isEditMode) {
+        if (roleId != null) data['roleId'] = roleId;
+      } else if (roleId != previousRoleId) {
+        if (previousRoleId != null) {
+          final confirmed = await AppConfirmDialog.show(
+            context,
+            title: t('changePrimaryRoleTitle'),
+            message: t('changePrimaryRoleWarning'),
+          );
+          if (confirmed != true || !mounted) return;
+        }
+        data['roleId'] = roleId;
+      }
+    }
 
     if (widget.isEditMode) {
       data['isActive'] = _isActive;
@@ -316,6 +371,35 @@ class _StaffFormScreenState extends State<StaffFormScreen> {
                           });
                         },
                       ),
+                      if (_isOwner) ...[
+                        const SizedBox(height: 20),
+                        AppDropdownField<String>(
+                          value: _primaryRoleId,
+                          isLoading: _isLoadingRoles,
+                          initialLabel: widget.staff?.primaryRoleName,
+                          options: [
+                            AppDropdownOption(value: '', label: t('noRole')),
+                            ..._roles.map(
+                              (role) => AppDropdownOption(
+                                value: role.id,
+                                label: role.name,
+                              ),
+                            ),
+                          ],
+                          labelText: t('primaryRole'),
+                          hintText: t('noRole'),
+                          searchHint: t('roleSearchHint'),
+                          prefixIcon: const Icon(
+                            Icons.admin_panel_settings_outlined,
+                            color: DefaultColors.textSecondary,
+                          ),
+                          onChanged: (roleId) {
+                            setState(() {
+                              _primaryRoleId = roleId;
+                            });
+                          },
+                        ),
+                      ],
                       const SizedBox(height: 20),
                       AppDropdownField<Gender>(
                         value: _selectedGender,

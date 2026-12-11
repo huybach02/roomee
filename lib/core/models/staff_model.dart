@@ -18,6 +18,8 @@ class StaffModel {
   final StaffEmploymentStatus employeeStatus;
   final String? notes;
   final DateTime? lastLoginAt;
+  final String? primaryRoleId;
+  final String? primaryRoleName;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -39,6 +41,8 @@ class StaffModel {
     this.employeeStatus = StaffEmploymentStatus.active,
     this.notes,
     this.lastLoginAt,
+    this.primaryRoleId,
+    this.primaryRoleName,
     this.createdAt,
     this.updatedAt,
   });
@@ -67,6 +71,7 @@ class StaffModel {
   String get employeeStatusLabelKey => employeeStatus.labelKey;
 
   factory StaffModel.fromJson(Map<String, dynamic> json) {
+    final primaryRole = json['primaryRole'];
     return StaffModel(
       id: json['id']?.toString() ?? '',
       workspaceId: json['workspaceId']?.toString() ?? '',
@@ -92,6 +97,10 @@ class StaffModel {
       notes: json['notes'] as String?,
       lastLoginAt: json['lastLoginAt'] != null
           ? DateTime.tryParse(json['lastLoginAt'].toString())
+          : null,
+      primaryRoleId: primaryRole is Map ? primaryRole['id']?.toString() : null,
+      primaryRoleName: primaryRole is Map
+          ? primaryRole['name']?.toString()
           : null,
       createdAt: json['createdAt'] != null
           ? DateTime.tryParse(json['createdAt'].toString())
@@ -121,6 +130,8 @@ class StaffModel {
       'employeeStatus': employeeStatus.value,
       if (notes != null) 'notes': notes,
       if (lastLoginAt != null) 'lastLoginAt': lastLoginAt!.toIso8601String(),
+      if (primaryRoleId != null)
+        'primaryRole': {'id': primaryRoleId, 'name': primaryRoleName},
       if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
       if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
     };
@@ -144,6 +155,8 @@ class StaffModel {
     StaffEmploymentStatus? employeeStatus,
     String? notes,
     DateTime? lastLoginAt,
+    String? primaryRoleId,
+    String? primaryRoleName,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -165,6 +178,8 @@ class StaffModel {
       employeeStatus: employeeStatus ?? this.employeeStatus,
       notes: notes ?? this.notes,
       lastLoginAt: lastLoginAt ?? this.lastLoginAt,
+      primaryRoleId: primaryRoleId ?? this.primaryRoleId,
+      primaryRoleName: primaryRoleName ?? this.primaryRoleName,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

@@ -1,0 +1,56 @@
+import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/network/api_exceptions.dart';
+import 'package:roomee/features/role/data/models/role_assignment_model.dart';
+import 'package:roomee/features/role/data/role_assignment_remote_datasource.dart';
+
+abstract class IRoleAssignmentRepository {
+  /// Tab "Vai trò & quyền": `workspaceId` = workspace gốc của nhân sự.
+  Future<StaffRoleAssignmentsModel> getStaffRoleAssignments(
+    String workspaceId,
+    String staffId,
+  );
+
+  /// Người đang giữ vai trò của workspace (lọc theo `roleId`).
+  Future<List<RoleAssignmentModel>> getRoleHolders(
+    String workspaceId,
+    String roleId,
+  );
+}
+
+class RoleAssignmentRepository implements IRoleAssignmentRepository {
+  final RoleAssignmentRemoteDataSource _remoteDataSource;
+
+  RoleAssignmentRepository({RoleAssignmentRemoteDataSource? remoteDataSource})
+    : _remoteDataSource = remoteDataSource ?? RoleAssignmentRemoteDataSource();
+
+  T _requireData<T>(T? data) {
+    if (data == null) {
+      throw ServerException(message: t('errors.invalidServerResponse'));
+    }
+    return data;
+  }
+
+  @override
+  Future<StaffRoleAssignmentsModel> getStaffRoleAssignments(
+    String workspaceId,
+    String staffId,
+  ) async {
+    final response = await _remoteDataSource.getStaffRoleAssignments(
+      workspaceId,
+      staffId,
+    );
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<List<RoleAssignmentModel>> getRoleHolders(
+    String workspaceId,
+    String roleId,
+  ) async {
+    final response = await _remoteDataSource.getRoleAssignments(
+      workspaceId,
+      queryParameters: {'roleId': roleId},
+    );
+    return _requireData(response.data);
+  }
+}

@@ -1,12 +1,16 @@
 import { injectable } from "tsyringe";
 import { Role } from "../../entities/role.js";
+import { RoleAssignment } from "../../entities/roleAssignment.js";
 import { Workspace } from "../../entities/workspace.js";
 import { RoleRepository } from "../../repositories/roleRepository.js";
+import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import { UserRole } from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
 import { QueryHelper } from "../../utils/queryHelper.js";
+import { syncAssignmentWithRole } from "../../utils/permission.js";
+import { AppDataSource } from "../../config/data-source.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
 import { Rooms } from "../../realtime/realtimeRooms.js";
 import {
@@ -29,6 +33,7 @@ const ROLE_SORT_MAP: Record<string, string> = {
 export class RoleService {
   constructor(
     private roleRepository: RoleRepository,
+    private roleAssignmentRepository: RoleAssignmentRepository,
     private workspaceRepository: WorkspaceRepository,
     private realtimeService: RealtimeService,
   ) {}
@@ -74,8 +79,15 @@ export class RoleService {
     }
   }
 
-  private toRoleItem(role: Role): RoleItem {
-    return { ...role, assignmentCount: 0 };
+  private toRoleItem(role: Role, assignmentCount = 0): RoleItem {
+    return { ...role, assignmentCount };
+  }
+
+  private async countAssignments(roleId: string): Promise<number> {
+    const counts = await this.roleAssignmentRepository.countActiveByRoles([
+      roleId,
+    ]);
+    return counts.get(roleId) ?? 0;
   }
 
   public async getRoles(
@@ -118,9 +130,15 @@ export class RoleService {
       query.all,
     );
 
+    const counts = await this.roleAssignmentRepository.countActiveByRoles(
+      paginated.data.map((role) => role.id),
+    );
+
     return {
       ...paginated,
-      data: paginated.data.map((role) => this.toRoleItem(role)),
+      data: paginated.data.map((role) =>
+        this.toRoleItem(role, counts.get(role.id) ?? 0),
+      ),
     };
   }
 
@@ -132,7 +150,7 @@ export class RoleService {
   ): Promise<RoleItem> {
     await this.assertWorkspaceOwner(workspaceId, userId, userRole);
     const role = await this.getRoleOrFail(workspaceId, id);
-    return this.toRoleItem(role);
+    return this.toRoleItem(role, await this.countAssignments(role.id));
   }
 
   public async createRole(
@@ -184,7 +202,22 @@ export class RoleService {
       role.permissions = dto.permissions;
     }
 
-    const savedRole = await this.roleRepository.save(role);
+    const savedRole = await AppDataSource.transaction(async (manager) => {
+      const saved = await manager.save(Role, role);
+      if (dto.permissions !== undefined) {
+        const assignments = await manager.findBy(RoleAssignment, {
+          roleId: saved.id,
+        });
+        for (const assignment of assignments) {
+          assignment.permissions = syncAssignmentWithRole(
+            assignment.permissions,
+            saved.permissions,
+          );
+        }
+        await manager.save(RoleAssignment, assignments);
+      }
+      return saved;
+    });
 
     this.realtimeService.emit(Rooms.workspace(workspaceId), {
       entity: RealtimeEntity.ROLE,
@@ -194,7 +227,7 @@ export class RoleService {
       version: savedRole.updatedAt,
     });
 
-    return this.toRoleItem(savedRole);
+    return this.toRoleItem(savedRole, await this.countAssignments(savedRole.id));
   }
 
   public async deleteRole(

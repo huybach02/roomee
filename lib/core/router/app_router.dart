@@ -16,6 +16,7 @@ import 'package:roomee/features/auth/presentation/screens/reset_password_screen.
 import 'package:roomee/features/role/data/models/role_model.dart';
 import 'package:roomee/features/role/presentation/bloc/permission_catalog_cubit.dart';
 import 'package:roomee/features/role/presentation/bloc/role_bloc.dart';
+import 'package:roomee/features/role/presentation/bloc/staff_role_bloc.dart';
 import 'package:roomee/features/role/presentation/screens/detail_role_screen.dart';
 import 'package:roomee/features/role/presentation/screens/role_form_screen.dart';
 import 'package:roomee/features/room/presentation/bloc/room_bloc.dart';
@@ -306,9 +307,23 @@ GoRouter createAppRouter({
               : const <String, dynamic>{};
           final workspaceId = extra['workspaceId'] as String? ?? '';
           final staff = extra['staff'] as StaffModel;
+          final initialTabIndex = extra['initialTabIndex'] as int? ?? 0;
           return _buildSlidePage(
             state,
-            DetailStaffScreen(workspaceId: workspaceId, staff: staff),
+            // Bloc tạo lazy: chỉ khi chủ trọ mở tab "Vai trò & quyền".
+            MultiBlocProvider(
+              providers: [
+                BlocProvider<StaffRoleBloc>(create: (_) => StaffRoleBloc()),
+                BlocProvider<PermissionCatalogCubit>(
+                  create: (_) => PermissionCatalogCubit()..load(),
+                ),
+              ],
+              child: DetailStaffScreen(
+                workspaceId: workspaceId,
+                staff: staff,
+                initialTabIndex: initialTabIndex,
+              ),
+            ),
           );
         },
       ),

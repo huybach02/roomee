@@ -356,5 +356,19 @@
   "rolePermissions": "Quyền của vai trò",
   "roleGrantedCount": "{count} quyền",
   "permissionCount": "{granted}/{total} quyền",
-  "selectAll": "Chọn tất cả"
+  "selectAll": "Chọn tất cả",
+  "primary": "Chính",
+  "primaryRole": "Vai trò chính",
+  "noRole": "Không có vai trò",
+  "changePrimaryRoleTitle": "Đổi vai trò chính?",
+  "changePrimaryRoleWarning": "Các quyền chỉnh riêng của vai trò cũ sẽ bị bỏ.",
+  "generalInfo": "Thông tin chung",
+  "rolesAndPermissions": "Vai trò & quyền",
+  "effectivePermissions": "Quyền thực tế",
+  "fullAccess": "Toàn quyền",
+  "noPermissions": "Nhân sự chưa có quyền nào",
+  "noPrimaryRole": "Chưa có vai trò chính — nhân sự chưa có quyền nào",
+  "assignPrimaryRole": "Gán vai trò chính",
+  "roleHolders": "Người đang giữ vai trò ({count})",
+  "noRoleHolders": "Chưa có nhân sự nào giữ vai trò này"
 }

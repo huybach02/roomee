@@ -2,7 +2,7 @@
 
 > Phạm vi: CRUD Vai trò, gán Vai trò (chính + tạm — tạm có thể cùng workspace hoặc chéo workspace cùng chủ trọ), chỉnh quyền riêng từng nhân sự, kiểm tra quyền ở Backend + Mobile, cập nhật quyền realtime.
 >
-> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · ⏳ Phase 2–8 chưa làm. Chi tiết ở mục 13.0.
+> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · ⏳ Phase 3–8 chưa làm. Chi tiết ở mục 13.0.
 >
 > 👉 **Làm việc theo mục 13** (lộ trình từng Phase, mỗi Phase gồm cả BE + Mobile, test và review được ngay). Mục 6–11 là đặc tả kỹ thuật để tra cứu.
 
@@ -1620,7 +1620,7 @@ Seed: bổ sung vào `UserSeeder` (hoặc seeder mới `RolePermissionSeeder`) �
 | Phase | Cụm chức năng | Sau Phase này test được gì | Phụ thuộc | Trạng thái |
 |---|---|---|---|---|
 | 1 | CRUD Vai trò | Chủ trọ tạo / sửa / xoá vai trò, tick quyền theo catalog | — | ✅ Xong |
-| 2 | Gán vai trò chính + tab "Vai trò & quyền" (chỉ xem) | Chọn vai trò khi tạo/sửa nhân sự; xem vai trò + quyền thực tế của nhân sự; sửa vai trò → quyền nhân sự đổi theo | 1 | ⏳ Chưa làm |
+| 2 | Gán vai trò chính + tab "Vai trò & quyền" (chỉ xem) | Chọn vai trò khi tạo/sửa nhân sự; xem vai trò + quyền thực tế của nhân sự; sửa vai trò → quyền nhân sự đổi theo | 1 | 🔧 Đã code, chờ test thử |
 | 3 | Xoá vai trò đang có người giữ | Popup cảnh báo + tick xác nhận → xoá + tự thu hồi | 2 | ⏳ Chưa làm |
 | 4 | Chỉnh quyền riêng | Chỉnh quyền riêng 1 nhân sự, khôi phục theo vai trò; sửa vai trò vẫn giữ phần chỉnh riêng | 2 | ⏳ Chưa làm |
 | 5 | Vai trò tạm | Gán tạm (cùng / khác workspace), sửa thời hạn, thu hồi | 2 | ⏳ Chưa làm |
@@ -1752,6 +1752,29 @@ Phase 1 ──► Phase 2 ──┬──► Phase 3
 5. Màn chi tiết vai trò → thấy An trong danh sách người giữ; `assignmentCount` đúng.
 6. Xoá An → DB: `workspace_staffs` + `role_assignments` của An có `deletedAt`, không dòng nào bị xoá cứng (T11c, phần BE).
 7. Gửi `roleId` của workspace khác khi tạo nhân sự → lỗi.
+
+**Ghi chú triển khai (khác / bổ sung so với đặc tả)**
+
+| Hạng mục | Thực tế |
+|---|---|
+| Migration | `1796962797471-CreateRoleAssignmentsTable.ts` viết tay theo đúng format TypeORM generate (tên PK/FK tính bằng `DefaultNamingStrategy`) vì máy dev lúc code không kết nối được DB. **Chưa chạy** `migration:run`; nên chạy `migration:generate` sau khi run để chắc không còn diff |
+| Repository | Không có `findByRole` / `findPrimaryByUser` / `countActiveByRole` riêng. Thay bằng: `countActiveByRoles(roleIds)` (1 câu `GROUP BY` cho cả trang danh sách), `findPrimaryByUsers(userIds)` (gắn `primaryRole` cho danh sách nhân sự). Trong transaction dùng `manager.findBy(RoleAssignment, { roleId \| userId })` (truy vấn 1 điều kiện) |
+| Repository bổ sung | `WorkspaceStaffRepository.findByUserIds` (workspace gốc + `staffId` của người giữ vai trò — dùng lại ở Phase 3 cho `holders`), `WorkspaceRepository.findIdsByOwner` |
+| `PermissionService` | Chỉ có `computeUserPermissions(userId)` (chưa cache, chưa TTL) |
+| Đổi vai trò chính | Tìm vai trò chính cũ **không join `role`** để soft delete được cả assignment có vai trò đã xoá (Phase 1 xoá vai trò chưa thu hồi assignment) |
+| API người giữ | `GET /workspaces/:workspaceId/role-assignments?roleId=` trả thêm `user: { id, fullName, email, staffId, homeWorkspace }` (`staffId` để mobile mở chi tiết nhân sự) |
+| i18n BE | Không thêm key mới (Phase 2 chỉ dùng `role.notFound`, `staff.notFound`). Key `roleAssignment.*` (8.8) để Phase 4–5 |
+| Mobile — chủ trọ | Chưa có `PermissionCubit` → thêm tạm `context.isWorkspaceOwnerOf(workspaceId)` ở `lib/core/permission/permission_extension.dart` (so `workspace.userId` với user đăng nhập, ADMIN = true). Phase 6 thay bằng `context.isWorkspaceOwner` |
+| Mobile — data | `role_assignment_model.dart` (+ `PermissionStateModel`, `WorkspaceBriefModel`, `RoleHolderUserModel`, `EffectivePermissionModel`, `StaffRoleAssignmentsModel`), `role_assignment_remote_datasource.dart`, `role_assignment_repository.dart`. `StaffModel` thêm `primaryRoleId`, `primaryRoleName` |
+| Mobile — form nhân sự | Dropdown dùng giá trị `''` = "Không có vai trò" (vì `AppDropdownField` bỏ qua lựa chọn `null`). Sửa: chỉ gửi `roleId` khi đổi; dialog cảnh báo chỉ hiện khi đang có vai trò cũ |
+| Mobile — chi tiết nhân sự | Route `staffDetail` cung cấp `StaffRoleBloc` + `PermissionCatalogCubit` (lazy, chỉ tạo khi chủ trọ mở tab); nhận thêm `initialTabIndex`. "Gán vai trò chính" mở form sửa (form lưu xong thì chi tiết đóng như hiện tại) |
+| Mobile — chưa làm ở Phase 2 | Badge "Tạm" ở Quyền thực tế, badge "N riêng", badge workspace khác, nhóm "Vai trò tạm" (Phase 4–5) |
+| Mobile — chi tiết vai trò | Danh sách người giữ dùng `FutureBuilder` trong màn; bấm → tải `StaffModel` rồi mở chi tiết nhân sự ở tab "Vai trò & quyền" |
+| Test | `test/features/role/staff_role_test.dart`: parse `RoleAssignmentModel` (`selection`, `customKeys`), tab ẩn với người không phải chủ trọ, tab hiện quyền thực tế + card vai trò chính / trạng thái rỗng, form nhân sự ẩn ô vai trò với người không phải chủ trọ + gửi `roleId` khi tạo |
+| Verify | `npm run typecheck` ✅ · `flutter analyze` ✅ · `flutter test` ✅ (211 test). Chưa chạy migration + "Test thử" trên app |
+
+**Điểm để ý (chưa xử lý)**
+- `computeUserPermissions` vẫn cộng quyền từ vai trò chính cho nhân sự đang **nghỉ phép** (`on_leave` không có trong `findWorkspaceIdsByUser` nhưng assignment chính vẫn còn). Phase 2 chỉ ảnh hưởng hiển thị; cần chốt trước Phase 6.
 
 ---
 
