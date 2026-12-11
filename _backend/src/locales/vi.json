@@ -95,5 +95,24 @@
     "deleteSuccess": "Xóa nhân sự khỏi khu trọ thành công.",
     "notFound": "Không tìm thấy nhân sự yêu cầu.",
     "emailAlreadyExists": "Email này đã được sử dụng cho một tài khoản khác."
+  },
+  "role": {
+    "created": "Tạo vai trò thành công.",
+    "updated": "Cập nhật vai trò thành công.",
+    "deleted": "Xóa vai trò thành công.",
+    "notFound": "Không tìm thấy vai trò yêu cầu.",
+    "nameExists": "Tên vai trò đã tồn tại trong khu trọ này."
+  },
+  "permission": {
+    "modules": {
+      "room": "Phòng trọ",
+      "staff": "Nhân sự"
+    },
+    "actions": {
+      "view": "Xem",
+      "create": "Thêm",
+      "edit": "Sửa",
+      "delete": "Xóa"
+    }
   }
 }

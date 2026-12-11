@@ -77,7 +77,11 @@
     "notesHint": "Ghi chú nội bộ về nhân sự",
     "lastLoginAt": "Lần đăng nhập gần nhất",
     "accountStatus": "Trạng thái tài khoản",
-    "emailSuggestionHint": "Email được gợi ý từ họ tên, bạn có thể sửa lại."
+    "emailSuggestionHint": "Email được gợi ý từ họ tên, bạn có thể sửa lại.",
+    "roleName": "Tên vai trò",
+    "roleNameHint": "VD: Quản lý, Thu ngân",
+    "roleDescription": "Mô tả",
+    "roleDescriptionHint": "Mô tả ngắn về vai trò"
   },
   "validateErrors": {
     "fieldRequired": "Vui lòng nhập trường này",
@@ -335,5 +339,22 @@
   "staffPasswordStatus": "Thiết lập mật khẩu",
   "staffPasswordSet": "Đã đặt mật khẩu",
   "staffLoginStatus": "Trạng thái đăng nhập",
-  "staffLoggedInBefore": "Đã đăng nhập"
+  "staffLoggedInBefore": "Đã đăng nhập",
+  "roles": "Vai trò",
+  "roleTotal": "{count} vai trò",
+  "createRole": "Tạo vai trò",
+  "editRole": "Sửa vai trò",
+  "roleCreateSubtitle": "Đặt tên vai trò và tick các quyền nhân sự giữ vai trò này được phép dùng.",
+  "roleSearchHint": "Tìm theo tên, mô tả...",
+  "roleEmptyTitle": "Chưa có vai trò",
+  "roleEmptySubtitle": "Tạo vai trò (Quản lý, Thu ngân...) để phân quyền cho nhân sự.",
+  "roleCreateSuccess": "Tạo vai trò thành công.",
+  "roleUpdateSuccess": "Cập nhật vai trò thành công.",
+  "roleDeleteSuccess": "Xóa vai trò thành công.",
+  "deleteRoleConfirm": "Bạn có chắc muốn xóa vai trò \"{name}\"?",
+  "roleDetailTitle": "Chi tiết vai trò",
+  "rolePermissions": "Quyền của vai trò",
+  "roleGrantedCount": "{count} quyền",
+  "permissionCount": "{granted}/{total} quyền",
+  "selectAll": "Chọn tất cả"
 }

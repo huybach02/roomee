@@ -6,6 +6,7 @@ abstract final class RealtimeEntity {
   static const String workspace = 'workspace';
   static const String room = 'room';
   static const String staff = 'staff';
+  static const String role = 'role';
   static const String permission = 'permission';
 }
 

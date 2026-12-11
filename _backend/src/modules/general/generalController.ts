@@ -55,6 +55,14 @@ export class GeneralController {
     }
   };
 
+  public getPermissionCatalog = (req: Request, res: Response): void => {
+    CustomResponse.success(
+      res,
+      this.generalService.getPermissionCatalog(),
+      t("common.success"),
+    );
+  };
+
   public uploadImages = async (
     req: Request,
     res: Response,

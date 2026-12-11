@@ -95,5 +95,24 @@
     "deleteSuccess": "Staff removed from the workspace successfully.",
     "notFound": "The requested staff could not be found.",
     "emailAlreadyExists": "This email is already used by another account."
+  },
+  "role": {
+    "created": "Role created successfully.",
+    "updated": "Role updated successfully.",
+    "deleted": "Role deleted successfully.",
+    "notFound": "The requested role was not found.",
+    "nameExists": "A role with this name already exists in this workspace."
+  },
+  "permission": {
+    "modules": {
+      "room": "Rooms",
+      "staff": "Staff"
+    },
+    "actions": {
+      "view": "View",
+      "create": "Create",
+      "edit": "Edit",
+      "delete": "Delete"
+    }
   }
 }

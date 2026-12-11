@@ -77,7 +77,11 @@
     "notesHint": "Internal notes about this staff member",
     "lastLoginAt": "Last login",
     "accountStatus": "Account status",
-    "emailSuggestionHint": "Suggested from full name, you can edit it."
+    "emailSuggestionHint": "Suggested from full name, you can edit it.",
+    "roleName": "Role name",
+    "roleNameHint": "E.g. Manager, Cashier",
+    "roleDescription": "Description",
+    "roleDescriptionHint": "Short description of the role"
   },
   "validateErrors": {
     "fieldRequired": "This field is required",
@@ -335,5 +339,22 @@
   "staffPasswordStatus": "Password setup",
   "staffPasswordSet": "Password set",
   "staffLoginStatus": "Login status",
-  "staffLoggedInBefore": "Logged in"
+  "staffLoggedInBefore": "Logged in",
+  "roles": "Roles",
+  "roleTotal": "{count} roles",
+  "createRole": "Create role",
+  "editRole": "Edit role",
+  "roleCreateSubtitle": "Name the role and tick the permissions that staff holding it can use.",
+  "roleSearchHint": "Search by name, description...",
+  "roleEmptyTitle": "No roles yet",
+  "roleEmptySubtitle": "Create roles (Manager, Cashier...) to grant permissions to staff.",
+  "roleCreateSuccess": "Role created successfully.",
+  "roleUpdateSuccess": "Role updated successfully.",
+  "roleDeleteSuccess": "Role deleted successfully.",
+  "deleteRoleConfirm": "Are you sure you want to delete the role \"{name}\"?",
+  "roleDetailTitle": "Role details",
+  "rolePermissions": "Role permissions",
+  "roleGrantedCount": "{count} permissions",
+  "permissionCount": "{granted}/{total} permissions",
+  "selectAll": "Select all"
 }

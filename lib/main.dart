@@ -13,6 +13,7 @@ import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/no_internet_screen.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/general/presentation/bloc/general_bloc.dart';
+import 'package:roomee/features/role/presentation/bloc/role_bloc.dart';
 import 'package:roomee/features/room/presentation/bloc/room_bloc.dart';
 import 'package:roomee/features/workspace/presentation/bloc/workspace_bloc.dart';
 
@@ -69,6 +70,7 @@ class MyApp extends StatefulWidget {
   final GeneralBloc? generalBloc;
   final WorkspaceBloc? workspaceBloc;
   final RoomBloc? roomBloc;
+  final RoleBloc? roleBloc;
   final ActiveWorkspaceCubit? activeWorkspaceCubit;
   final IRealtimeClient? realtimeClient;
 
@@ -80,6 +82,7 @@ class MyApp extends StatefulWidget {
     this.generalBloc,
     this.workspaceBloc,
     this.roomBloc,
+    this.roleBloc,
     this.activeWorkspaceCubit,
     this.realtimeClient,
   });
@@ -139,6 +142,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           create: (_) =>
               widget.roomBloc ??
               RoomBloc(realtimeClient: widget.realtimeClient),
+        ),
+        BlocProvider(
+          create: (_) =>
+              widget.roleBloc ??
+              RoleBloc(realtimeClient: widget.realtimeClient),
         ),
         BlocProvider.value(value: _activeWorkspaceCubit),
         BlocProvider.value(value: _authBloc),

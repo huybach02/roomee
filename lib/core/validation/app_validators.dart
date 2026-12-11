@@ -17,6 +17,7 @@ class ValidationConfig {
   static const int otpLength = 6;
   static const int workspaceCodeMax = 6;
   static const int roomCodeMax = 20;
+  static const int roleNameMax = 100;
 }
 
 /// Tầng 1 — rule nguyên tử, mỗi rule chỉ kiểm tra MỘT điều.
@@ -171,4 +172,9 @@ class FieldRules {
           'validateErrors.invalidRoomCode',
         ),
       ]);
+
+  static FormFieldValidator<String> roleName() => Validators.compose([
+    Validators.required(),
+    Validators.maxLength(ValidationConfig.roleNameMax),
+  ]);
 }

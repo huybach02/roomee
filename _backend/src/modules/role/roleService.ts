@@ -1,0 +1,220 @@
+import { injectable } from "tsyringe";
+import { Role } from "../../entities/role.js";
+import { Workspace } from "../../entities/workspace.js";
+import { RoleRepository } from "../../repositories/roleRepository.js";
+import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
+import { UserRole } from "../../utils/constanst.js";
+import { AppError } from "../../utils/appError.js";
+import { t } from "../../utils/i18n.js";
+import { QueryHelper } from "../../utils/queryHelper.js";
+import { RealtimeService } from "../../realtime/realtimeService.js";
+import { Rooms } from "../../realtime/realtimeRooms.js";
+import {
+  RealtimeAction,
+  RealtimeEntity,
+} from "../../realtime/realtimeTypes.js";
+import { CreateRoleDto, RoleQueryDto, UpdateRoleDto } from "./roleSchema.js";
+
+export type RoleItem = Role & { assignmentCount: number };
+
+const ROLE_SEARCH_FIELDS = ["role.name", "role.description"];
+
+const ROLE_SORT_MAP: Record<string, string> = {
+  createdAt: "role.createdAt",
+  updatedAt: "role.updatedAt",
+  name: "role.name",
+};
+
+@injectable()
+export class RoleService {
+  constructor(
+    private roleRepository: RoleRepository,
+    private workspaceRepository: WorkspaceRepository,
+    private realtimeService: RealtimeService,
+  ) {}
+
+  private async assertWorkspaceOwner(
+    workspaceId: string,
+    userId: string,
+    userRole: string,
+  ): Promise<Workspace> {
+    const workspace = await this.workspaceRepository.findOneBy({
+      id: workspaceId,
+    });
+
+    if (!workspace) {
+      throw AppError.notFound(t("workspace.notFound"));
+    }
+
+    if (userRole !== UserRole.ADMIN && workspace.userId !== userId) {
+      throw AppError.forbidden(t("workspace.forbidden"));
+    }
+
+    return workspace;
+  }
+
+  private async getRoleOrFail(workspaceId: string, id: string): Promise<Role> {
+    const role = await this.roleRepository.findByIdAndWorkspace(
+      id,
+      workspaceId,
+    );
+    if (!role) {
+      throw AppError.notFound(t("role.notFound"));
+    }
+    return role;
+  }
+
+  private async ensureUniqueName(
+    workspaceId: string,
+    name: string,
+    excludeId?: string,
+  ): Promise<void> {
+    if (await this.roleRepository.existsByName(workspaceId, name, excludeId)) {
+      throw AppError.conflict(t("role.nameExists"));
+    }
+  }
+
+  private toRoleItem(role: Role): RoleItem {
+    return { ...role, assignmentCount: 0 };
+  }
+
+  public async getRoles(
+    workspaceId: string,
+    userId: string,
+    userRole: string,
+    query: RoleQueryDto,
+  ): Promise<{
+    data: RoleItem[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }> {
+    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
+
+    const qb = this.roleRepository
+      .createQueryBuilder("role")
+      .where("role.workspaceId = :workspaceId", { workspaceId });
+
+    QueryHelper.applySearch(qb, query.search, ROLE_SEARCH_FIELDS);
+
+    QueryHelper.applySorting(
+      qb,
+      QueryHelper.parseSort(
+        query.sort,
+        query.sortBy
+          ? [{ field: query.sortBy, order: query.sortOrder }]
+          : undefined,
+      ),
+      ROLE_SORT_MAP,
+      {},
+      { field: "role.createdAt", order: "DESC" },
+    );
+
+    const paginated = await QueryHelper.paginate(
+      qb,
+      query.page,
+      query.limit,
+      query.all,
+    );
+
+    return {
+      ...paginated,
+      data: paginated.data.map((role) => this.toRoleItem(role)),
+    };
+  }
+
+  public async getRoleById(
+    workspaceId: string,
+    id: string,
+    userId: string,
+    userRole: string,
+  ): Promise<RoleItem> {
+    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
+    const role = await this.getRoleOrFail(workspaceId, id);
+    return this.toRoleItem(role);
+  }
+
+  public async createRole(
+    workspaceId: string,
+    userId: string,
+    userRole: string,
+    dto: CreateRoleDto,
+  ): Promise<RoleItem> {
+    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
+    await this.ensureUniqueName(workspaceId, dto.name);
+
+    const role = this.roleRepository.create({
+      workspaceId,
+      name: dto.name,
+      description: dto.description ?? null,
+      permissions: dto.permissions,
+    });
+    const savedRole = await this.roleRepository.save(role);
+
+    this.realtimeService.emit(Rooms.workspace(workspaceId), {
+      entity: RealtimeEntity.ROLE,
+      action: RealtimeAction.CREATED,
+      id: savedRole.id,
+      workspaceId,
+      version: savedRole.updatedAt,
+    });
+
+    return this.toRoleItem(savedRole);
+  }
+
+  public async updateRole(
+    workspaceId: string,
+    id: string,
+    userId: string,
+    userRole: string,
+    dto: UpdateRoleDto,
+  ): Promise<RoleItem> {
+    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
+    const role = await this.getRoleOrFail(workspaceId, id);
+
+    if (dto.name !== undefined && dto.name !== role.name) {
+      await this.ensureUniqueName(workspaceId, dto.name, role.id);
+      role.name = dto.name;
+    }
+    if (dto.description !== undefined) {
+      role.description = dto.description ?? null;
+    }
+    if (dto.permissions !== undefined) {
+      role.permissions = dto.permissions;
+    }
+
+    const savedRole = await this.roleRepository.save(role);
+
+    this.realtimeService.emit(Rooms.workspace(workspaceId), {
+      entity: RealtimeEntity.ROLE,
+      action: RealtimeAction.UPDATED,
+      id: savedRole.id,
+      workspaceId,
+      version: savedRole.updatedAt,
+    });
+
+    return this.toRoleItem(savedRole);
+  }
+
+  public async deleteRole(
+    workspaceId: string,
+    id: string,
+    userId: string,
+    userRole: string,
+  ): Promise<boolean> {
+    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
+    const role = await this.getRoleOrFail(workspaceId, id);
+
+    await this.roleRepository.softRemove(role);
+
+    this.realtimeService.emit(Rooms.workspace(workspaceId), {
+      entity: RealtimeEntity.ROLE,
+      action: RealtimeAction.DELETED,
+      id: role.id,
+      workspaceId,
+    });
+
+    return true;
+  }
+}

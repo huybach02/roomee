@@ -13,6 +13,11 @@ import 'package:roomee/features/auth/presentation/screens/login_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/otp_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/register_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/reset_password_screen.dart';
+import 'package:roomee/features/role/data/models/role_model.dart';
+import 'package:roomee/features/role/presentation/bloc/permission_catalog_cubit.dart';
+import 'package:roomee/features/role/presentation/bloc/role_bloc.dart';
+import 'package:roomee/features/role/presentation/screens/detail_role_screen.dart';
+import 'package:roomee/features/role/presentation/screens/role_form_screen.dart';
 import 'package:roomee/features/room/presentation/bloc/room_bloc.dart';
 import 'package:roomee/features/room/presentation/screens/detail_room_screen.dart';
 import 'package:roomee/features/room/presentation/screens/room_form_screen.dart';
@@ -49,6 +54,8 @@ class AppRoutes {
   static const String createStaff = '/staff/create';
   static const String editStaff = '/staff/edit';
   static const String staffDetail = '/staff/detail';
+  static const String roleForm = '/role/form';
+  static const String roleDetail = '/role/detail';
 }
 
 Page<void> _buildSlidePage(GoRouterState state, Widget child) {
@@ -302,6 +309,52 @@ GoRouter createAppRouter({
           return _buildSlidePage(
             state,
             DetailStaffScreen(workspaceId: workspaceId, staff: staff),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.roleForm,
+        name: 'roleForm',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          final workspaceId = extra['workspaceId'] as String? ?? '';
+          final role = extra['role'] as RoleModel?;
+          return _buildSlidePage(
+            state,
+            MultiBlocProvider(
+              providers: [
+                BlocProvider<RoleBloc>(create: (_) => RoleBloc()),
+                BlocProvider<PermissionCatalogCubit>(
+                  create: (_) => PermissionCatalogCubit()..load(),
+                ),
+              ],
+              child: RoleFormScreen(workspaceId: workspaceId, role: role),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.roleDetail,
+        name: 'roleDetail',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          final workspaceId = extra['workspaceId'] as String? ?? '';
+          final role = extra['role'] as RoleModel;
+          return _buildSlidePage(
+            state,
+            MultiBlocProvider(
+              providers: [
+                BlocProvider<RoleBloc>(create: (_) => RoleBloc()),
+                BlocProvider<PermissionCatalogCubit>(
+                  create: (_) => PermissionCatalogCubit()..load(),
+                ),
+              ],
+              child: DetailRoleScreen(workspaceId: workspaceId, role: role),
+            ),
           );
         },
       ),

@@ -4,6 +4,7 @@ export const RealtimeEntity = {
   WORKSPACE: "workspace",
   ROOM: "room",
   STAFF: "staff",
+  ROLE: "role",
   PERMISSION: "permission",
 } as const;
 

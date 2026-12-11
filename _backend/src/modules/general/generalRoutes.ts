@@ -20,6 +20,11 @@ export class GeneralRoutes {
       "/provinces/:provinceId/wards",
       this.generalController.getWardsByProvince,
     );
+    this.router.get(
+      "/permissions/catalog",
+      authMiddleware,
+      this.generalController.getPermissionCatalog,
+    );
     this.router.post(
       "/upload",
       authMiddleware,
