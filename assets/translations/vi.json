@@ -89,7 +89,8 @@
     "expiresAt": "Đến ngày",
     "expiresAtHint": "Hết hạn lúc 23:59 ngày này",
     "assignmentNote": "Ghi chú",
-    "assignmentNoteHint": "VD: Thay Bình nghỉ phép"
+    "assignmentNoteHint": "VD: Thay Bình nghỉ phép",
+    "roleStatus": "Trạng thái"
   },
   "validateErrors": {
     "fieldRequired": "Vui lòng nhập trường này",
@@ -427,5 +428,17 @@
   "roleUsageStatus": "Trạng thái sử dụng",
   "roleInUse": "Đang có nhân sự",
   "roleUnused": "Chưa gán ai",
-  "rolePermissionModules": "Quyền theo mục"
+  "rolePermissionModules": "Quyền theo mục",
+  "roleStatusActive": "Đang hoạt động",
+  "roleStatusInactive": "Tạm dừng",
+  "roleStatusUpdateSuccess": "Cập nhật trạng thái vai trò thành công.",
+  "deactivateRoleConfirmTitle": "Tạm dừng vai trò",
+  "deactivateRoleConfirm": "Bạn có chắc chắn muốn tạm dừng vai trò \"{name}\" không?",
+  "deactivateRoleInUseTitle": "Tạm dừng vai trò \"{name}\"?",
+  "deactivateRoleInUseDesc": "Vai trò này đang được gán cho {count} nhân sự:",
+  "deactivateRoleAfter": "Sau khi tạm dừng:",
+  "deactivateRoleLosePermissions": "Toàn bộ nhân sự trên sẽ tạm thời mất hết quyền thuộc vai trò này (kể cả quyền chỉnh riêng).",
+  "deactivateRoleKeepAssignments": "Các phân công và quyền chỉnh riêng vẫn được giữ lại — bạn có thể kích hoạt lại bất cứ lúc nào.",
+  "deactivateRoleAcknowledge": "Tôi hiểu các nhân sự trên sẽ tạm mất quyền của vai trò này.",
+  "roleAssignmentInactiveBadge": "Vai trò đang tạm dừng"
 }

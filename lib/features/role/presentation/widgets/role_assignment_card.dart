@@ -79,9 +79,11 @@ class RoleAssignmentCard extends StatelessWidget {
           tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-          leading: const Icon(
+          leading: Icon(
             Icons.admin_panel_settings_outlined,
-            color: DefaultColors.primary,
+            color: assignment.roleIsActive
+                ? DefaultColors.primary
+                : DefaultColors.disabled,
           ),
           title: Wrap(
             spacing: 8,
@@ -100,6 +102,11 @@ class RoleAssignmentCard extends StatelessWidget {
                 AppBadge(text: t('primary'), color: DefaultColors.primary)
               else
                 AppBadge(text: _temporaryLabel(), color: DefaultColors.info),
+              if (!assignment.roleIsActive)
+                AppBadge(
+                  text: t('roleAssignmentInactiveBadge'),
+                  color: DefaultColors.textSecondary,
+                ),
               if (isOtherWorkspace)
                 AppBadge(
                   text: assignment.workspace.name,

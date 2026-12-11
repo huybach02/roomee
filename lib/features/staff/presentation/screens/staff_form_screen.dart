@@ -10,6 +10,7 @@ import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/core/permission/permission_extension.dart';
 import 'package:roomee/core/screens/loading_screen.dart';
 import 'package:roomee/core/validation/app_validators.dart';
+import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_date_picker_field.dart';
@@ -383,6 +384,13 @@ class _StaffFormScreenState extends State<StaffFormScreen> {
                               (role) => AppDropdownOption(
                                 value: role.id,
                                 label: role.name,
+                                enabled: role.isActive,
+                                trailing: role.isActive
+                                    ? null
+                                    : AppBadge(
+                                        text: t('roleStatusInactive'),
+                                        color: DefaultColors.textSecondary,
+                                      ),
                               ),
                             ),
                           ],

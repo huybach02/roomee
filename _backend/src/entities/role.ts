@@ -38,4 +38,7 @@ export class Role extends Mixin(AuditableTrait, SoftDeletableTrait) {
 
   @Column({ type: "jsonb", default: () => "'{}'" })
   permissions: RolePermissions;
+
+  @Column({ type: "boolean", default: true })
+  isActive: boolean;
 }

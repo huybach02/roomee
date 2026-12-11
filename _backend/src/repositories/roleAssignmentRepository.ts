@@ -23,10 +23,11 @@ export class RoleAssignmentRepository extends Repository<RoleAssignment> {
       );
   }
 
-  /** Dùng để tính quyền thực tế của user (PermissionService). */
+  /** Dùng để tính quyền thực tế của user (PermissionService). Chỉ tính vai trò đang hoạt động. */
   public async findEffectiveByUser(userId: string): Promise<RoleAssignment[]> {
     return this.holdingQuery()
       .andWhere("assignment.userId = :userId", { userId })
+      .andWhere("role.isActive = true")
       .getMany();
   }
 

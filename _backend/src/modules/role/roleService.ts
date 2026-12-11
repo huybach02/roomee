@@ -121,6 +121,10 @@ export class RoleService {
 
     QueryHelper.applySearch(qb, query.search, ROLE_SEARCH_FIELDS);
 
+    if (query.isActive !== undefined) {
+      qb.andWhere("role.isActive = :isActive", { isActive: query.isActive });
+    }
+
     if (query.inUse !== undefined) {
       qb.andWhere(
         query.inUse
@@ -215,6 +219,7 @@ export class RoleService {
       name: dto.name,
       description: dto.description ?? null,
       permissions: dto.permissions,
+      isActive: dto.isActive ?? true,
     });
     const savedRole = await this.roleRepository.save(role);
 
@@ -238,6 +243,23 @@ export class RoleService {
   ): Promise<RoleItem> {
     const role = await this.getRoleOrFail(workspaceId, id);
 
+    const isActiveChanged =
+      dto.isActive !== undefined && dto.isActive !== role.isActive;
+    const isDeactivating = isActiveChanged && dto.isActive === false;
+
+    if (isDeactivating && !dto.force) {
+      const holders = await this.roleAssignmentRepository.listByWorkspace(
+        workspaceId,
+        { roleId: role.id },
+      );
+      if (holders.length > 0) {
+        throw AppError.conflict(t("role.inUse", { count: holders.length }), {
+          code: "ROLE_IN_USE",
+          holders: await this.groupHolders(holders),
+        });
+      }
+    }
+
     if (dto.name !== undefined && dto.name !== role.name) {
       await this.ensureUniqueName(workspaceId, dto.name, role.id);
       role.name = dto.name;
@@ -248,22 +270,29 @@ export class RoleService {
     if (dto.permissions !== undefined) {
       role.permissions = dto.permissions;
     }
+    if (dto.isActive !== undefined) {
+      role.isActive = dto.isActive;
+    }
 
     const affectedUserIds: string[] = [];
     const savedRole = await AppDataSource.transaction(async (manager) => {
       const saved = await manager.save(Role, role);
-      if (dto.permissions !== undefined) {
+      if (dto.permissions !== undefined || isActiveChanged) {
         const assignments = await manager.findBy(RoleAssignment, {
           roleId: saved.id,
         });
         for (const assignment of assignments) {
-          assignment.permissions = syncAssignmentWithRole(
-            assignment.permissions,
-            saved.permissions,
-          );
+          if (dto.permissions !== undefined) {
+            assignment.permissions = syncAssignmentWithRole(
+              assignment.permissions,
+              saved.permissions,
+            );
+          }
           affectedUserIds.push(assignment.userId);
         }
-        await manager.save(RoleAssignment, assignments);
+        if (dto.permissions !== undefined && assignments.length > 0) {
+          await manager.save(RoleAssignment, assignments);
+        }
       }
       return saved;
     });

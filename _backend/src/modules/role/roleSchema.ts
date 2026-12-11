@@ -40,11 +40,14 @@ export const createRoleSchema = z.object({
   name: ruleValidates.requiredString({ max: ROLE_NAME_MAX_LENGTH }),
   description: ruleValidates.optionalString(),
   permissions: rolePermissionsSchema,
+  isActive: z.boolean().optional(),
 });
 
 export type CreateRoleDto = z.infer<typeof createRoleSchema>;
 
-export const updateRoleSchema = createRoleSchema.partial();
+export const updateRoleSchema = createRoleSchema.partial().extend({
+  force: z.boolean().optional(),
+});
 
 export type UpdateRoleDto = z.infer<typeof updateRoleSchema>;
 
@@ -58,6 +61,7 @@ export const deleteRoleQuerySchema = z.object({
 });
 
 export const roleQuerySchema = baseQuerySchema.extend({
+  isActive: ruleValidates.booleanRule().optional(),
   inUse: ruleValidates.booleanRule().optional(),
   modules: modulesQuerySchema,
 });

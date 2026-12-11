@@ -11,6 +11,7 @@ class RoleCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final ValueChanged<bool>? onToggleStatus;
 
   const RoleCard({
     super.key,
@@ -18,6 +19,7 @@ class RoleCard extends StatelessWidget {
     required this.onTap,
     required this.onEdit,
     required this.onDelete,
+    this.onToggleStatus,
   });
 
   @override
@@ -47,9 +49,11 @@ class RoleCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const AppAvatar(
+                AppAvatar(
                   icon: Icons.admin_panel_settings_outlined,
-                  color: DefaultColors.primary,
+                  color: role.isActive
+                      ? DefaultColors.primary
+                      : DefaultColors.disabled,
                   size: 48,
                   borderRadius: 14,
                 ),
@@ -81,37 +85,73 @@ class RoleCard extends StatelessWidget {
                         ),
                       ],
                       const SizedBox(height: 6),
-                      AppBadge(
-                        text: t('roleGrantedCount', {
-                          'count': '${role.grantedCount}',
-                        }),
-                        color: DefaultColors.secondary,
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          AppBadge(
+                            text: t('roleGrantedCount', {
+                              'count': '${role.grantedCount}',
+                            }),
+                            color: DefaultColors.secondary,
+                          ),
+                          if (!role.isActive)
+                            AppBadge(
+                              text: t('roleStatusInactive'),
+                              color: DefaultColors.textSecondary,
+                            ),
+                        ],
                       ),
                     ],
                   ),
                 ),
-                AppPopupMenu<String>(
-                  items: [
-                    AppMenuItem(
-                      value: 'detail',
-                      title: t('actionViewDetail'),
-                      icon: Icons.visibility_outlined,
-                      iconColor: DefaultColors.primary,
-                      onTap: onTap,
-                    ),
-                    AppMenuItem(
-                      value: 'edit',
-                      title: t('actionEdit'),
-                      icon: Icons.edit_outlined,
-                      iconColor: DefaultColors.secondary,
-                      onTap: onEdit,
-                    ),
-                    AppMenuItem(
-                      value: 'delete',
-                      title: t('actionDelete'),
-                      icon: Icons.delete_outline_rounded,
-                      isDanger: true,
-                      onTap: onDelete,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (onToggleStatus != null)
+                      SizedBox(
+                        height: 32,
+                        child: Transform.scale(
+                          scale: 0.8,
+                          child: Switch(
+                            value: role.isActive,
+                            activeTrackColor: DefaultColors.primary,
+                            activeThumbColor: DefaultColors.white,
+                            inactiveThumbColor: DefaultColors.white,
+                            inactiveTrackColor: DefaultColors.disabled,
+                            trackOutlineColor: WidgetStateProperty.resolveWith(
+                              (_) => Colors.transparent,
+                            ),
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onChanged: onToggleStatus,
+                          ),
+                        ),
+                      ),
+                    AppPopupMenu<String>(
+                      items: [
+                        AppMenuItem(
+                          value: 'detail',
+                          title: t('actionViewDetail'),
+                          icon: Icons.visibility_outlined,
+                          iconColor: DefaultColors.primary,
+                          onTap: onTap,
+                        ),
+                        AppMenuItem(
+                          value: 'edit',
+                          title: t('actionEdit'),
+                          icon: Icons.edit_outlined,
+                          iconColor: DefaultColors.secondary,
+                          onTap: onEdit,
+                        ),
+                        AppMenuItem(
+                          value: 'delete',
+                          title: t('actionDelete'),
+                          icon: Icons.delete_outline_rounded,
+                          isDanger: true,
+                          onTap: onDelete,
+                        ),
+                      ],
                     ),
                   ],
                 ),

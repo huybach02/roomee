@@ -60,7 +60,7 @@ export interface StaffItem {
   updatedAt: Date;
 }
 
-type PrimaryRoleBrief = { id: string; name: string };
+type PrimaryRoleBrief = { id: string; name: string; isActive: boolean };
 
 const STAFF_SEARCH_FIELDS = [
   "staff.staffCode",
@@ -99,13 +99,19 @@ export class StaffService {
     private permissionQueue: PermissionQueue,
   ) {}
 
-  private async getRoleOrFail(workspaceId: string, roleId: string): Promise<Role> {
+  private async getRoleOrFail(
+    workspaceId: string,
+    roleId: string,
+  ): Promise<Role> {
     const role = await this.roleRepository.findByIdAndWorkspace(
       roleId,
       workspaceId,
     );
     if (!role) {
       throw AppError.notFound(t("role.notFound"));
+    }
+    if (!role.isActive) {
+      throw AppError.badRequest(t("role.inactiveCannotAssign"));
     }
     return role;
   }
@@ -119,7 +125,11 @@ export class StaffService {
     return new Map(
       assignments.map((assignment) => [
         assignment.userId,
-        { id: assignment.role.id, name: assignment.role.name },
+        {
+          id: assignment.role.id,
+          name: assignment.role.name,
+          isActive: assignment.role.isActive,
+        },
       ]),
     );
   }
@@ -372,7 +382,7 @@ export class StaffService {
 
     return this.toStaffItem(
       savedStaff,
-      role ? { id: role.id, name: role.name } : null,
+      role ? { id: role.id, name: role.name, isActive: role.isActive } : null,
     );
   }
 

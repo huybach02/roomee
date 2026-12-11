@@ -4,6 +4,7 @@ import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/core/screens/loading_screen.dart';
 import 'package:roomee/core/validation/app_validators.dart';
+import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_date_picker_field.dart';
 import 'package:roomee/core/widgets/app_dropdown_field.dart';
@@ -92,9 +93,7 @@ class _AssignRoleSheetState extends State<AssignRoleSheet> {
     _noteController = TextEditingController(text: assignment?.note ?? '');
     _workspaceId = assignment?.workspace.id ?? widget.initialWorkspaceId;
     _roleId = assignment?.roleId;
-    _startDate = _dateOnly(
-      assignment?.startsAt?.toLocal() ?? DateTime.now(),
-    );
+    _startDate = _dateOnly(assignment?.startsAt?.toLocal() ?? DateTime.now());
     _endDate = assignment?.expiresAt != null
         ? _dateOnly(assignment!.expiresAt!.toLocal())
         : null;
@@ -241,7 +240,19 @@ class _AssignRoleSheetState extends State<AssignRoleSheet> {
     final today = _dateOnly(DateTime.now());
     final roleOptions = _roles
         .where((r) => !widget.heldRoleIds.contains(r.id))
-        .map((r) => AppDropdownOption<String>(value: r.id, label: r.name))
+        .map(
+          (r) => AppDropdownOption<String>(
+            value: r.id,
+            label: r.name,
+            enabled: r.isActive,
+            trailing: r.isActive
+                ? null
+                : AppBadge(
+                    text: t('roleStatusInactive'),
+                    color: DefaultColors.textSecondary,
+                  ),
+          ),
+        )
         .toList();
     final rolePermissions = _selectedRolePermissions;
 

@@ -104,7 +104,8 @@
     "notFound": "The requested role was not found.",
     "nameExists": "A role with this name already exists in this workspace.",
     "deletedWithRevoke": "Role deleted and {count} assignment(s) revoked.",
-    "inUse": "This role is assigned to {count} staff member(s)."
+    "inUse": "This role is assigned to {count} staff member(s).",
+    "inactiveCannotAssign": "This role is currently inactive and cannot be assigned."
   },
   "roleAssignment": {
     "created": "Role assigned successfully.",

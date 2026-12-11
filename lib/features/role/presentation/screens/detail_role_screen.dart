@@ -43,13 +43,14 @@ class DetailRoleScreen extends StatefulWidget {
 
 class _DetailRoleScreenState extends State<DetailRoleScreen> {
   bool _isLoading = false;
+  bool _hasChanges = false;
+  late RoleModel _role;
   late Future<List<RoleAssignmentModel>> _holdersFuture;
-
-  RoleModel get _role => widget.role;
 
   @override
   void initState() {
     super.initState();
+    _role = widget.role;
     _holdersFuture = _loadHolders();
   }
 
@@ -103,6 +104,15 @@ class _DetailRoleScreenState extends State<DetailRoleScreen> {
       context,
       workspaceId: widget.workspaceId,
       role: _role,
+    );
+  }
+
+  void _handleToggleStatus(bool isActive) {
+    DeleteRoleDialog.requestToggleStatus(
+      context,
+      workspaceId: widget.workspaceId,
+      role: _role,
+      isActive: isActive,
     );
   }
 
@@ -166,6 +176,65 @@ class _DetailRoleScreenState extends State<DetailRoleScreen> {
                 fontWeight: FontWeight.w600,
                 color: DefaultColors.textPrimary,
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusRow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4.0),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.toggle_on_outlined,
+            size: 18,
+            color: DefaultColors.textSecondary,
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 130,
+            child: Text(
+              t('fields.roleStatus'),
+              style: const TextStyle(
+                fontSize: FontSizes.standard,
+                color: DefaultColors.textSecondary,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Row(
+              children: [
+                AppBadge(
+                  text: t(
+                    _role.isActive ? 'roleStatusActive' : 'roleStatusInactive',
+                  ),
+                  color: _role.isActive
+                      ? DefaultColors.success
+                      : DefaultColors.textSecondary,
+                ),
+                const Spacer(),
+                SizedBox(
+                  height: 32,
+                  child: Transform.scale(
+                    scale: 0.8,
+                    child: Switch(
+                      value: _role.isActive,
+                      activeTrackColor: DefaultColors.primary,
+                      activeThumbColor: DefaultColors.white,
+                      inactiveThumbColor: DefaultColors.white,
+                      inactiveTrackColor: DefaultColors.disabled,
+                      trackOutlineColor: WidgetStateProperty.resolveWith(
+                        (_) => Colors.transparent,
+                      ),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onChanged: _handleToggleStatus,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -329,97 +398,117 @@ class _DetailRoleScreenState extends State<DetailRoleScreen> {
             state: state,
             roleName: _role.name,
           );
+        } else if (state is RoleToggleStatusSuccess &&
+            state.role.id == _role.id) {
+          setState(() {
+            _role = state.role;
+            _hasChanges = true;
+          });
+          AppNotification.showSuccess(context, t('roleStatusUpdateSuccess'));
+        } else if (state is RoleDeactivateInUse && state.id == _role.id) {
+          DeleteRoleDialog.confirmForceDeactivate(
+            context,
+            state: state,
+            roleName: _role.name,
+          );
         } else if (state is RoleFailure) {
           AppNotification.showError(context, state.message);
         }
       },
-      child: LoadingOverlay(
-        isLoading: _isLoading,
-        child: Scaffold(
-          backgroundColor: DefaultColors.background,
-          appBar: AppBar(
-            backgroundColor: DefaultColors.white,
-            elevation: 0,
-            leading: IconButton(
-              icon: const Icon(
-                Icons.arrow_back_ios_new,
-                color: DefaultColors.primary,
-              ),
-              onPressed: () => context.pop(),
-            ),
-            title: Text(
-              t('roleDetailTitle'),
-              style: const TextStyle(
-                color: DefaultColors.primary,
-                fontSize: FontSizes.medium,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            actions: [
-              IconButton(
+      child: PopScope(
+        canPop: !_hasChanges,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) context.pop(true);
+        },
+        child: LoadingOverlay(
+          isLoading: _isLoading,
+          child: Scaffold(
+            backgroundColor: DefaultColors.background,
+            appBar: AppBar(
+              backgroundColor: DefaultColors.white,
+              elevation: 0,
+              leading: IconButton(
                 icon: const Icon(
-                  Icons.edit_outlined,
+                  Icons.arrow_back_ios_new,
                   color: DefaultColors.primary,
                 ),
-                tooltip: t('actionEdit'),
-                onPressed: _openEdit,
+                onPressed: () => context.pop(_hasChanges ? true : null),
               ),
-              IconButton(
-                icon: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: DefaultColors.danger,
+              title: Text(
+                t('roleDetailTitle'),
+                style: const TextStyle(
+                  color: DefaultColors.primary,
+                  fontSize: FontSizes.medium,
+                  fontWeight: FontWeight.bold,
                 ),
-                tooltip: t('actionDelete'),
-                onPressed: _confirmDelete,
               ),
-            ],
-          ),
-          body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildSection(
-                    title: t('basicInfo'),
-                    children: [
-                      _buildInfoRow(
-                        t('fields.roleName'),
-                        _role.name,
-                        icon: Icons.admin_panel_settings_outlined,
-                      ),
-                      _buildInfoRow(
-                        t('fields.roleDescription'),
-                        _role.description?.trim() ?? '',
-                        icon: Icons.notes_outlined,
-                      ),
-                      _buildInfoRow(
-                        t('createdAtLabel'),
-                        FunctionHelper.formatDateTime(_role.createdAt),
-                        icon: Icons.calendar_today_outlined,
-                      ),
-                      _buildInfoRow(
-                        t('updatedAtLabel'),
-                        FunctionHelper.formatDateTime(_role.updatedAt),
-                        icon: Icons.history_outlined,
-                      ),
-                    ],
+              actions: [
+                IconButton(
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    color: DefaultColors.primary,
                   ),
-                  const SizedBox(height: 16),
-                  Text(
-                    t('rolePermissions'),
-                    style: const TextStyle(
-                      fontSize: FontSizes.standardUp,
-                      fontWeight: FontWeight.bold,
-                      color: DefaultColors.textPrimary,
+                  tooltip: t('actionEdit'),
+                  onPressed: _openEdit,
+                ),
+                IconButton(
+                  icon: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: DefaultColors.danger,
+                  ),
+                  tooltip: t('actionDelete'),
+                  onPressed: _confirmDelete,
+                ),
+              ],
+            ),
+            body: SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildSection(
+                      title: t('basicInfo'),
+                      children: [
+                        _buildInfoRow(
+                          t('fields.roleName'),
+                          _role.name,
+                          icon: Icons.admin_panel_settings_outlined,
+                        ),
+                        _buildInfoRow(
+                          t('fields.roleDescription'),
+                          _role.description?.trim() ?? '',
+                          icon: Icons.notes_outlined,
+                        ),
+                        _buildStatusRow(),
+                        _buildInfoRow(
+                          t('createdAtLabel'),
+                          FunctionHelper.formatDateTime(_role.createdAt),
+                          icon: Icons.calendar_today_outlined,
+                        ),
+                        _buildInfoRow(
+                          t('updatedAtLabel'),
+                          FunctionHelper.formatDateTime(_role.updatedAt),
+                          icon: Icons.history_outlined,
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  _buildPermissions(),
-                  const SizedBox(height: 16),
-                  _buildHolders(),
-                  const SizedBox(height: 24),
-                ],
+                    const SizedBox(height: 16),
+                    Text(
+                      t('rolePermissions'),
+                      style: const TextStyle(
+                        fontSize: FontSizes.standardUp,
+                        fontWeight: FontWeight.bold,
+                        color: DefaultColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildPermissions(),
+                    const SizedBox(height: 16),
+                    _buildHolders(),
+                    const SizedBox(height: 24),
+                  ],
+                ),
               ),
             ),
           ),

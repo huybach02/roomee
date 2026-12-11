@@ -54,6 +54,7 @@ class _ListRoleScreenState extends State<ListRoleScreen> {
   String? _catalogLocale;
 
   String _deletingRoleName = '';
+  String _togglingRoleName = '';
 
   @override
   void initState() {
@@ -163,6 +164,15 @@ class _ListRoleScreenState extends State<ListRoleScreen> {
             label: t('sortAssignmentsAsc'),
             value: 'assignmentCount:asc',
           ),
+        ],
+      ),
+      FilterFieldConfig.chips(
+        key: 'isActive',
+        title: t('fields.roleStatus'),
+        options: [
+          FilterOption(label: t('filterAll'), value: null),
+          FilterOption(label: t('roleStatusActive'), value: true),
+          FilterOption(label: t('roleStatusInactive'), value: false),
         ],
       ),
       FilterFieldConfig.chips(
@@ -281,6 +291,16 @@ class _ListRoleScreenState extends State<ListRoleScreen> {
       context,
       workspaceId: widget.workspaceId,
       role: role,
+    );
+  }
+
+  void _handleToggleStatus(RoleModel role, bool isActive) {
+    _togglingRoleName = role.name;
+    DeleteRoleDialog.requestToggleStatus(
+      context,
+      workspaceId: widget.workspaceId,
+      role: role,
+      isActive: isActive,
     );
   }
 
@@ -468,6 +488,19 @@ class _ListRoleScreenState extends State<ListRoleScreen> {
             state: state,
             roleName: _deletingRoleName,
           );
+        } else if (state is RoleToggleStatusSuccess &&
+            state.workspaceId == widget.workspaceId) {
+          AppNotification.showSuccess(context, t('roleStatusUpdateSuccess'));
+          if (_filters['isActive'] != null) {
+            _loadRoles();
+          }
+        } else if (state is RoleDeactivateInUse &&
+            state.workspaceId == widget.workspaceId) {
+          DeleteRoleDialog.confirmForceDeactivate(
+            context,
+            state: state,
+            roleName: _togglingRoleName,
+          );
         } else if (state is RoleFailure) {
           AppNotification.showError(context, state.message);
         }
@@ -519,6 +552,7 @@ class _ListRoleScreenState extends State<ListRoleScreen> {
                   onTap: () => _openDetail(role),
                   onEdit: () => _openForm(role),
                   onDelete: () => _handleDelete(role),
+                  onToggleStatus: (value) => _handleToggleStatus(role, value),
                 );
               },
             ),

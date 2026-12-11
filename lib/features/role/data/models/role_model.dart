@@ -7,6 +7,7 @@ class RoleModel {
   final String name;
   final String? description;
   final RolePermissions permissions;
+  final bool isActive;
   final int assignmentCount;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -17,10 +18,32 @@ class RoleModel {
     required this.name,
     this.description,
     this.permissions = const {},
+    this.isActive = true,
     this.assignmentCount = 0,
     this.createdAt,
     this.updatedAt,
   });
+
+  RoleModel copyWith({
+    String? name,
+    String? description,
+    RolePermissions? permissions,
+    bool? isActive,
+    int? assignmentCount,
+    DateTime? updatedAt,
+  }) {
+    return RoleModel(
+      id: id,
+      workspaceId: workspaceId,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      permissions: permissions ?? this.permissions,
+      isActive: isActive ?? this.isActive,
+      assignmentCount: assignmentCount ?? this.assignmentCount,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
 
   /// Số action đang bật.
   int get grantedCount => permissions.values.fold(
@@ -48,6 +71,7 @@ class RoleModel {
       name: json['name'] as String? ?? '',
       description: json['description'] as String?,
       permissions: permissions,
+      isActive: json['isActive'] != false,
       assignmentCount: (json['assignmentCount'] as num?)?.toInt() ?? 0,
       createdAt: json['createdAt'] != null
           ? DateTime.tryParse(json['createdAt'].toString())

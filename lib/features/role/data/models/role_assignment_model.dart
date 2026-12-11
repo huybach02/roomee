@@ -70,6 +70,7 @@ class RoleAssignmentModel {
   final String status;
   final String roleId;
   final String roleName;
+  final bool roleIsActive;
   final RolePermissions rolePermissions;
   final WorkspaceBriefModel workspace;
   final DateTime? startsAt;
@@ -84,6 +85,7 @@ class RoleAssignmentModel {
     required this.status,
     required this.roleId,
     required this.roleName,
+    this.roleIsActive = true,
     this.rolePermissions = const {},
     required this.workspace,
     this.startsAt,
@@ -135,6 +137,7 @@ class RoleAssignmentModel {
       status: json['status']?.toString() ?? 'active',
       roleId: role['id']?.toString() ?? '',
       roleName: role['name']?.toString() ?? '',
+      roleIsActive: role['isActive'] != false,
       // Tái sử dụng parser quyền dạng boolean của RoleModel.
       rolePermissions: RoleModel.fromJson(role).permissions,
       workspace: WorkspaceBriefModel.fromJson(

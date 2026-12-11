@@ -89,7 +89,8 @@
     "expiresAt": "Until",
     "expiresAtHint": "Expires at 23:59 on this day",
     "assignmentNote": "Note",
-    "assignmentNoteHint": "E.g. Covering for Binh's leave"
+    "assignmentNoteHint": "E.g. Covering for Binh's leave",
+    "roleStatus": "Status"
   },
   "validateErrors": {
     "fieldRequired": "This field is required",
@@ -427,5 +428,17 @@
   "roleUsageStatus": "Usage status",
   "roleInUse": "In use",
   "roleUnused": "Unassigned",
-  "rolePermissionModules": "Permission modules"
+  "rolePermissionModules": "Permission modules",
+  "roleStatusActive": "Active",
+  "roleStatusInactive": "Inactive",
+  "roleStatusUpdateSuccess": "Role status updated successfully.",
+  "deactivateRoleConfirmTitle": "Deactivate role",
+  "deactivateRoleConfirm": "Are you sure you want to deactivate the role \"{name}\"?",
+  "deactivateRoleInUseTitle": "Deactivate role \"{name}\"?",
+  "deactivateRoleInUseDesc": "This role is currently assigned to {count} staff member(s):",
+  "deactivateRoleAfter": "After deactivating:",
+  "deactivateRoleLosePermissions": "All staff members above will temporarily lose all permissions from this role (including custom overrides).",
+  "deactivateRoleKeepAssignments": "Assignments and custom overrides will be kept — you can reactivate this role anytime.",
+  "deactivateRoleAcknowledge": "I understand the staff members above will temporarily lose permissions from this role.",
+  "roleAssignmentInactiveBadge": "Role inactive"
 }

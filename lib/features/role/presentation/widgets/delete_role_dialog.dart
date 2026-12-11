@@ -8,20 +8,22 @@ import 'package:roomee/features/role/data/models/role_model.dart';
 import 'package:roomee/features/role/presentation/bloc/role_bloc.dart';
 import 'package:roomee/utils/function_helper.dart';
 
-/// Dialog cảnh báo xoá vai trò còn người giữ (nhóm chính / tạm, tick xác nhận).
-/// Kèm các helper luồng xoá dùng chung cho danh sách và chi tiết vai trò.
+/// Dialog cảnh báo xoá hoặc tạm dừng vai trò còn người giữ (nhóm chính / tạm, tick xác nhận).
+/// Kèm các helper luồng xoá & đổi trạng thái dùng chung cho danh sách và chi tiết vai trò.
 class DeleteRoleDialog extends StatefulWidget {
   static const int maxPeoplePerGroup = 5;
 
   final String roleName;
   final String workspaceId;
   final RoleHoldersModel holders;
+  final bool isDeactivate;
 
   const DeleteRoleDialog({
     super.key,
     required this.roleName,
     required this.workspaceId,
     required this.holders,
+    this.isDeactivate = false,
   });
 
   static void request(
@@ -40,6 +42,32 @@ class DeleteRoleDialog extends StatefulWidget {
       title: t('deleteConfirmTitle'),
       message: t('deleteRoleConfirm', {'name': role.name}),
       confirmText: t('actionDelete'),
+      isDanger: true,
+      onConfirm: () => bloc.add(event),
+    );
+  }
+
+  static void requestToggleStatus(
+    BuildContext context, {
+    required String workspaceId,
+    required RoleModel role,
+    required bool isActive,
+  }) {
+    final bloc = context.read<RoleBloc>();
+    final event = RoleToggleStatusEvent(
+      workspaceId: workspaceId,
+      id: role.id,
+      isActive: isActive,
+    );
+    if (isActive || role.assignmentCount > 0) {
+      bloc.add(event);
+      return;
+    }
+    AppConfirmDialog.show(
+      context,
+      title: t('deactivateRoleConfirmTitle'),
+      message: t('deactivateRoleConfirm', {'name': role.name}),
+      confirmText: t('actionDeactivate'),
       isDanger: true,
       onConfirm: () => bloc.add(event),
     );
@@ -64,6 +92,33 @@ class DeleteRoleDialog extends StatefulWidget {
         RoleDeleteEvent(
           workspaceId: state.workspaceId,
           id: state.id,
+          force: true,
+        ),
+      );
+    }
+  }
+
+  static Future<void> confirmForceDeactivate(
+    BuildContext context, {
+    required RoleDeactivateInUse state,
+    required String roleName,
+  }) async {
+    final bloc = context.read<RoleBloc>();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => DeleteRoleDialog(
+        roleName: roleName,
+        workspaceId: state.workspaceId,
+        holders: state.holders,
+        isDeactivate: true,
+      ),
+    );
+    if (confirmed == true) {
+      bloc.add(
+        RoleToggleStatusEvent(
+          workspaceId: state.workspaceId,
+          id: state.id,
+          isActive: false,
           force: true,
         ),
       );
@@ -176,6 +231,7 @@ class _DeleteRoleDialogState extends State<DeleteRoleDialog> {
   @override
   Widget build(BuildContext context) {
     final holders = widget.holders;
+    final isDeactivate = widget.isDeactivate;
 
     return AlertDialog(
       backgroundColor: DefaultColors.white,
@@ -187,7 +243,12 @@ class _DeleteRoleDialogState extends State<DeleteRoleDialog> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              t('deleteRoleInUseTitle', {'name': widget.roleName}),
+              t(
+                isDeactivate
+                    ? 'deactivateRoleInUseTitle'
+                    : 'deleteRoleInUseTitle',
+                {'name': widget.roleName},
+              ),
               style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 color: DefaultColors.textPrimary,
@@ -202,7 +263,12 @@ class _DeleteRoleDialogState extends State<DeleteRoleDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              t('deleteRoleInUseDesc', {'count': '${holders.total}'}),
+              t(
+                isDeactivate
+                    ? 'deactivateRoleInUseDesc'
+                    : 'deleteRoleInUseDesc',
+                {'count': '${holders.total}'},
+              ),
               style: _bodyStyle,
             ),
             if (holders.primary.isNotEmpty)
@@ -211,23 +277,28 @@ class _DeleteRoleDialogState extends State<DeleteRoleDialog> {
               _buildGroup(t('temporaryRoles'), holders.temporary),
             const SizedBox(height: 16),
             Text(
-              t('deleteRoleAfter'),
+              t(isDeactivate ? 'deactivateRoleAfter' : 'deleteRoleAfter'),
               style: const TextStyle(
                 fontSize: FontSizes.standard,
                 fontWeight: FontWeight.bold,
                 color: DefaultColors.textPrimary,
               ),
             ),
-            if (holders.primary.isNotEmpty)
-              _buildBullet(
-                t('deleteRoleLosePrimary', {
-                  'count': '${holders.primary.length}',
-                }),
-              ),
-            if (holders.temporary.isNotEmpty)
-              _buildBullet(t('deleteRoleRevokeTemporary')),
-            _buildBullet(t('deleteRoleLoseCustom')),
-            _buildBullet(t('cannotUndo')),
+            if (isDeactivate) ...[
+              _buildBullet(t('deactivateRoleLosePermissions')),
+              _buildBullet(t('deactivateRoleKeepAssignments')),
+            ] else ...[
+              if (holders.primary.isNotEmpty)
+                _buildBullet(
+                  t('deleteRoleLosePrimary', {
+                    'count': '${holders.primary.length}',
+                  }),
+                ),
+              if (holders.temporary.isNotEmpty)
+                _buildBullet(t('deleteRoleRevokeTemporary')),
+              _buildBullet(t('deleteRoleLoseCustom')),
+              _buildBullet(t('cannotUndo')),
+            ],
             const SizedBox(height: 8),
             CheckboxListTile(
               value: _acknowledged,
@@ -237,7 +308,11 @@ class _DeleteRoleDialogState extends State<DeleteRoleDialog> {
               controlAffinity: ListTileControlAffinity.leading,
               activeColor: DefaultColors.danger,
               title: Text(
-                t('deleteRoleAcknowledge'),
+                t(
+                  isDeactivate
+                      ? 'deactivateRoleAcknowledge'
+                      : 'deleteRoleAcknowledge',
+                ),
                 style: const TextStyle(
                   fontSize: FontSizes.standard,
                   fontWeight: FontWeight.w600,
@@ -267,7 +342,7 @@ class _DeleteRoleDialogState extends State<DeleteRoleDialog> {
             backgroundColor: DefaultColors.danger,
           ),
           child: Text(
-            t('deleteRole'),
+            t(isDeactivate ? 'actionDeactivate' : 'deleteRole'),
             style: const TextStyle(
               fontWeight: FontWeight.bold,
               color: DefaultColors.white,

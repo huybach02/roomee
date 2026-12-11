@@ -104,7 +104,8 @@
     "notFound": "Không tìm thấy vai trò yêu cầu.",
     "nameExists": "Tên vai trò đã tồn tại trong khu trọ này.",
     "deletedWithRevoke": "Đã xóa vai trò và thu hồi {count} phân công.",
-    "inUse": "Vai trò đang được gán cho {count} nhân sự."
+    "inUse": "Vai trò đang được gán cho {count} nhân sự.",
+    "inactiveCannotAssign": "Vai trò đang tạm ngưng hoạt động, không thể gán cho nhân sự."
   },
   "roleAssignment": {
     "created": "Gán vai trò thành công.",

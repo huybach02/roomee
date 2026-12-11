@@ -38,6 +38,20 @@ class RoleUpdateEvent extends RoleEvent {
   });
 }
 
+class RoleToggleStatusEvent extends RoleEvent {
+  final String workspaceId;
+  final String id;
+  final bool isActive;
+  final bool force;
+
+  const RoleToggleStatusEvent({
+    required this.workspaceId,
+    required this.id,
+    required this.isActive,
+    this.force = false,
+  });
+}
+
 class RoleDeleteEvent extends RoleEvent {
   final String workspaceId;
   final String id;

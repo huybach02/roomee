@@ -5,8 +5,15 @@ import 'package:roomee/core/widgets/app_text_field.dart';
 class AppDropdownOption<T> {
   final T value;
   final String label;
+  final bool enabled;
+  final Widget? trailing;
 
-  const AppDropdownOption({required this.value, required this.label});
+  const AppDropdownOption({
+    required this.value,
+    required this.label,
+    this.enabled = true,
+    this.trailing,
+  });
 }
 
 class AppDropdownField<T> extends StatefulWidget {
@@ -271,14 +278,20 @@ class _DropdownSheetState<T> extends State<_DropdownSheet<T>> {
                       itemBuilder: (context, index) {
                         final option = _filtered[index];
                         return ListTile(
+                          enabled: option.enabled,
                           title: Text(
                             option.label,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: FontSizes.standard,
-                              color: DefaultColors.textPrimary,
+                              color: option.enabled
+                                  ? DefaultColors.textPrimary
+                                  : DefaultColors.textSecondary,
                             ),
                           ),
-                          onTap: () => Navigator.of(context).pop(option.value),
+                          trailing: option.trailing,
+                          onTap: option.enabled
+                              ? () => Navigator.of(context).pop(option.value)
+                              : null,
                         );
                       },
                     ),

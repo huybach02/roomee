@@ -37,7 +37,12 @@ export interface RoleAssignmentItem {
   startsAt: Date;
   expiresAt: Date | null;
   note: string | null;
-  role: { id: string; name: string; permissions: RolePermissions };
+  role: {
+    id: string;
+    name: string;
+    isActive: boolean;
+    permissions: RolePermissions;
+  };
   workspace: WorkspaceBrief;
   permissions: AssignmentPermissions;
 }
@@ -108,11 +113,17 @@ export class RoleAssignmentService {
     return {
       id: assignment.id,
       isPrimary: assignment.isPrimary,
-      status: assignment.startsAt.getTime() > Date.now() ? "upcoming" : "active",
+      status:
+        assignment.startsAt.getTime() > Date.now() ? "upcoming" : "active",
       startsAt: assignment.startsAt,
       expiresAt: assignment.expiresAt,
       note: assignment.note,
-      role: { id: role.id, name: role.name, permissions: role.permissions },
+      role: {
+        id: role.id,
+        name: role.name,
+        isActive: role.isActive,
+        permissions: role.permissions,
+      },
       workspace: this.toWorkspaceBrief(role.workspace),
       permissions: assignment.permissions,
     };
@@ -158,7 +169,9 @@ export class RoleAssignmentService {
       );
 
     // Chỉ giữ workspace của chủ trọ hiện tại (đều có trong assignments) và có ít nhất 1 quyền.
-    const workspaces = new Map(items.map((item) => [item.workspace.id, item.workspace]));
+    const workspaces = new Map(
+      items.map((item) => [item.workspace.id, item.workspace]),
+    );
     const effective = [...workspaces.values()]
       .map((ws) => ({ workspace: ws, permissions: permissionMap[ws.id] ?? [] }))
       .filter((entry) => entry.permissions.length > 0);
@@ -170,8 +183,10 @@ export class RoleAssignmentService {
     workspaceId: string,
     id: string,
   ): Promise<RoleAssignment> {
-    const assignment =
-      await this.roleAssignmentRepository.findByIdAndWorkspace(id, workspaceId);
+    const assignment = await this.roleAssignmentRepository.findByIdAndWorkspace(
+      id,
+      workspaceId,
+    );
     if (!assignment) {
       throw AppError.notFound(t("roleAssignment.notFound"));
     }
@@ -256,6 +271,9 @@ export class RoleAssignmentService {
     );
     if (!role) {
       throw AppError.notFound(t("role.notFound"));
+    }
+    if (!role.isActive) {
+      throw AppError.badRequest(t("role.inactiveCannotAssign"));
     }
 
     // R6

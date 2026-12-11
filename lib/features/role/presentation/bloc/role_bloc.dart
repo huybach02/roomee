@@ -27,6 +27,7 @@ class RoleBloc extends Bloc<RoleEvent, RoleState> {
     on<RoleLoadMoreEvent>(_onRoleLoadMoreRequested);
     on<RoleCreateEvent>(_onRoleCreateRequested);
     on<RoleUpdateEvent>(_onRoleUpdateRequested);
+    on<RoleToggleStatusEvent>(_onRoleToggleStatusRequested);
     on<RoleDeleteEvent>(_onRoleDeleteRequested);
     on<RoleRealtimePatchedEvent>(_onRoleRealtimePatched);
 
@@ -172,6 +173,58 @@ class RoleBloc extends Bloc<RoleEvent, RoleState> {
       emit(RoleFailure(e.message));
     } catch (e) {
       emit(RoleFailure(e.toString()));
+    }
+  }
+
+  Future<void> _onRoleToggleStatusRequested(
+    RoleToggleStatusEvent event,
+    Emitter<RoleState> emit,
+  ) async {
+    final previous = state;
+    final hasList = previous is RoleLoaded;
+    if (!hasList) emit(const RoleLoading());
+
+    try {
+      final updated = await _roleRepository.updateRole(
+        event.workspaceId,
+        event.id,
+        {'isActive': event.isActive, if (event.force) 'force': true},
+      );
+      emit(
+        RoleToggleStatusSuccess(workspaceId: event.workspaceId, role: updated),
+      );
+      if (hasList) {
+        emit(
+          previous.copyWith(
+            roles: previous.roles
+                .map((r) => r.id == updated.id ? updated : r)
+                .toList(),
+          ),
+        );
+      }
+    } on ApiException catch (e) {
+      final errors = e.errors;
+      if (e.statusCode == 409 &&
+          errors is Map<String, dynamic> &&
+          errors['code'] == 'ROLE_IN_USE') {
+        final holders = errors['holders'];
+        emit(
+          RoleDeactivateInUse(
+            workspaceId: event.workspaceId,
+            id: event.id,
+            holders: holders is Map<String, dynamic>
+                ? RoleHoldersModel.fromJson(holders)
+                : const RoleHoldersModel(),
+          ),
+        );
+        if (hasList) emit(previous);
+        return;
+      }
+      emit(RoleFailure(e.message));
+      if (hasList) emit(previous);
+    } catch (e) {
+      emit(RoleFailure(e.toString()));
+      if (hasList) emit(previous);
     }
   }
 
