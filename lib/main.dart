@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -9,6 +10,7 @@ import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/network/api_client.dart';
 import 'package:roomee/core/permission/permission_cubit.dart';
+import 'package:roomee/core/permission/permission_route_guard.dart';
 import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/no_internet_screen.dart';
@@ -57,7 +59,10 @@ void main() async {
     },
     getSocketId: () => realtimeClient.socketId,
   );
-  permissionCubit = PermissionCubit(storage: storage);
+  permissionCubit = PermissionCubit(
+    storage: storage,
+    realtimeClient: realtimeClient,
+  );
 
   runApp(
     MyApp(
@@ -103,6 +108,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final AuthBloc _authBloc;
   late final ActiveWorkspaceCubit _activeWorkspaceCubit;
   late final PermissionCubit _permissionCubit;
+  PermissionState? _lastPermissions;
 
   @override
   void initState() {
@@ -112,7 +118,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     _activeWorkspaceCubit =
         widget.activeWorkspaceCubit ??
         ActiveWorkspaceCubit(realtimeClient: widget.realtimeClient);
-    _permissionCubit = widget.permissionCubit ?? PermissionCubit();
+    _permissionCubit =
+        widget.permissionCubit ??
+        PermissionCubit(realtimeClient: widget.realtimeClient);
   }
 
   @override
@@ -137,10 +145,35 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     }
   }
 
+  /// Quyền vừa đổi (realtime / resync / resume): rời màn không còn quyền, làm mới switcher.
+  void _onPermissionsChanged(PermissionState current) {
+    final previous = _lastPermissions;
+    _lastPermissions = current;
+    if (previous == null || !previous.isLoaded || !current.isLoaded) return;
+
+    enforcePermissionChange(
+      router: widget.router ?? appRouter,
+      previous: previous,
+      current: current,
+      activeWorkspaceId: _activeWorkspaceCubit.state.activeWorkspace?.id,
+    );
+    if (!setEquals(
+      previous.byWorkspace.keys.toSet(),
+      current.byWorkspace.keys.toSet(),
+    )) {
+      _activeWorkspaceCubit.refreshWorkspaces();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
+        // Cho các Bloc tạo theo route (vd. StaffRoleBloc) nghe realtime.
+        if (widget.realtimeClient != null)
+          RepositoryProvider<IRealtimeClient>.value(
+            value: widget.realtimeClient!,
+          ),
         BlocProvider(
           create: (_) => LocaleCubit(initialLocale: widget.initialLocale),
         ),
@@ -164,17 +197,24 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         BlocProvider.value(value: _permissionCubit),
         BlocProvider.value(value: _authBloc),
       ],
-      child: BlocListener<AuthBloc, AuthState>(
-        listener: (context, state) {
-          if (state is Authenticated) {
-            widget.realtimeClient?.connect();
-            _permissionCubit.load();
-          } else if (state is Unauthenticated) {
-            widget.realtimeClient?.disconnect();
-            _activeWorkspaceCubit.clear();
-            _permissionCubit.clear();
-          }
-        },
+      child: MultiBlocListener(
+        listeners: [
+          BlocListener<AuthBloc, AuthState>(
+            listener: (context, state) {
+              if (state is Authenticated) {
+                widget.realtimeClient?.connect();
+                _permissionCubit.load();
+              } else if (state is Unauthenticated) {
+                widget.realtimeClient?.disconnect();
+                _activeWorkspaceCubit.clear();
+                _permissionCubit.clear();
+              }
+            },
+          ),
+          BlocListener<PermissionCubit, PermissionState>(
+            listener: (context, state) => _onPermissionsChanged(state),
+          ),
+        ],
         child: BlocBuilder<LocaleCubit, Locale>(
         builder: (context, locale) {
           return MaterialApp.router(

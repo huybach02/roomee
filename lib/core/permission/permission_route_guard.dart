@@ -21,31 +21,36 @@ const Map<String, String> _routePermissions = {
 /// Route chỉ chủ trọ.
 const Set<String> _ownerOnlyRoutes = {AppRoutes.roleForm, AppRoutes.roleDetail};
 
-/// Dùng trong `GoRouter.redirect`: không đủ quyền → về trang chủ + cảnh báo.
 /// Chưa tải xong quyền thì cho qua (backend vẫn chặn).
-String? permissionRedirect(BuildContext context, GoRouterState state) {
-  final location = state.matchedLocation;
+bool _isRouteAllowed(
+  String location,
+  Object? extra,
+  PermissionState permissions,
+) {
   final permission = _routePermissions[location];
   final ownerOnly = _ownerOnlyRoutes.contains(location);
-  if (permission == null && !ownerOnly) return null;
+  if (permission == null && !ownerOnly) return true;
+  if (!permissions.isLoaded) return true;
 
-  final extra = state.extra;
   final workspaceId = extra is Map<String, dynamic>
       ? extra['workspaceId'] as String?
       : null;
+  return ownerOnly
+      ? permissions.byWorkspace[workspaceId]?.isOwner ?? false
+      : permissions.can(workspaceId, permission!);
+}
 
+/// Dùng trong `GoRouter.redirect`: không đủ quyền → về trang chủ + cảnh báo.
+String? permissionRedirect(BuildContext context, GoRouterState state) {
   final PermissionState permissions;
   try {
     permissions = context.read<PermissionCubit>().state;
   } on ProviderNotFoundException {
     return null;
   }
-  if (!permissions.isLoaded) return null;
-
-  final allowed = ownerOnly
-      ? permissions.byWorkspace[workspaceId]?.isOwner ?? false
-      : permissions.can(workspaceId, permission!);
-  if (allowed) return null;
+  if (_isRouteAllowed(state.matchedLocation, state.extra, permissions)) {
+    return null;
+  }
 
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (context.mounted) {
@@ -53,4 +58,41 @@ String? permissionRedirect(BuildContext context, GoRouterState state) {
     }
   });
   return AppRoutes.wrapper;
+}
+
+/// Quyền vừa đổi (realtime / resync) khi đang dùng app:
+/// - màn đang mở không còn đủ quyền → về trang chủ + cảnh báo;
+/// - workspace đang chọn không còn truy cập được → cảnh báo.
+void enforcePermissionChange({
+  required GoRouter router,
+  required PermissionState previous,
+  required PermissionState current,
+  String? activeWorkspaceId,
+}) {
+  final routeDenied =
+      router.routerDelegate.currentConfiguration.isNotEmpty &&
+      !_isRouteAllowed(
+        router.state.matchedLocation,
+        router.state.extra,
+        current,
+      );
+  final lostActiveWorkspace =
+      activeWorkspaceId != null &&
+      previous.byWorkspace.containsKey(activeWorkspaceId) &&
+      !current.byWorkspace.containsKey(activeWorkspaceId);
+
+  if (routeDenied) router.go(AppRoutes.wrapper);
+  if (routeDenied || lostActiveWorkspace) {
+    final context = router.routerDelegate.navigatorKey.currentContext;
+    if (context != null && context.mounted) {
+      AppNotification.showWarning(
+        context,
+        t(
+          lostActiveWorkspace
+              ? 'errors.workspaceAccessRevoked'
+              : 'errors.forbidden',
+        ),
+      );
+    }
+  }
 }

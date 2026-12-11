@@ -10,7 +10,7 @@ import { QueryHelper } from "../../utils/queryHelper.js";
 import { syncAssignmentWithRole } from "../../utils/permission.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { In } from "typeorm";
-import { PermissionService } from "../../services/permissionService.js";
+import { PermissionQueue } from "../../queues/permission/permissionQueue.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
 import { Rooms } from "../../realtime/realtimeRooms.js";
 import {
@@ -53,7 +53,7 @@ export class RoleService {
     private roleAssignmentRepository: RoleAssignmentRepository,
     private workspaceStaffRepository: WorkspaceStaffRepository,
     private realtimeService: RealtimeService,
-    private permissionService: PermissionService,
+    private permissionQueue: PermissionQueue,
   ) {}
 
   private async getRoleOrFail(workspaceId: string, id: string): Promise<Role> {
@@ -215,7 +215,10 @@ export class RoleService {
       return saved;
     });
 
-    await this.permissionService.invalidate(affectedUserIds);
+    await this.realtimeService.notifyPermissionChanged(
+      affectedUserIds,
+      workspaceId,
+    );
 
     this.realtimeService.emit(Rooms.workspace(workspaceId), {
       entity: RealtimeEntity.ROLE,
@@ -259,8 +262,12 @@ export class RoleService {
       }
     });
 
-    await this.permissionService.invalidate(
+    await this.permissionQueue.cancel(
+      holders.filter((holder) => !holder.isPrimary).map((holder) => holder.id),
+    );
+    await this.realtimeService.notifyPermissionChanged(
       holders.map((holder) => holder.userId),
+      workspaceId,
     );
 
     this.realtimeService.emit(Rooms.workspace(workspaceId), {

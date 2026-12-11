@@ -115,6 +115,11 @@ class ActiveWorkspaceCubit extends Cubit<ActiveWorkspaceState> {
   Future<void> loadWorkspaces() =>
       _fetchAndResolveWorkspaces(showLoading: true);
 
+  /// Làm mới ngầm (không hiện loading), vd. khi quyền truy cập workspace vừa đổi.
+  void refreshWorkspaces() {
+    if (!isClosed && _hasLoaded) _refreshCoalescer.trigger();
+  }
+
   Future<void> _fetchAndResolveWorkspaces({required bool showLoading}) async {
     final generation = _generation;
     if (showLoading) {

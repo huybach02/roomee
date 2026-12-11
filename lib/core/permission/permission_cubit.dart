@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:roomee/core/permission/permission_repository.dart';
 import 'package:roomee/core/permission/workspace_permission.dart';
+import 'package:roomee/core/realtime/realtime_client.dart';
+import 'package:roomee/core/realtime/realtime_event.dart';
+import 'package:roomee/core/realtime/refresh_coalescer.dart';
 
 class PermissionState {
   final Map<String, WorkspacePermission> byWorkspace;
@@ -33,15 +37,37 @@ class PermissionCubit extends Cubit<PermissionState> {
 
   final IPermissionRepository _repository;
   final FlutterSecureStorage _storage;
+  late final RefreshCoalescer _refreshCoalescer;
+  StreamSubscription<RealtimeEvent>? _realtimeSub;
+  StreamSubscription<void>? _resyncSub;
   int _requestId = 0;
 
   PermissionCubit({
     IPermissionRepository? repository,
     FlutterSecureStorage? storage,
+    IRealtimeClient? realtimeClient,
     PermissionState initialState = const PermissionState(),
+    Duration coalescerWindow = const Duration(milliseconds: 500),
   }) : _repository = repository ?? PermissionRepository(),
        _storage = storage ?? const FlutterSecureStorage(),
-       super(initialState);
+       super(initialState) {
+    // Chỉ làm tươi khi đang đăng nhập (đã có quyền); đã `clear()` thì bỏ qua.
+    _refreshCoalescer = RefreshCoalescer(() async {
+      if (state.isLoaded) await refresh();
+    }, window: coalescerWindow);
+
+    if (realtimeClient != null) {
+      // Thin event: bất kể workspace nào, tải lại toàn bộ quyền 1 lần.
+      _realtimeSub = realtimeClient
+          .on(RealtimeEntity.permission)
+          .listen((_) => _triggerRefresh());
+      _resyncSub = realtimeClient.onResync.listen((_) => _triggerRefresh());
+    }
+  }
+
+  void _triggerRefresh() {
+    if (!isClosed && state.isLoaded) _refreshCoalescer.trigger();
+  }
 
   /// Gọi khi đăng nhập: emit ngay quyền đã lưu trên máy rồi làm tươi từ server.
   Future<void> load() async {
@@ -66,7 +92,8 @@ class PermissionCubit extends Cubit<PermissionState> {
     await refresh();
   }
 
-  /// Tải lại từ server (resume app, nhận `403`). Mất mạng → giữ dữ liệu cũ.
+  /// Tải lại từ server (resume app, nhận `403`, realtime `permission` / resync).
+  /// Mất mạng → giữ dữ liệu cũ.
   Future<void> refresh() async {
     final requestId = ++_requestId;
     try {
@@ -89,5 +116,13 @@ class PermissionCubit extends Cubit<PermissionState> {
     try {
       await _storage.delete(key: storageKey);
     } catch (_) {}
+  }
+
+  @override
+  Future<void> close() {
+    _realtimeSub?.cancel();
+    _resyncSub?.cancel();
+    _refreshCoalescer.dispose();
+    return super.close();
   }
 }

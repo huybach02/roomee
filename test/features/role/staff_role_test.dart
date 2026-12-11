@@ -1,5 +1,7 @@
 // ignore_for_file: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -9,6 +11,8 @@ import 'package:go_router/go_router.dart';
 import 'package:roomee/core/bloc/active_workspace/active_workspace_cubit.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/realtime/realtime_client.dart';
+import 'package:roomee/core/realtime/realtime_event.dart';
 import 'package:roomee/core/widgets/app_dropdown_field.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/role/data/models/permission_catalog_model.dart';
@@ -76,6 +80,42 @@ final _primaryJson = <String, dynamic>{
     },
   },
 };
+
+class _FakeRealtimeClient implements IRealtimeClient {
+  final _events = StreamController<RealtimeEvent>.broadcast();
+  final _resyncs = StreamController<void>.broadcast();
+
+  @override
+  bool get isConnected => true;
+
+  @override
+  String? get socketId => null;
+
+  @override
+  Future<void> connect() async {}
+
+  @override
+  void disconnect() {}
+
+  @override
+  Stream<RealtimeEvent> on(String entity) =>
+      _events.stream.where((e) => e.entity == entity);
+
+  @override
+  Stream<void> get onResync => _resyncs.stream;
+
+  void emit(String entity) => _events.add(
+    RealtimeEvent(entity: entity, action: RealtimeAction.updated),
+  );
+
+  void emitResync() => _resyncs.add(null);
+
+  @override
+  void dispose() {
+    _events.close();
+    _resyncs.close();
+  }
+}
 
 class _FakeRoleAssignmentRepo implements IRoleAssignmentRepository {
   StaffRoleAssignmentsModel data;
@@ -160,7 +200,12 @@ class _FakeRoleAssignmentRepo implements IRoleAssignmentRepository {
   Future<StaffRoleAssignmentsModel> getStaffRoleAssignments(
     String workspaceId,
     String staffId,
-  ) async => data;
+  ) async {
+    loadCalls++;
+    return data;
+  }
+
+  int loadCalls = 0;
 
   @override
   Future<List<RoleAssignmentModel>> getRoleHolders(
@@ -874,5 +919,51 @@ void main() {
       expect(repo.periodData?['note'], 'Thay Bình nghỉ phép');
       expect(find.text('home'), findsOneWidget);
     });
+  });
+
+  group('Realtime (Phase 7)', () {
+    test(
+      'StaffRoleBloc tải lại khi có role / permission / resync; chưa mở tab → bỏ qua',
+      () async {
+        Future<void> settle() =>
+            Future<void>.delayed(const Duration(milliseconds: 50));
+        final rt = _FakeRealtimeClient();
+        final repo = _FakeRoleAssignmentRepo(const StaffRoleAssignmentsModel());
+        final bloc = StaffRoleBloc(
+          repository: repo,
+          realtimeClient: rt,
+          coalescerWindow: const Duration(milliseconds: 10),
+        );
+
+        rt.emit(RealtimeEntity.role);
+        await settle();
+        expect(repo.loadCalls, 0);
+
+        bloc.add(
+          const StaffRoleLoadEvent(workspaceId: 'ws-X', staffId: 'staff-An'),
+        );
+        await settle();
+        expect(repo.loadCalls, 1);
+        expect(bloc.state, isA<StaffRoleLoaded>());
+
+        // Vai trò tạm hết hạn (job): role + permission liền nhau → gộp 1 lần tải.
+        rt.emit(RealtimeEntity.role);
+        rt.emit(RealtimeEntity.permission);
+        await settle();
+        expect(repo.loadCalls, 2);
+
+        rt.emitResync();
+        await settle();
+        expect(repo.loadCalls, 3);
+
+        // Sự kiện không liên quan → không tải.
+        rt.emit(RealtimeEntity.room);
+        await settle();
+        expect(repo.loadCalls, 3);
+
+        await bloc.close();
+        rt.dispose();
+      },
+    );
   });
 }

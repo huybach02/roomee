@@ -7,6 +7,8 @@ import { RoleRepository } from "../../repositories/roleRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
 import { PermissionService } from "../../services/permissionService.js";
+import { PermissionQueue } from "../../queues/permission/permissionQueue.js";
+import { RealtimeService } from "../../realtime/realtimeService.js";
 import { UserRole } from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
@@ -63,6 +65,8 @@ export class RoleAssignmentService {
     private workspaceStaffRepository: WorkspaceStaffRepository,
     private permissionService: PermissionService,
     private roleRepository: RoleRepository,
+    private realtimeService: RealtimeService,
+    private permissionQueue: PermissionQueue,
   ) {}
 
   /** R4: vai trò tạm phải kết thúc sau khi bắt đầu và sau thời điểm hiện tại. */
@@ -195,7 +199,9 @@ export class RoleAssignmentService {
     const assignment = await this.getAssignmentOrFail(workspaceId, id);
 
     // Đổi thời hạn: chỉ vai trò tạm (R5).
-    if (dto.startsAt !== undefined || dto.expiresAt !== undefined) {
+    const isPeriodChanged =
+      dto.startsAt !== undefined || dto.expiresAt !== undefined;
+    if (isPeriodChanged) {
       if (assignment.isPrimary) {
         throw AppError.badRequest(t("roleAssignment.primaryNotAllowed"));
       }
@@ -219,7 +225,13 @@ export class RoleAssignmentService {
     if (dto.note !== undefined) assignment.note = dto.note ?? null;
 
     await this.roleAssignmentRepository.save(assignment);
-    await this.permissionService.invalidate([assignment.userId]);
+    if (isPeriodChanged) {
+      await this.permissionQueue.schedule(assignment, workspaceId);
+    }
+    await this.realtimeService.notifyPermissionChanged(
+      [assignment.userId],
+      workspaceId,
+    );
 
     return this.toItem(assignment);
   }
@@ -301,7 +313,11 @@ export class RoleAssignmentService {
       );
     });
 
-    await this.permissionService.invalidate([saved.userId]);
+    await this.permissionQueue.schedule(saved, workspaceId);
+    await this.realtimeService.notifyPermissionChanged(
+      [saved.userId],
+      workspaceId,
+    );
 
     return this.toItem(await this.getAssignmentOrFail(workspaceId, saved.id));
   }
@@ -321,7 +337,11 @@ export class RoleAssignmentService {
     }
 
     await this.roleAssignmentRepository.softRemove(assignment);
-    await this.permissionService.invalidate([assignment.userId]);
+    await this.permissionQueue.cancel([assignment.id]);
+    await this.realtimeService.notifyPermissionChanged(
+      [assignment.userId],
+      workspaceId,
+    );
   }
 
   public async resetRoleAssignment(
@@ -337,7 +357,10 @@ export class RoleAssignmentService {
       assignment.role.permissions,
     );
     await this.roleAssignmentRepository.save(assignment);
-    await this.permissionService.invalidate([assignment.userId]);
+    await this.realtimeService.notifyPermissionChanged(
+      [assignment.userId],
+      workspaceId,
+    );
 
     return this.toItem(assignment);
   }

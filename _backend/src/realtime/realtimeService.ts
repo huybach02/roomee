@@ -5,6 +5,8 @@ import { RequestContext } from "../utils/requestContext.js";
 import { Rooms } from "./realtimeRooms.js";
 import {
   REALTIME_EVENT_SYNC,
+  RealtimeAction,
+  RealtimeEntity,
   RealtimeEmitPayload,
   RealtimeEnvelope,
   SocketAuthData,
@@ -157,6 +159,27 @@ export class RealtimeService {
         }
       }),
     );
+  }
+
+  /**
+   * Quyền của các user vừa thay đổi — gọi SAU KHI commit DB (mục 10.3):
+   * xoá cache `perm:{id}` → báo `permission` tới `user:{id}` (thin event) → đồng bộ room workspace.
+   * Đặt ở đây (không ở PermissionService) để tránh vòng phụ thuộc PermissionService ↔ RealtimeService.
+   */
+  public async notifyPermissionChanged(
+    userIds: string[],
+    workspaceId?: string,
+  ): Promise<void> {
+    const ids = [...new Set(userIds)];
+    if (ids.length === 0) return;
+
+    await this.permissionService.invalidate(ids);
+    this.emit(ids.map(Rooms.user), {
+      entity: RealtimeEntity.PERMISSION,
+      action: RealtimeAction.UPDATED,
+      workspaceId,
+    });
+    await Promise.all(ids.map((id) => this.syncRooms(id)));
   }
 
   /**

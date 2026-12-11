@@ -22,7 +22,7 @@ import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepos
 import { RoleRepository } from "../../repositories/roleRepository.js";
 import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
 import { buildAssignmentPermissions } from "../../utils/permission.js";
-import { PermissionService } from "../../services/permissionService.js";
+import { PermissionQueue } from "../../queues/permission/permissionQueue.js";
 import { MailQueue } from "../../queues/mail/mailQueue.js";
 import { AuthService } from "../auth/authService.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
@@ -96,7 +96,7 @@ export class StaffService {
     private realtimeService: RealtimeService,
     private roleRepository: RoleRepository,
     private roleAssignmentRepository: RoleAssignmentRepository,
-    private permissionService: PermissionService,
+    private permissionQueue: PermissionQueue,
   ) {}
 
   private async getRoleOrFail(workspaceId: string, roleId: string): Promise<Role> {
@@ -456,15 +456,14 @@ export class StaffService {
       dto.employeeStatus !== undefined &&
       savedStaff.employeeStatus !== previousEmployeeStatus;
     if (isPrimaryRoleChanged || isEmployeeStatusChanged) {
-      await this.permissionService.invalidate([savedUser.id]);
+      await this.realtimeService.notifyPermissionChanged(
+        [savedUser.id],
+        workspaceId,
+      );
     }
 
     if (dto.isActive === false) {
       await this.authService.revokeUserSessions(savedUser.id);
-    }
-
-    if (isEmployeeStatusChanged) {
-      await this.realtimeService.syncRooms(savedUser.id);
     }
 
     staff.user = savedUser;
@@ -497,7 +496,7 @@ export class StaffService {
     this.assertNotSelf(staff, userId);
 
     // Xoá mềm nhân sự + thu hồi (xoá mềm) mọi vai trò của user trong cùng transaction.
-    await AppDataSource.transaction(async (manager) => {
+    const revokedIds = await AppDataSource.transaction(async (manager) => {
       await manager.softRemove(WorkspaceStaff, staff);
       const assignments = await manager.findBy(RoleAssignment, {
         userId: staff.userId,
@@ -505,9 +504,14 @@ export class StaffService {
       if (assignments.length > 0) {
         await manager.softRemove(RoleAssignment, assignments);
       }
+      return assignments.map((assignment) => assignment.id);
     });
 
-    await this.permissionService.invalidate([staff.userId]);
+    await this.permissionQueue.cancel(revokedIds);
+    await this.realtimeService.notifyPermissionChanged(
+      [staff.userId],
+      workspaceId,
+    );
 
     const remainingMemberships = await this.staffRepository.countBy({
       userId: staff.userId,
@@ -521,8 +525,6 @@ export class StaffService {
         await this.authService.revokeUserSessions(user.id);
       }
     }
-
-    await this.realtimeService.syncRooms(staff.userId);
 
     this.realtimeService.emit(Rooms.workspace(workspaceId), {
       entity: RealtimeEntity.STAFF,

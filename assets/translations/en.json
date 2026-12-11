@@ -113,6 +113,7 @@
     "connectionTimeout": "Connection timeout. Please check your network connection.",
     "unauthorized": "Session expired. Please log in again.",
     "forbidden": "You do not have permission to perform this action.",
+    "workspaceAccessRevoked": "You no longer have access to this workspace.",
     "notFound": "Requested resource not found.",
     "badRequest": "Bad request.",
     "serverError": "A server error occurred.",

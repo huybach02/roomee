@@ -244,8 +244,7 @@ export class WorkspaceService {
       images,
     };
 
-    await this.permissionService.invalidate([userId]);
-    await this.realtimeService.syncRooms(userId);
+    await this.realtimeService.notifyPermissionChanged([userId], result.id);
     this.realtimeService.emit(Rooms.workspace(result.id), {
       entity: RealtimeEntity.WORKSPACE,
       action: RealtimeAction.CREATED,
@@ -367,12 +366,14 @@ export class WorkspaceService {
       id: workspace.id,
       workspaceId: workspace.id,
     });
-    await this.permissionService.invalidate([
-      workspace.userId,
-      ...staffs.map((staff) => staff.userId),
-      ...holders.map((holder) => holder.userId),
-    ]);
-    await this.realtimeService.syncRooms(workspace.userId);
+    await this.realtimeService.notifyPermissionChanged(
+      [
+        workspace.userId,
+        ...staffs.map((staff) => staff.userId),
+        ...holders.map((holder) => holder.userId),
+      ],
+      workspace.id,
+    );
 
     return true;
   }

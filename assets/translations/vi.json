@@ -113,6 +113,7 @@
     "connectionTimeout": "Hết thời gian chờ kết nối. Vui lòng kiểm tra lại đường truyền mạng.",
     "unauthorized": "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
     "forbidden": "Bạn không có quyền thực hiện thao tác này.",
+    "workspaceAccessRevoked": "Bạn không còn quyền truy cập khu trọ này.",
     "notFound": "Không tìm thấy tài nguyên yêu cầu.",
     "badRequest": "Yêu cầu không hợp lệ.",
     "serverError": "Đã có lỗi xảy ra từ máy chủ.",

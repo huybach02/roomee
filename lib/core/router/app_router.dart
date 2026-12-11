@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:roomee/core/permission/permission_route_guard.dart';
+import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/screens/home_screen.dart';
 import 'package:roomee/core/screens/landlord_screen.dart';
 import 'package:roomee/core/screens/tenant_screen.dart';
@@ -66,6 +67,15 @@ class AppRoutes {
 
 Page<void> _buildSlidePage(GoRouterState state, Widget child) {
   return CupertinoPage<void>(key: state.pageKey, child: child);
+}
+
+/// Socket realtime do `MyApp` cung cấp (không có khi test dựng router riêng).
+IRealtimeClient? _realtimeClientOf(BuildContext context) {
+  try {
+    return context.read<IRealtimeClient>();
+  } on ProviderNotFoundException {
+    return null;
+  }
 }
 
 GoRouter createAppRouter({
@@ -319,7 +329,11 @@ GoRouter createAppRouter({
             // Bloc tạo lazy: chỉ khi chủ trọ mở tab "Vai trò & quyền".
             MultiBlocProvider(
               providers: [
-                BlocProvider<StaffRoleBloc>(create: (_) => StaffRoleBloc()),
+                BlocProvider<StaffRoleBloc>(
+                  create: (context) => StaffRoleBloc(
+                    realtimeClient: _realtimeClientOf(context),
+                  ),
+                ),
                 BlocProvider<PermissionCatalogCubit>(
                   create: (_) => PermissionCatalogCubit()..load(),
                 ),

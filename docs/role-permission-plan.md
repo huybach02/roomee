@@ -2,7 +2,7 @@
 
 > Phạm vi: CRUD Vai trò, gán Vai trò (chính + tạm — tạm có thể cùng workspace hoặc chéo workspace cùng chủ trọ), chỉnh quyền riêng từng nhân sự, kiểm tra quyền ở Backend + Mobile, cập nhật quyền realtime.
 >
-> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · 🔧 Phase 3 đã code, chờ test thử · 🔧 Phase 4 đã code, chờ test thử · 🔧 Phase 5 đã code, chờ test thử · 🔧 Phase 6 đã code, chờ test thử · ⏳ Phase 7–8 chưa làm. Chi tiết ở mục 13.0.
+> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · 🔧 Phase 3 đã code, chờ test thử · 🔧 Phase 4 đã code, chờ test thử · 🔧 Phase 5 đã code, chờ test thử · 🔧 Phase 6 đã code, chờ test thử · 🔧 Phase 7 đã code, chờ test thử · ⏳ Phase 8 chưa làm. Chi tiết ở mục 13.0.
 >
 > 👉 **Làm việc theo mục 13** (lộ trình từng Phase, mỗi Phase gồm cả BE + Mobile, test và review được ngay). Mục 6–11 là đặc tả kỹ thuật để tra cứu.
 
@@ -1625,7 +1625,7 @@ Seed: bổ sung vào `UserSeeder` (hoặc seeder mới `RolePermissionSeeder`) �
 | 4 | Chỉnh quyền riêng | Chỉnh quyền riêng 1 nhân sự, khôi phục theo vai trò; sửa vai trò vẫn giữ phần chỉnh riêng | 2 | 🔧 Đã code, chờ test thử |
 | 5 | Vai trò tạm | Gán tạm (cùng / khác workspace), sửa thời hạn, thu hồi | 2 | 🔧 Đã code, chờ test thử |
 | 6 | Áp dụng phân quyền | **Nhân sự đăng nhập dùng app đúng theo quyền** (BE chặn API, Mobile ẩn/hiện menu, nút) | 2 (nên xong 3–5) | 🔧 Đã code, chờ test thử |
-| 7 | Realtime phân quyền + tự hết hạn | Thu hồi/cấp quyền → nhân sự cập nhật ngay; vai trò tạm tự bắt đầu/hết hạn | 6 | ⏳ Chưa làm |
+| 7 | Realtime phân quyền + tự hết hạn | Thu hồi/cấp quyền → nhân sự cập nhật ngay; vai trò tạm tự bắt đầu/hết hạn | 6 | 🔧 Đã code, chờ test thử |
 | 8 | Seeder + kiểm thử tổng | Chạy toàn bộ mục 12 trên dữ liệu mẫu mục 5 | 7 | ⏳ Chưa làm |
 
 ```
@@ -1977,6 +1977,23 @@ Phase 1 ──► Phase 2 ──┬──► Phase 3
 | 3 | Đang ở màn mất quyền `x.view` → về trang chủ + cảnh báo; mục sidebar đang mở bị ẩn → chuyển về **Thống kê** | 11.4 |
 
 **Test thử (2 thiết bị: Lan + An):** T5–T9, T11b (phần realtime), T12, T16, U13.
+
+**Ghi chú triển khai (khác / bổ sung so với đặc tả)**
+
+| Hạng mục | Thực tế |
+|---|---|
+| `notifyChanged` | Đặt ở `RealtimeService.notifyPermissionChanged(userIds, workspaceId?)` (**không** ở `PermissionService`): `RealtimeService` đã inject `PermissionService` (cho `resolveRooms`), đặt ngược lại sẽ vòng phụ thuộc DI. Thứ tự: `invalidate` → emit `permission` `updated` tới `user:{id}` (1 lần emit cho nhiều user) → `syncRooms` từng user. Luôn gọi `syncRooms` (không phân biệt sự kiện có đổi quyền truy cập workspace hay không) cho đơn giản |
+| Chỗ gọi | Thay toàn bộ `invalidate` của Phase 6: sửa vai trò (đổi `permissions`), xoá vai trò `force`, tạo / sửa / khôi phục / thu hồi assignment, đổi vai trò chính / trạng thái làm việc, xoá nhân sự, **tạo / xoá workspace** (thiết bị khác của chủ trọ và nhân sự của workspace bị xoá cũng làm tươi quyền). `syncRooms` riêng lẻ trong `StaffService` / `WorkspaceService` bỏ vì đã nằm trong `notifyPermissionChanged` |
+| Queue | `src/queues/permission/permissionQueue.ts` (`@singleton()` — 1 kết nối Redis dùng chung, khác `MailQueue`), `permissionWorker.ts`; đăng ký trong `queues/index.ts`. Payload thêm `roleId`. `jobId` = `assignment-{id}-start` / `-expire` (BullMQ không cho `:` trong custom id). `schedule(assignment, workspaceId)` luôn xoá job cũ rồi đặt lại theo `startsAt` / `expiresAt` (mốc đã qua thì bỏ); `delay` cộng thêm **1s** để lúc tính lại quyền assignment chắc chắn đã đổi trạng thái. `removeOnComplete: true`. `schedule` / `cancel` tự bắt lỗi (chỉ log) — job chỉ là tín hiệu, API đã commit không được fail |
+| Đặt / xoá job | Tạo vai trò tạm → `schedule`; sửa thời hạn → `schedule` lại; thu hồi → `cancel`; xoá vai trò `force` → `cancel` các assignment tạm; xoá nhân sự → `cancel` mọi assignment vừa thu hồi. **Không** xoá job khi xoá workspace (job chạy sau vẫn vô hại) |
+| Worker | `notifyPermissionChanged([userId], workspaceId)` + emit `role` `updated` (`id = roleId`, không `version`) tới `ws:{workspaceId}` → màn của chủ trọ (danh sách vai trò: `assignmentCount`; tab "Vai trò & quyền": trạng thái / card biến mất) tự tải lại — U13 cần vì event `permission` chỉ tới `user:{nhân sự}` |
+| Mobile — `PermissionCubit` | Nhận `IRealtimeClient?`; event `permission` (mọi workspace) + `onResync` → `RefreshCoalescer` → `refresh()`. Chỉ khi `state.isLoaded` (đã `clear()` khi đăng xuất thì bỏ qua) |
+| Mobile — switcher | `ActiveWorkspaceCubit` **không** tự nghe `permission` (chạy đua với `PermissionCubit` sẽ làm mất cảnh báo "đang ở Y"). `MyApp` nghe `PermissionCubit`: so quyền cũ / mới → `enforcePermissionChange(...)` → nếu tập workspace đổi thì gọi `ActiveWorkspaceCubit.refreshWorkspaces()` (mới, làm mới ngầm qua coalescer) |
+| Mobile — rời màn mất quyền | `permission_route_guard.dart`: tách luật dùng chung `_isRouteAllowed` cho `permissionRedirect` và hàm mới `enforcePermissionChange` (đọc `router.state` = route trên cùng, kể cả route `push`). Màn đang mở không còn quyền → `router.go(wrapper)` + `showWarning(errors.forbidden)`. Workspace đang chọn không còn truy cập được → `showWarning(errors.workspaceAccessRevoked)` (switcher tự chuyển sang workspace đầu tiên sau khi làm mới). Mục sidebar đang mở bị ẩn → Thống kê: đã có từ Phase 6 |
+| Mobile — `StaffRoleBloc` | Nhận `IRealtimeClient?`; event `role` / `permission` / `onResync` → coalescer → tải lại ngầm, chỉ khi tab đã có dữ liệu và không đang chạy thao tác (khôi phục / thu hồi). Router lấy client qua `RepositoryProvider<IRealtimeClient>` mới trong `MyApp` (`_realtimeClientOf`, thiếu provider → `null`). `RoleBloc` không cần sửa (đã nghe `role` qua `RealtimeListSync`) |
+| i18n Mobile | `errors.workspaceAccessRevoked`. BE không thêm key |
+| Test | `test/core/permission/permission_test.dart` nhóm "Realtime phân quyền (Phase 7)": `PermissionCubit` gộp event + resync, bỏ qua khi chưa đăng nhập / đã `clear`; `enforcePermissionChange` mất quyền màn đang mở → về trang chủ + cảnh báo, mất workspace đang chọn → cảnh báo. `staff_role_test.dart` nhóm "Realtime (Phase 7)": tải lại khi `role` / `permission` / resync, bỏ qua khi chưa mở tab / entity khác |
+| Verify | `npm run typecheck` ✅ · `npm run build` ✅ · `flutter analyze` ✅ · `flutter test` ✅ (237 test). Đã chạy thử queue thật trên Redis local (DB 15, đã dọn): đặt / đặt lại / bỏ mốc đã qua / huỷ job, worker chạy sau mốc ~1s. Chưa chạy "Test thử" 2 thiết bị (máy dev không có DB) |
 
 ---
 
