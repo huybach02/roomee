@@ -81,7 +81,15 @@
     "roleName": "Role name",
     "roleNameHint": "E.g. Manager, Cashier",
     "roleDescription": "Description",
-    "roleDescriptionHint": "Short description of the role"
+    "roleDescriptionHint": "Short description of the role",
+    "workspace": "Workspace",
+    "role": "Role",
+    "roleSelectHint": "Select a role",
+    "startsAt": "From",
+    "expiresAt": "Until",
+    "expiresAtHint": "Expires at 23:59 on this day",
+    "assignmentNote": "Note",
+    "assignmentNoteHint": "E.g. Covering for Binh's leave"
   },
   "validateErrors": {
     "fieldRequired": "This field is required",
@@ -95,7 +103,8 @@
     "invalidDigits": "Invalid digit format",
     "invalidWorkspaceCode": "Only uppercase letters (A-Z) and numbers (0-9)",
     "invalidRoomCode": "Only letters, numbers, hyphens or underscores",
-    "invalidNumber": "Invalid numeric value"
+    "invalidNumber": "Invalid numeric value",
+    "invalidPeriod": "The end date must be after the start date"
   },
   "errors": {
     "noInternet": "No internet connection. Please check your network.",
@@ -394,5 +403,20 @@
   "discardChangesConfirm": "Discard your unsaved changes?",
   "discard": "Discard",
   "roleAssignmentUpdateSuccess": "Permissions updated successfully.",
-  "roleAssignmentResetSuccess": "Permissions restored to the role defaults."
+  "roleAssignmentResetSuccess": "Permissions restored to the role defaults.",
+  "assignTemporary": "Assign",
+  "assignTemporaryRoleFor": "Assign a temporary role to {name}",
+  "assignRole": "Assign role",
+  "temporary": "Temporary",
+  "temporaryUntil": "Until {date}",
+  "startsFromTo": "From {from} to {to}",
+  "noTemporaryRoles": "No temporary roles",
+  "editPeriod": "Edit period",
+  "viewRolePermissions": "View role permissions",
+  "revoke": "Revoke",
+  "revokeRole": "Revoke role",
+  "revokeRoleConfirm": "Revoke role \"{role}\" from {name}?",
+  "roleAssignmentCreateSuccess": "Role assigned successfully.",
+  "roleAssignmentPeriodUpdateSuccess": "Period updated successfully.",
+  "roleAssignmentRevokeSuccess": "Role revoked."
 }

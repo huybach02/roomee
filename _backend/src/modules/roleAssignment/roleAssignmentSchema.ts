@@ -13,8 +13,26 @@ export const staffRoleAssignmentParamSchema =
 
 export const roleAssignmentParamSchema = staffRoleAssignmentParamSchema;
 
+/** Gán vai trò tạm (`expiresAt` bắt buộc, A3). */
+export const createRoleAssignmentSchema = z.object({
+  userId: ruleValidates.uuidRule(),
+  roleId: ruleValidates.uuidRule(),
+  startsAt: ruleValidates.dateTimeRule().optional(),
+  expiresAt: ruleValidates.dateTimeRule(),
+  note: ruleValidates.optionalString(),
+  permissions: rolePermissionsSchema.optional(),
+});
+
+export type CreateRoleAssignmentDto = z.infer<
+  typeof createRoleAssignmentSchema
+>;
+
+/** Chỉnh quyền riêng và/hoặc đổi thời hạn (thời hạn chỉ áp dụng vai trò tạm). */
 export const updateRoleAssignmentSchema = z.object({
-  permissions: rolePermissionsSchema,
+  permissions: rolePermissionsSchema.optional(),
+  startsAt: ruleValidates.dateTimeRule().optional(),
+  expiresAt: ruleValidates.dateTimeRule().optional(),
+  note: ruleValidates.optionalString(),
 });
 
 export type UpdateRoleAssignmentDto = z.infer<

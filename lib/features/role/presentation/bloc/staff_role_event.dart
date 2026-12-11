@@ -21,3 +21,13 @@ class StaffRoleResetEvent extends StaffRoleEvent {
     required this.assignmentId,
   });
 }
+
+class StaffRoleRevokeEvent extends StaffRoleEvent {
+  final String workspaceId;
+  final String assignmentId;
+
+  const StaffRoleRevokeEvent({
+    required this.workspaceId,
+    required this.assignmentId,
+  });
+}

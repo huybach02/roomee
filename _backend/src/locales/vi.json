@@ -106,9 +106,16 @@
     "inUse": "Vai trò đang được gán cho {count} nhân sự."
   },
   "roleAssignment": {
+    "created": "Gán vai trò thành công.",
     "updated": "Cập nhật quyền thành công.",
     "reset": "Đã khôi phục quyền theo vai trò.",
-    "notFound": "Không tìm thấy phân công vai trò."
+    "notFound": "Không tìm thấy phân công vai trò.",
+    "revoked": "Đã thu hồi vai trò.",
+    "duplicated": "Nhân sự đã được gán vai trò này.",
+    "invalidPeriod": "Thời gian hiệu lực không hợp lệ.",
+    "primaryNotAllowed": "Không thể thực hiện thao tác này trên vai trò chính.",
+    "ownerNotAllowed": "Không thể gán vai trò cho chủ trọ.",
+    "userNotInOwnerScope": "Nhân sự không thuộc các khu trọ của bạn."
   },
   "permission": {
     "modules": {

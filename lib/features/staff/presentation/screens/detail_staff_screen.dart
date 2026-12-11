@@ -183,6 +183,8 @@ class _DetailStaffScreenState extends State<DetailStaffScreen> {
                   StaffRoleTab(
                     workspaceId: widget.workspaceId,
                     staffId: _staff.id,
+                    userId: _staff.userId,
+                    staffName: _staff.displayName,
                     onAssignPrimaryRole: _openEdit,
                   ),
                 ],

@@ -2,7 +2,7 @@
 
 > Phạm vi: CRUD Vai trò, gán Vai trò (chính + tạm — tạm có thể cùng workspace hoặc chéo workspace cùng chủ trọ), chỉnh quyền riêng từng nhân sự, kiểm tra quyền ở Backend + Mobile, cập nhật quyền realtime.
 >
-> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · 🔧 Phase 3 đã code, chờ test thử · 🔧 Phase 4 đã code, chờ test thử · ⏳ Phase 5–8 chưa làm. Chi tiết ở mục 13.0.
+> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · 🔧 Phase 3 đã code, chờ test thử · 🔧 Phase 4 đã code, chờ test thử · 🔧 Phase 5 đã code, chờ test thử · ⏳ Phase 6–8 chưa làm. Chi tiết ở mục 13.0.
 >
 > 👉 **Làm việc theo mục 13** (lộ trình từng Phase, mỗi Phase gồm cả BE + Mobile, test và review được ngay). Mục 6–11 là đặc tả kỹ thuật để tra cứu.
 
@@ -1623,7 +1623,7 @@ Seed: bổ sung vào `UserSeeder` (hoặc seeder mới `RolePermissionSeeder`) �
 | 2 | Gán vai trò chính + tab "Vai trò & quyền" (chỉ xem) | Chọn vai trò khi tạo/sửa nhân sự; xem vai trò + quyền thực tế của nhân sự; sửa vai trò → quyền nhân sự đổi theo | 1 | 🔧 Đã code, chờ test thử |
 | 3 | Xoá vai trò đang có người giữ | Popup cảnh báo + tick xác nhận → xoá + tự thu hồi | 2 | 🔧 Đã code, chờ test thử |
 | 4 | Chỉnh quyền riêng | Chỉnh quyền riêng 1 nhân sự, khôi phục theo vai trò; sửa vai trò vẫn giữ phần chỉnh riêng | 2 | 🔧 Đã code, chờ test thử |
-| 5 | Vai trò tạm | Gán tạm (cùng / khác workspace), sửa thời hạn, thu hồi | 2 | ⏳ Chưa làm |
+| 5 | Vai trò tạm | Gán tạm (cùng / khác workspace), sửa thời hạn, thu hồi | 2 | 🔧 Đã code, chờ test thử |
 | 6 | Áp dụng phân quyền | **Nhân sự đăng nhập dùng app đúng theo quyền** (BE chặn API, Mobile ẩn/hiện menu, nút) | 2 (nên xong 3–5) | ⏳ Chưa làm |
 | 7 | Realtime phân quyền + tự hết hạn | Thu hồi/cấp quyền → nhân sự cập nhật ngay; vai trò tạm tự bắt đầu/hết hạn | 6 | ⏳ Chưa làm |
 | 8 | Seeder + kiểm thử tổng | Chạy toàn bộ mục 12 trên dữ liệu mẫu mục 5 | 7 | ⏳ Chưa làm |
@@ -1880,6 +1880,24 @@ Phase 1 ──► Phase 2 ──┬──► Phase 3
 | 4 | i18n; widget test validate thời hạn | 11.6, 11.7 |
 
 **Test thử:** U7–U10; T15, T17 (phần dữ liệu); gán tạm vai trò của workspace Y cho An → khối Quyền thực tế của An có thêm Y. Hết hạn: gọi API với `expiresAt = now + 2 phút` → sau 2 phút kéo làm mới tab → card biến mất.
+
+**Ghi chú triển khai (khác / bổ sung so với đặc tả)**
+
+| Hạng mục | Thực tế |
+|---|---|
+| Định dạng thời gian | `startsAt` / `expiresAt` dùng `ruleValidates.dateTimeRule()` → chỉ nhận ISO **UTC** (`...Z`), ví dụ `2026-12-15T16:59:59.000Z`. Dạng có offset `+07:00` như ví dụ 8.6 bị `400`. Mobile gửi `toUtc().toIso8601String()` |
+| `POST /role-assignments` | R1 → R6 → R2 → R4 → R3. R2 dùng lại `WorkspaceStaffRepository.findByUserIds` (lọc `workspace.userId` = chủ của `:workspaceId`), R3 dùng lại `listByWorkspace({ roleId, userId })`. `startsAt` bỏ trống = `now`. Response = assignment như `GET /:id` (**không** kèm `user` như ví dụ 8.6) |
+| Gán lại vai trò đã hết hạn | Assignment tạm hết hạn **không** bị xoá mềm (chỉ lọc bằng `expiresAt > NOW()`) nên vẫn chiếm unique index `(userId, roleId)`. Khi gán lại cùng vai trò, transaction xoá mềm các bản ghi hết hạn đó trước khi tạo mới |
+| `PUT /role-assignments/:id` | `permissions` thành optional; thêm `startsAt?`, `expiresAt?`, `note?`. Đổi thời hạn trên vai trò chính → `400 primaryNotAllowed`; thời hạn mới kiểm R4. `note` cho phép cả vai trò chính |
+| `DELETE /role-assignments/:id` | Xoá mềm, `data: null`. Vai trò chính → `400 primaryNotAllowed`. Assignment đã hết hạn → `404` |
+| Chưa làm (Phase 6–7) | `invalidate` cache, emit `permission`, job start/expire |
+| i18n BE | `roleAssignment.created/revoked/duplicated/invalidPeriod/primaryNotAllowed/ownerNotAllowed/userNotInOwnerScope` |
+| Mobile — data | `IRoleAssignmentRepository.assignTemporary`, `updatePeriod` (`startsAt` null = không gửi), `revoke` |
+| Mobile — sheet | `assign_role_sheet.dart` (`AssignRoleSheet.show`): gọi thẳng repository, lưu xong `pop(true)` → tab tải lại (giống màn chỉnh quyền riêng). Loading dùng `LoadingScreen.show/hide` (không dùng `LoadingOverlay` vì `StackFit.expand` làm sheet cao hết màn hình). Danh sách workspace lấy từ `ActiveWorkspaceCubit` (lọc cùng chủ với workspace gốc của nhân sự), không gọi lại `GET /workspaces`. Ẩn mọi vai trò nhân sự đang giữ (chính + tạm). Sửa thời hạn: khoá Workspace + Vai trò; vai trò đã hiệu lực (`status != upcoming`) khoá luôn "Từ ngày" |
+| Mobile — tab | Nhóm **Vai trò tạm** + nút "Gán tạm"; card tạm có badge `Tạm đến dd/MM` / `Từ dd/MM đến dd/MM`, badge tên workspace (màu `secondary`) khi khác workspace gốc, nút Sửa thời hạn / Thu hồi (dialog `isDanger`). `StaffRoleRevokeEvent` dùng chung `_runAction` với khôi phục. Khối Quyền thực tế: badge **Tạm** cho workspace không có vai trò chính của nhân sự. `StaffRoleTab` nhận thêm `userId`, `staffName` |
+| Mobile — nút Thu hồi | `AppButton` chưa có kiểu "danger" → dùng `outline` + icon đỏ; dialog xác nhận màu đỏ |
+| Test | `test/features/role/staff_role_test.dart` nhóm "Vai trò tạm (Phase 5)": card tạm + badge workspace khác + badge Tạm + thu hồi, nhãn `Từ … đến …`, sheet bắt buộc vai trò / đến ngày + ẩn vai trò đang giữ, lỗi `invalidPeriod`, sửa thời hạn vai trò đã hiệu lực (không gửi `startsAt`, `expiresAt` = 23:59:59) |
+| Verify | `npm run typecheck` ✅ · `flutter analyze` ✅ · `flutter test` ✅ (224 test). Chưa chạy "Test thử" trên app (máy dev không có DB) |
 
 ---
 

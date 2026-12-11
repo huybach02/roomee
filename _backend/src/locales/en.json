@@ -106,9 +106,16 @@
     "inUse": "This role is assigned to {count} staff member(s)."
   },
   "roleAssignment": {
+    "created": "Role assigned successfully.",
     "updated": "Permissions updated successfully.",
     "reset": "Permissions restored to the role defaults.",
-    "notFound": "The role assignment was not found."
+    "notFound": "The role assignment was not found.",
+    "revoked": "Role revoked.",
+    "duplicated": "This staff member already holds this role.",
+    "invalidPeriod": "The validity period is invalid.",
+    "primaryNotAllowed": "This action is not allowed on a primary role.",
+    "ownerNotAllowed": "Roles cannot be assigned to the workspace owner.",
+    "userNotInOwnerScope": "This staff member does not belong to your workspaces."
   },
   "permission": {
     "modules": {

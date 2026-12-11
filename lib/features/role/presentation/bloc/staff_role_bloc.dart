@@ -17,6 +17,7 @@ class StaffRoleBloc extends Bloc<StaffRoleEvent, StaffRoleState> {
       super(const StaffRoleInitial()) {
     on<StaffRoleLoadEvent>(_onLoad);
     on<StaffRoleResetEvent>(_onReset);
+    on<StaffRoleRevokeEvent>(_onRevoke);
   }
 
   String? _workspaceId;
@@ -46,17 +47,36 @@ class StaffRoleBloc extends Bloc<StaffRoleEvent, StaffRoleState> {
   Future<void> _onReset(
     StaffRoleResetEvent event,
     Emitter<StaffRoleState> emit,
+  ) => _runAction(
+    emit,
+    () => _repository.resetToRole(event.workspaceId, event.assignmentId),
+    t('roleAssignmentResetSuccess'),
+  );
+
+  Future<void> _onRevoke(
+    StaffRoleRevokeEvent event,
+    Emitter<StaffRoleState> emit,
+  ) => _runAction(
+    emit,
+    () => _repository.revoke(event.workspaceId, event.assignmentId),
+    t('roleAssignmentRevokeSuccess'),
+  );
+
+  Future<void> _runAction(
+    Emitter<StaffRoleState> emit,
+    Future<void> Function() action,
+    String successMessage,
   ) async {
     final current = state;
     if (current is! StaffRoleLoaded) return;
     emit(StaffRoleActionInProgress(current.data));
     try {
-      await _repository.resetToRole(event.workspaceId, event.assignmentId);
+      await action();
       final data = await _repository.getStaffRoleAssignments(
         _workspaceId!,
         _staffId!,
       );
-      emit(StaffRoleActionSuccess(data, t('roleAssignmentResetSuccess')));
+      emit(StaffRoleActionSuccess(data, successMessage));
     } on ApiException catch (e) {
       emit(StaffRoleActionFailure(current.data, e.message));
     } catch (e) {

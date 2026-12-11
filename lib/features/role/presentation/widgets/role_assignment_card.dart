@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
@@ -17,13 +18,37 @@ class RoleAssignmentCard extends StatelessWidget {
   /// Chỉ hiện nút khi assignment có chỉnh riêng.
   final VoidCallback? onReset;
 
+  /// Chỉ vai trò tạm.
+  final VoidCallback? onEditPeriod;
+  final VoidCallback? onRevoke;
+
+  /// Workspace gốc của nhân sự: khác workspace của vai trò → badge riêng.
+  final String? homeWorkspaceId;
+
   const RoleAssignmentCard({
     super.key,
     required this.assignment,
     required this.catalog,
     this.onCustomize,
     this.onReset,
+    this.onEditPeriod,
+    this.onRevoke,
+    this.homeWorkspaceId,
   });
+
+  String _temporaryLabel() {
+    final format = DateFormat('dd/MM');
+    final to = assignment.expiresAt != null
+        ? format.format(assignment.expiresAt!.toLocal())
+        : '';
+    if (assignment.status == 'upcoming' && assignment.startsAt != null) {
+      return t('startsFromTo', {
+        'from': format.format(assignment.startsAt!.toLocal()),
+        'to': to,
+      });
+    }
+    return t('temporaryUntil', {'date': to});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +62,8 @@ class RoleAssignmentCard extends StatelessWidget {
     );
     final note = assignment.note?.trim();
     final customKeys = assignment.customKeys;
+    final isOtherWorkspace =
+        homeWorkspaceId != null && assignment.workspace.id != homeWorkspaceId;
 
     return Container(
       decoration: BoxDecoration(
@@ -70,7 +97,14 @@ class RoleAssignmentCard extends StatelessWidget {
                 ),
               ),
               if (assignment.isPrimary)
-                AppBadge(text: t('primary'), color: DefaultColors.primary),
+                AppBadge(text: t('primary'), color: DefaultColors.primary)
+              else
+                AppBadge(text: _temporaryLabel(), color: DefaultColors.info),
+              if (isOtherWorkspace)
+                AppBadge(
+                  text: assignment.workspace.name,
+                  color: DefaultColors.secondary,
+                ),
               if (customKeys.isNotEmpty)
                 AppBadge(
                   text: t('customCount', {'count': '${customKeys.length}'}),
@@ -81,8 +115,13 @@ class RoleAssignmentCard extends StatelessWidget {
           subtitle: Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              '${assignment.workspace.name} · '
-              '${t('permissionCount', {'granted': '$granted', 'total': '$total'})}',
+              [
+                if (!isOtherWorkspace) assignment.workspace.name,
+                t('permissionCount', {
+                  'granted': '$granted',
+                  'total': '$total',
+                }),
+              ].join(' · '),
               style: const TextStyle(
                 fontSize: FontSizes.small,
                 color: DefaultColors.textSecondary,
@@ -122,6 +161,28 @@ class RoleAssignmentCard extends StatelessWidget {
                 type: AppButtonType.outline,
                 icon: const Icon(Icons.restart_alt_rounded, size: 18),
                 onPressed: onReset,
+              ),
+            ],
+            if (onEditPeriod != null) ...[
+              const SizedBox(height: 8),
+              AppButton(
+                text: t('editPeriod'),
+                type: AppButtonType.outline,
+                icon: const Icon(Icons.event_outlined, size: 18),
+                onPressed: onEditPeriod,
+              ),
+            ],
+            if (onRevoke != null) ...[
+              const SizedBox(height: 8),
+              AppButton(
+                text: t('revokeRole'),
+                type: AppButtonType.outline,
+                icon: const Icon(
+                  Icons.person_remove_outlined,
+                  size: 18,
+                  color: DefaultColors.danger,
+                ),
+                onPressed: onRevoke,
               ),
             ],
           ],

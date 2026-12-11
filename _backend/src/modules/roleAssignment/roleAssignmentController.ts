@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { injectable } from "tsyringe";
 import { RoleAssignmentService } from "./roleAssignmentService.js";
 import {
+  CreateRoleAssignmentDto,
   UpdateRoleAssignmentDto,
   roleAssignmentParamSchema,
   roleAssignmentQuerySchema,
@@ -111,6 +112,47 @@ export class RoleAssignmentController {
         req.user?.role ?? "",
       );
       CustomResponse.success(res, result, t("roleAssignment.reset"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public createRoleAssignment = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId } = roleAssignmentWorkspaceParamSchema.parse(
+        req.params,
+      );
+      const dto = req.body as CreateRoleAssignmentDto;
+      const result = await this.roleAssignmentService.createRoleAssignment(
+        workspaceId,
+        req.user?.sub as string,
+        req.user?.role ?? "",
+        dto,
+      );
+      CustomResponse.success(res, result, t("roleAssignment.created"), 201);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public revokeRoleAssignment = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = roleAssignmentParamSchema.parse(req.params);
+      await this.roleAssignmentService.revokeRoleAssignment(
+        workspaceId,
+        id,
+        req.user?.sub as string,
+        req.user?.role ?? "",
+      );
+      CustomResponse.success(res, null, t("roleAssignment.revoked"));
     } catch (error) {
       next(error);
     }

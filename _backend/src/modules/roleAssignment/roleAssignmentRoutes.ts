@@ -2,7 +2,10 @@ import { Router } from "express";
 import { injectable } from "tsyringe";
 import { RoleAssignmentController } from "./roleAssignmentController.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
-import { updateRoleAssignmentSchema } from "./roleAssignmentSchema.js";
+import {
+  createRoleAssignmentSchema,
+  updateRoleAssignmentSchema,
+} from "./roleAssignmentSchema.js";
 
 @injectable()
 export class RoleAssignmentRoutes {
@@ -16,6 +19,11 @@ export class RoleAssignmentRoutes {
   private initializeRoutes(): void {
     this.router.get("/", this.roleAssignmentController.getRoleAssignments);
     this.router.get("/:id", this.roleAssignmentController.getRoleAssignmentById);
+    this.router.post(
+      "/",
+      validate(createRoleAssignmentSchema),
+      this.roleAssignmentController.createRoleAssignment,
+    );
     this.router.put(
       "/:id",
       validate(updateRoleAssignmentSchema),
@@ -24,6 +32,10 @@ export class RoleAssignmentRoutes {
     this.router.post(
       "/:id/reset",
       this.roleAssignmentController.resetRoleAssignment,
+    );
+    this.router.delete(
+      "/:id",
+      this.roleAssignmentController.revokeRoleAssignment,
     );
   }
 }

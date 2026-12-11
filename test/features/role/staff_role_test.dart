@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:roomee/core/bloc/active_workspace/active_workspace_cubit.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/widgets/app_dropdown_field.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/role/data/models/permission_catalog_model.dart';
 import 'package:roomee/features/role/data/models/role_assignment_model.dart';
@@ -18,6 +19,7 @@ import 'package:roomee/features/role/data/role_repository.dart';
 import 'package:roomee/features/role/presentation/bloc/permission_catalog_cubit.dart';
 import 'package:roomee/features/role/presentation/bloc/staff_role_bloc.dart';
 import 'package:roomee/features/role/presentation/screens/assignment_permission_screen.dart';
+import 'package:roomee/features/role/presentation/widgets/assign_role_sheet.dart';
 import 'package:roomee/features/role/presentation/widgets/permission_matrix.dart';
 import 'package:roomee/features/staff/data/staff_repository.dart';
 import 'package:roomee/features/staff/presentation/bloc/staff_bloc.dart';
@@ -101,6 +103,59 @@ class _FakeRoleAssignmentRepo implements IRoleAssignmentRepository {
     return RoleAssignmentModel.fromJson(_primaryJson);
   }
 
+  String? revokedWorkspaceId;
+  String? revokedId;
+  Map<String, dynamic>? assignedData;
+  Map<String, dynamic>? periodData;
+
+  @override
+  Future<void> revoke(String workspaceId, String id) async {
+    revokedWorkspaceId = workspaceId;
+    revokedId = id;
+    data = StaffRoleAssignmentsModel(
+      effective: data.effective,
+      assignments: data.assignments.where((a) => a.id != id).toList(),
+    );
+  }
+
+  @override
+  Future<RoleAssignmentModel> assignTemporary(
+    String workspaceId, {
+    required String userId,
+    required String roleId,
+    required DateTime startsAt,
+    required DateTime expiresAt,
+    String? note,
+  }) async {
+    assignedData = {
+      'workspaceId': workspaceId,
+      'userId': userId,
+      'roleId': roleId,
+      'startsAt': startsAt,
+      'expiresAt': expiresAt,
+      'note': note,
+    };
+    return RoleAssignmentModel.fromJson(_primaryJson);
+  }
+
+  @override
+  Future<RoleAssignmentModel> updatePeriod(
+    String workspaceId,
+    String id, {
+    DateTime? startsAt,
+    required DateTime expiresAt,
+    String? note,
+  }) async {
+    periodData = {
+      'workspaceId': workspaceId,
+      'id': id,
+      'startsAt': startsAt,
+      'expiresAt': expiresAt,
+      'note': note,
+    };
+    return RoleAssignmentModel.fromJson(_primaryJson);
+  }
+
   @override
   Future<StaffRoleAssignmentsModel> getStaffRoleAssignments(
     String workspaceId,
@@ -115,6 +170,14 @@ class _FakeRoleAssignmentRepo implements IRoleAssignmentRepository {
 }
 
 class _FakeRoleRepo implements IRoleRepository {
+  final List<RoleModel> roles;
+
+  _FakeRoleRepo({
+    this.roles = const [
+      RoleModel(id: 'role-QL', workspaceId: 'ws-X', name: 'Quản lý'),
+    ],
+  });
+
   @override
   Future<List<PermissionCatalogModel>> getPermissionCatalog() async => _catalog;
 
@@ -122,11 +185,11 @@ class _FakeRoleRepo implements IRoleRepository {
   Future<PaginationModel<RoleModel>> getRoles(
     String workspaceId, {
     Map<String, dynamic>? queryParameters,
-  }) async => const PaginationModel(
-    data: [RoleModel(id: 'role-QL', workspaceId: 'ws-X', name: 'Quản lý')],
-    total: 1,
+  }) async => PaginationModel(
+    data: roles,
+    total: roles.length,
     page: 1,
-    limit: 1,
+    limit: roles.length,
     totalPages: 1,
   );
 
@@ -563,6 +626,252 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(t('discardChangesConfirm')), findsNothing);
+      expect(find.text('home'), findsOneWidget);
+    });
+  });
+
+  group('Vai trò tạm (Phase 5)', () {
+    void useTallView(WidgetTester tester) {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    DateTime dateOnly(DateTime value) =>
+        DateTime(value.year, value.month, value.day);
+
+    /// `as-3` ở mục 5.3: An giữ tạm Thu ngân của Y.
+    Map<String, dynamic> temporaryJson({
+      String status = 'active',
+      required DateTime startsAt,
+      required DateTime expiresAt,
+    }) => {
+      'id': 'as-3',
+      'isPrimary': false,
+      'status': status,
+      'role': {
+        'id': 'role-TN',
+        'name': 'Thu ngân',
+        'permissions': {
+          'room': {'view': true, 'edit': true},
+        },
+      },
+      'workspace': {'id': 'ws-Y', 'name': 'KTX Bình Minh', 'code': 'BMIN01'},
+      'startsAt': startsAt.toUtc().toIso8601String(),
+      'expiresAt': expiresAt.toUtc().toIso8601String(),
+      'note': 'Thay Bình nghỉ phép',
+      'permissions': {
+        'room': {
+          'view': _state(true),
+          'create': _state(false),
+          'edit': _state(true),
+          'delete': _state(false),
+        },
+      },
+    };
+
+    testWidgets('tab: card tạm (badge thời hạn + workspace khác), badge Tạm, '
+        'thu hồi', (tester) async {
+      useTallView(tester);
+      final expiresAt = DateTime(2026, 12, 15, 23, 59, 59);
+      final data = StaffRoleAssignmentsModel.fromJson({
+        'effective': [
+          {
+            'workspace': _primaryJson['workspace'],
+            'permissions': ['room.view'],
+          },
+          {
+            'workspace': {
+              'id': 'ws-Y',
+              'name': 'KTX Bình Minh',
+              'code': 'BMIN01',
+            },
+            'permissions': ['room.view', 'room.edit'],
+          },
+        ],
+        'assignments': [
+          _primaryJson,
+          temporaryJson(startsAt: DateTime(2026, 12, 10), expiresAt: expiresAt),
+        ],
+      });
+      final repo = _FakeRoleAssignmentRepo(data);
+      await tester.pumpWidget(
+        _buildApp(currentUserId: 'user-Lan', data: data, repository: repo),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('rolesAndPermissions')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(t('temporaryUntil', {'date': '15/12'})), findsOneWidget);
+      // Badge workspace khác (khối Quyền thực tế đang thu gọn vì có 2 workspace).
+      expect(find.text('KTX Bình Minh'), findsOneWidget);
+
+      await tester.tap(find.text(t('effectivePermissions')));
+      await tester.pumpAndSettle();
+      expect(find.text(t('temporary')), findsOneWidget);
+
+      await tester.tap(find.text('Thu ngân'));
+      await tester.pumpAndSettle();
+      expect(find.text(t('editPeriod')), findsOneWidget);
+
+      await tester.tap(find.text(t('revokeRole')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          t('revokeRoleConfirm', {'role': 'Thu ngân', 'name': 'Nguyễn Văn An'}),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(t('revoke')));
+      await tester.pumpAndSettle();
+
+      expect(repo.revokedWorkspaceId, 'ws-Y');
+      expect(repo.revokedId, 'as-3');
+      expect(find.text('Thu ngân'), findsNothing);
+      expect(find.text(t('noTemporaryRoles')), findsOneWidget);
+    });
+
+    testWidgets('vai trò tạm chưa hiệu lực → "Từ dd/MM đến dd/MM"', (
+      tester,
+    ) async {
+      useTallView(tester);
+      final data = StaffRoleAssignmentsModel.fromJson({
+        'effective': const [],
+        'assignments': [
+          temporaryJson(
+            status: 'upcoming',
+            startsAt: DateTime(2026, 12, 20),
+            expiresAt: DateTime(2026, 12, 31, 23, 59, 59),
+          ),
+        ],
+      });
+      await tester.pumpWidget(_buildApp(currentUserId: 'user-Lan', data: data));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('rolesAndPermissions')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(t('startsFromTo', {'from': '20/12', 'to': '31/12'})),
+        findsOneWidget,
+      );
+      expect(find.text(t('noPrimaryRole')), findsOneWidget);
+    });
+
+    Widget buildSheet(
+      _FakeRoleAssignmentRepo repo, {
+      RoleAssignmentModel? assignment,
+    }) {
+      return _wrap(
+        _authProviders('user-Lan'),
+        Scaffold(
+          body: AssignRoleSheet(
+            userId: 'user-An',
+            staffName: 'Nguyễn Văn An',
+            workspaces: const [
+              WorkspaceBriefModel(
+                id: 'ws-X',
+                name: 'Nhà trọ Hoa Sen',
+                code: 'HSEN01',
+              ),
+            ],
+            initialWorkspaceId: 'ws-X',
+            heldRoleIds: const {'role-QL'},
+            catalog: _catalog,
+            assignment: assignment,
+            repository: repo,
+            roleRepository: _FakeRoleRepo(
+              roles: const [
+                RoleModel(id: 'role-QL', workspaceId: 'ws-X', name: 'Quản lý'),
+                RoleModel(
+                  id: 'role-NS',
+                  workspaceId: 'ws-X',
+                  name: 'Phụ trách nhân sự',
+                  permissions: {
+                    'staff': {'view': true, 'create': true},
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('gán tạm: bắt buộc vai trò + đến ngày, ẩn vai trò đang giữ', (
+      tester,
+    ) async {
+      useTallView(tester);
+      final repo = _FakeRoleAssignmentRepo(const StaffRoleAssignmentsModel());
+      await tester.pumpWidget(buildSheet(repo));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(t('assignRole')));
+      await tester.pumpAndSettle();
+      // Vai trò + Đến ngày.
+      expect(find.text(t('validateErrors.fieldRequired')), findsNWidgets(2));
+      expect(repo.assignedData, isNull);
+
+      await tester.tap(
+        find.widgetWithText(AppDropdownField<String>, t('fields.role')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Quản lý'), findsNothing);
+      await tester.tap(find.text('Phụ trách nhân sự'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining(t('viewRolePermissions')), findsOneWidget);
+      expect(find.text(t('validateErrors.fieldRequired')), findsOneWidget);
+    });
+
+    testWidgets('sửa thời hạn: Đến ngày trước Từ ngày → lỗi, không gọi API', (
+      tester,
+    ) async {
+      useTallView(tester);
+      final now = DateTime.now();
+      final repo = _FakeRoleAssignmentRepo(const StaffRoleAssignmentsModel());
+      final assignment = RoleAssignmentModel.fromJson(
+        temporaryJson(
+          status: 'upcoming',
+          startsAt: dateOnly(now.add(const Duration(days: 10))),
+          expiresAt: dateOnly(now.add(const Duration(days: 5))),
+        ),
+      );
+      await tester.pumpWidget(buildSheet(repo, assignment: assignment));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(t('common.saveChanges')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(t('validateErrors.invalidPeriod')), findsOneWidget);
+      expect(repo.periodData, isNull);
+    });
+
+    testWidgets('sửa thời hạn vai trò đã hiệu lực: không gửi Từ ngày, '
+        'Đến ngày = 23:59:59', (tester) async {
+      useTallView(tester);
+      final now = DateTime.now();
+      final end = dateOnly(now.add(const Duration(days: 5)));
+      final repo = _FakeRoleAssignmentRepo(const StaffRoleAssignmentsModel());
+      final assignment = RoleAssignmentModel.fromJson(
+        temporaryJson(
+          startsAt: dateOnly(now.subtract(const Duration(days: 1))),
+          expiresAt: DateTime(end.year, end.month, end.day, 23, 59, 59),
+        ),
+      );
+      await tester.pumpWidget(buildSheet(repo, assignment: assignment));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(t('common.saveChanges')));
+      await tester.pumpAndSettle();
+
+      expect(repo.periodData?['workspaceId'], 'ws-Y');
+      expect(repo.periodData?['id'], 'as-3');
+      expect(repo.periodData?['startsAt'], isNull);
+      expect(
+        repo.periodData?['expiresAt'],
+        DateTime(end.year, end.month, end.day, 23, 59, 59),
+      );
+      expect(repo.periodData?['note'], 'Thay Bình nghỉ phép');
       expect(find.text('home'), findsOneWidget);
     });
   });

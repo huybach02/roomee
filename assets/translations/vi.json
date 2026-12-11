@@ -81,7 +81,15 @@
     "roleName": "Tên vai trò",
     "roleNameHint": "VD: Quản lý, Thu ngân",
     "roleDescription": "Mô tả",
-    "roleDescriptionHint": "Mô tả ngắn về vai trò"
+    "roleDescriptionHint": "Mô tả ngắn về vai trò",
+    "workspace": "Workspace",
+    "role": "Vai trò",
+    "roleSelectHint": "Chọn vai trò",
+    "startsAt": "Từ ngày",
+    "expiresAt": "Đến ngày",
+    "expiresAtHint": "Hết hạn lúc 23:59 ngày này",
+    "assignmentNote": "Ghi chú",
+    "assignmentNoteHint": "VD: Thay Bình nghỉ phép"
   },
   "validateErrors": {
     "fieldRequired": "Vui lòng nhập trường này",
@@ -95,7 +103,8 @@
     "invalidDigits": "Định dạng chữ số không hợp lệ",
     "invalidWorkspaceCode": "Chỉ gồm chữ in hoa (A-Z) và số (0-9)",
     "invalidRoomCode": "Chỉ gồm chữ, số, dấu gạch ngang hoặc gạch dưới",
-    "invalidNumber": "Giá trị số không hợp lệ"
+    "invalidNumber": "Giá trị số không hợp lệ",
+    "invalidPeriod": "Thời gian kết thúc phải sau thời gian bắt đầu"
   },
   "errors": {
     "noInternet": "Không có kết nối Internet. Vui lòng kiểm tra lại mạng.",
@@ -394,5 +403,20 @@
   "discardChangesConfirm": "Bỏ các thay đổi chưa lưu?",
   "discard": "Bỏ thay đổi",
   "roleAssignmentUpdateSuccess": "Cập nhật quyền thành công.",
-  "roleAssignmentResetSuccess": "Đã khôi phục quyền theo vai trò."
+  "roleAssignmentResetSuccess": "Đã khôi phục quyền theo vai trò.",
+  "assignTemporary": "Gán tạm",
+  "assignTemporaryRoleFor": "Gán vai trò tạm cho {name}",
+  "assignRole": "Gán vai trò",
+  "temporary": "Tạm",
+  "temporaryUntil": "Tạm đến {date}",
+  "startsFromTo": "Từ {from} đến {to}",
+  "noTemporaryRoles": "Chưa có vai trò tạm",
+  "editPeriod": "Sửa thời hạn",
+  "viewRolePermissions": "Xem quyền của vai trò",
+  "revoke": "Thu hồi",
+  "revokeRole": "Thu hồi vai trò",
+  "revokeRoleConfirm": "Thu hồi vai trò \"{role}\" của {name}?",
+  "roleAssignmentCreateSuccess": "Gán vai trò thành công.",
+  "roleAssignmentPeriodUpdateSuccess": "Cập nhật thời hạn thành công.",
+  "roleAssignmentRevokeSuccess": "Đã thu hồi vai trò."
 }

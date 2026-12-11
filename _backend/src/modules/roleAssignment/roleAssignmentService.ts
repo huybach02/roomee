@@ -1,7 +1,9 @@
 import { injectable } from "tsyringe";
+import { AppDataSource } from "../../config/data-source.js";
 import { RoleAssignment } from "../../entities/roleAssignment.js";
 import { Workspace } from "../../entities/workspace.js";
 import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
+import { RoleRepository } from "../../repositories/roleRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
 import { PermissionService } from "../../services/permissionService.js";
@@ -15,6 +17,7 @@ import {
   type RolePermissions,
 } from "../../utils/permission.js";
 import {
+  CreateRoleAssignmentDto,
   RoleAssignmentQueryDto,
   UpdateRoleAssignmentDto,
 } from "./roleAssignmentSchema.js";
@@ -59,7 +62,18 @@ export class RoleAssignmentService {
     private workspaceRepository: WorkspaceRepository,
     private workspaceStaffRepository: WorkspaceStaffRepository,
     private permissionService: PermissionService,
+    private roleRepository: RoleRepository,
   ) {}
+
+  /** R4: vai trò tạm phải kết thúc sau khi bắt đầu và sau thời điểm hiện tại. */
+  private assertValidPeriod(startsAt: Date, expiresAt: Date): void {
+    if (
+      expiresAt.getTime() <= startsAt.getTime() ||
+      expiresAt.getTime() <= Date.now()
+    ) {
+      throw AppError.badRequest(t("roleAssignment.invalidPeriod"));
+    }
+  }
 
   private async assertWorkspaceOwner(
     workspaceId: string,
@@ -180,13 +194,130 @@ export class RoleAssignmentService {
     await this.assertWorkspaceOwner(workspaceId, userId, userRole);
     const assignment = await this.getAssignmentOrFail(workspaceId, id);
 
-    assignment.permissions = buildAssignmentPermissions(
-      assignment.role.permissions,
-      dto.permissions,
-    );
+    // Đổi thời hạn: chỉ vai trò tạm (R5).
+    if (dto.startsAt !== undefined || dto.expiresAt !== undefined) {
+      if (assignment.isPrimary) {
+        throw AppError.badRequest(t("roleAssignment.primaryNotAllowed"));
+      }
+      const startsAt = dto.startsAt
+        ? new Date(dto.startsAt)
+        : assignment.startsAt;
+      const expiresAt = dto.expiresAt
+        ? new Date(dto.expiresAt)
+        : (assignment.expiresAt as Date);
+      this.assertValidPeriod(startsAt, expiresAt);
+      assignment.startsAt = startsAt;
+      assignment.expiresAt = expiresAt;
+    }
+
+    if (dto.permissions) {
+      assignment.permissions = buildAssignmentPermissions(
+        assignment.role.permissions,
+        dto.permissions,
+      );
+    }
+    if (dto.note !== undefined) assignment.note = dto.note ?? null;
+
     await this.roleAssignmentRepository.save(assignment);
 
     return this.toItem(assignment);
+  }
+
+  /** Gán vai trò tạm cho nhân sự cùng workspace hoặc workspace khác cùng chủ trọ. */
+  public async createRoleAssignment(
+    workspaceId: string,
+    userId: string,
+    userRole: string,
+    dto: CreateRoleAssignmentDto,
+  ): Promise<RoleAssignmentItem> {
+    const workspace = await this.assertWorkspaceOwner(
+      workspaceId,
+      userId,
+      userRole,
+    );
+
+    // R1
+    const role = await this.roleRepository.findByIdAndWorkspace(
+      dto.roleId,
+      workspaceId,
+    );
+    if (!role) {
+      throw AppError.notFound(t("role.notFound"));
+    }
+
+    // R6
+    if (dto.userId === workspace.userId) {
+      throw AppError.badRequest(t("roleAssignment.ownerNotAllowed"));
+    }
+
+    // R2: nhân sự (chưa xoá) của 1 workspace cùng chủ trọ.
+    const staffs = await this.workspaceStaffRepository.findByUserIds([
+      dto.userId,
+    ]);
+    if (!staffs.some((staff) => staff.workspace.userId === workspace.userId)) {
+      throw AppError.forbidden(t("roleAssignment.userNotInOwnerScope"));
+    }
+
+    // R4
+    const startsAt = dto.startsAt ? new Date(dto.startsAt) : new Date();
+    const expiresAt = new Date(dto.expiresAt);
+    this.assertValidPeriod(startsAt, expiresAt);
+
+    // R3: đang giữ (kể cả là vai trò chính) → trùng.
+    const holding = await this.roleAssignmentRepository.listByWorkspace(
+      workspaceId,
+      { roleId: role.id, userId: dto.userId },
+    );
+    if (holding.length > 0) {
+      throw AppError.conflict(t("roleAssignment.duplicated"));
+    }
+
+    const saved = await AppDataSource.transaction(async (manager) => {
+      // Assignment cùng vai trò đã hết hạn nhưng chưa xoá mềm sẽ chặn unique
+      // index (userId, roleId) → thu hồi trước khi gán lại.
+      const expired = await manager.findBy(RoleAssignment, {
+        userId: dto.userId,
+        roleId: role.id,
+      });
+      if (expired.length > 0) {
+        await manager.softRemove(RoleAssignment, expired);
+      }
+
+      return manager.save(
+        RoleAssignment,
+        manager.create(RoleAssignment, {
+          userId: dto.userId,
+          roleId: role.id,
+          isPrimary: false,
+          permissions: buildAssignmentPermissions(
+            role.permissions,
+            dto.permissions,
+          ),
+          startsAt,
+          expiresAt,
+          note: dto.note ?? null,
+        }),
+      );
+    });
+
+    return this.toItem(await this.getAssignmentOrFail(workspaceId, saved.id));
+  }
+
+  /** Thu hồi vai trò tạm (vai trò chính đổi / bỏ qua form nhân sự). */
+  public async revokeRoleAssignment(
+    workspaceId: string,
+    id: string,
+    userId: string,
+    userRole: string,
+  ): Promise<void> {
+    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
+    const assignment = await this.getAssignmentOrFail(workspaceId, id);
+
+    if (assignment.isPrimary) {
+      throw AppError.badRequest(t("roleAssignment.primaryNotAllowed"));
+    }
+
+    await this.roleAssignmentRepository.softRemove(assignment);
   }
 
   public async resetRoleAssignment(

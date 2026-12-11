@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/features/role/data/models/permission_catalog_model.dart';
 import 'package:roomee/features/role/data/models/role_assignment_model.dart';
 
@@ -9,10 +10,13 @@ class EffectivePermissionCard extends StatelessWidget {
   final List<EffectivePermissionModel> effective;
   final List<PermissionCatalogModel> catalog;
 
+  final Set<String> temporaryWorkspaceIds;
+
   const EffectivePermissionCard({
     super.key,
     required this.effective,
     required this.catalog,
+    this.temporaryWorkspaceIds = const {},
   });
 
   /// "Phòng trọ: Xem · Sửa" — module không có quyền nào thì bỏ qua.
@@ -92,13 +96,26 @@ class EffectivePermissionCard extends StatelessWidget {
               : [
                   for (var i = 0; i < effective.length; i++) ...[
                     if (i > 0) const SizedBox(height: 12),
-                    Text(
-                      effective[i].workspace.name,
-                      style: const TextStyle(
-                        fontSize: FontSizes.standard,
-                        fontWeight: FontWeight.bold,
-                        color: DefaultColors.textPrimary,
-                      ),
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          effective[i].workspace.name,
+                          style: const TextStyle(
+                            fontSize: FontSizes.standard,
+                            fontWeight: FontWeight.bold,
+                            color: DefaultColors.textPrimary,
+                          ),
+                        ),
+                        if (temporaryWorkspaceIds.contains(
+                          effective[i].workspace.id,
+                        ))
+                          AppBadge(
+                            text: t('temporary'),
+                            color: DefaultColors.info,
+                          ),
+                      ],
                     ),
                     ..._buildModuleLines(effective[i]),
                   ],

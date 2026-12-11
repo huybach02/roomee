@@ -24,6 +24,25 @@ abstract class IRoleAssignmentRepository {
   );
 
   Future<RoleAssignmentModel> resetToRole(String workspaceId, String id);
+
+  Future<RoleAssignmentModel> assignTemporary(
+    String workspaceId, {
+    required String userId,
+    required String roleId,
+    required DateTime startsAt,
+    required DateTime expiresAt,
+    String? note,
+  });
+
+  Future<RoleAssignmentModel> updatePeriod(
+    String workspaceId,
+    String id, {
+    DateTime? startsAt,
+    required DateTime expiresAt,
+    String? note,
+  });
+
+  Future<void> revoke(String workspaceId, String id);
 }
 
 class RoleAssignmentRepository implements IRoleAssignmentRepository {
@@ -75,6 +94,53 @@ class RoleAssignmentRepository implements IRoleAssignmentRepository {
       {'permissions': permissions},
     );
     return _requireData(response.data);
+  }
+
+  @override
+  Future<RoleAssignmentModel> assignTemporary(
+    String workspaceId, {
+    required String userId,
+    required String roleId,
+    required DateTime startsAt,
+    required DateTime expiresAt,
+    String? note,
+  }) async {
+    final response = await _remoteDataSource.createRoleAssignment(
+      workspaceId,
+      {
+        'userId': userId,
+        'roleId': roleId,
+        'startsAt': startsAt.toUtc().toIso8601String(),
+        'expiresAt': expiresAt.toUtc().toIso8601String(),
+        'note': note,
+      },
+    );
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<RoleAssignmentModel> updatePeriod(
+    String workspaceId,
+    String id, {
+    DateTime? startsAt,
+    required DateTime expiresAt,
+    String? note,
+  }) async {
+    final response = await _remoteDataSource.updateRoleAssignment(
+      workspaceId,
+      id,
+      {
+        if (startsAt != null) 'startsAt': startsAt.toUtc().toIso8601String(),
+        'expiresAt': expiresAt.toUtc().toIso8601String(),
+        'note': note,
+      },
+    );
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<void> revoke(String workspaceId, String id) async {
+    await _remoteDataSource.deleteRoleAssignment(workspaceId, id);
   }
 
   @override
