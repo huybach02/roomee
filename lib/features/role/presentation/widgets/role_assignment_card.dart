@@ -2,19 +2,27 @@ import 'package:flutter/material.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
+import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/features/role/data/models/permission_catalog_model.dart';
 import 'package:roomee/features/role/data/models/role_assignment_model.dart';
 import 'package:roomee/features/role/presentation/widgets/permission_matrix.dart';
 
-/// Card 1 phân công vai trò: thu gọn = tóm tắt, mở rộng = bảng quyền chỉ xem.
+/// Card 1 phân công vai trò: thu gọn = tóm tắt, mở rộng = bảng quyền chỉ xem
+/// + nút thao tác (chỉ hiện khi truyền callback).
 class RoleAssignmentCard extends StatelessWidget {
   final RoleAssignmentModel assignment;
   final List<PermissionCatalogModel> catalog;
+  final VoidCallback? onCustomize;
+
+  /// Chỉ hiện nút khi assignment có chỉnh riêng.
+  final VoidCallback? onReset;
 
   const RoleAssignmentCard({
     super.key,
     required this.assignment,
     required this.catalog,
+    this.onCustomize,
+    this.onReset,
   });
 
   @override
@@ -28,6 +36,7 @@ class RoleAssignmentCard extends StatelessWidget {
           m.actions.where((a) => selection[m.module]?[a.key] == true).length,
     );
     final note = assignment.note?.trim();
+    final customKeys = assignment.customKeys;
 
     return Container(
       decoration: BoxDecoration(
@@ -62,6 +71,11 @@ class RoleAssignmentCard extends StatelessWidget {
               ),
               if (assignment.isPrimary)
                 AppBadge(text: t('primary'), color: DefaultColors.primary),
+              if (customKeys.isNotEmpty)
+                AppBadge(
+                  text: t('customCount', {'count': '${customKeys.length}'}),
+                  color: DefaultColors.secondary,
+                ),
             ],
           ),
           subtitle: Padding(
@@ -80,6 +94,7 @@ class RoleAssignmentCard extends StatelessWidget {
               catalog: catalog,
               value: selection,
               readOnly: true,
+              customKeys: customKeys,
             ),
             if (note != null && note.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -89,6 +104,24 @@ class RoleAssignmentCard extends StatelessWidget {
                   fontSize: FontSizes.standard,
                   color: DefaultColors.textSecondary,
                 ),
+              ),
+            ],
+            if (onCustomize != null) ...[
+              const SizedBox(height: 12),
+              AppButton(
+                text: t('customizePermissions'),
+                type: AppButtonType.outline,
+                icon: const Icon(Icons.tune_rounded, size: 18),
+                onPressed: onCustomize,
+              ),
+            ],
+            if (onReset != null && customKeys.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              AppButton(
+                text: t('resetToRole'),
+                type: AppButtonType.outline,
+                icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                onPressed: onReset,
               ),
             ],
           ],

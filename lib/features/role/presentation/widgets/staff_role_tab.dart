@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/router/app_router.dart';
+import 'package:roomee/core/screens/loading_screen.dart';
 import 'package:roomee/core/widgets/app_button.dart';
+import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
+import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/features/role/data/models/permission_catalog_model.dart';
 import 'package:roomee/features/role/data/models/role_assignment_model.dart';
 import 'package:roomee/features/role/presentation/bloc/permission_catalog_cubit.dart';
@@ -52,6 +57,32 @@ class _StaffRoleTabState extends State<StaffRoleTab> {
     _load();
     await bloc.stream.firstWhere(
       (s) => s is StaffRoleLoaded || s is StaffRoleFailure,
+    );
+  }
+
+  Future<void> _openCustomize(
+    RoleAssignmentModel assignment,
+    List<PermissionCatalogModel> catalog,
+  ) async {
+    final saved = await context.push<bool>(
+      AppRoutes.assignmentPermission,
+      extra: {'assignment': assignment, 'catalog': catalog},
+    );
+    if (saved == true && mounted) _load();
+  }
+
+  Future<void> _confirmReset(RoleAssignmentModel assignment) async {
+    final confirmed = await AppConfirmDialog.show(
+      context,
+      title: t('resetToRole'),
+      message: t('resetToRoleConfirm', {'role': assignment.roleName}),
+    );
+    if (confirmed != true || !mounted) return;
+    context.read<StaffRoleBloc>().add(
+      StaffRoleResetEvent(
+        workspaceId: assignment.workspace.id,
+        assignmentId: assignment.id,
+      ),
     );
   }
 
@@ -129,7 +160,12 @@ class _StaffRoleTabState extends State<StaffRoleTab> {
           EffectivePermissionCard(effective: data.effective, catalog: catalog),
           _buildSectionTitle(t('primaryRole')),
           if (primary != null)
-            RoleAssignmentCard(assignment: primary, catalog: catalog)
+            RoleAssignmentCard(
+              assignment: primary,
+              catalog: catalog,
+              onCustomize: () => _openCustomize(primary, catalog),
+              onReset: () => _confirmReset(primary),
+            )
           else
             _buildNoPrimaryRole(),
           const SizedBox(height: 24),
@@ -149,13 +185,23 @@ class _StaffRoleTabState extends State<StaffRoleTab> {
           );
         }
         final catalog = catalogState.catalog;
-        return BlocBuilder<StaffRoleBloc, StaffRoleState>(
+        return BlocConsumer<StaffRoleBloc, StaffRoleState>(
+          listener: (context, state) {
+            if (state is StaffRoleActionSuccess) {
+              AppNotification.showSuccess(context, state.message);
+            } else if (state is StaffRoleActionFailure) {
+              AppNotification.showError(context, state.message);
+            }
+          },
           builder: (context, state) {
             if (state is StaffRoleFailure) {
               return _buildError(state.message, _load);
             }
             if (state is StaffRoleLoaded && catalog != null) {
-              return _buildContent(state.data, catalog);
+              return LoadingOverlay(
+                isLoading: state is StaffRoleActionInProgress,
+                child: _buildContent(state.data, catalog),
+              );
             }
             return const Center(
               child: CircularProgressIndicator(color: DefaultColors.primary),

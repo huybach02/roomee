@@ -1,6 +1,7 @@
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/features/role/data/models/role_assignment_model.dart';
+import 'package:roomee/features/role/data/models/role_model.dart';
 import 'package:roomee/features/role/data/role_assignment_remote_datasource.dart';
 
 abstract class IRoleAssignmentRepository {
@@ -15,6 +16,14 @@ abstract class IRoleAssignmentRepository {
     String workspaceId,
     String roleId,
   );
+
+  Future<RoleAssignmentModel> updatePermissions(
+    String workspaceId,
+    String id,
+    RolePermissions permissions,
+  );
+
+  Future<RoleAssignmentModel> resetToRole(String workspaceId, String id);
 }
 
 class RoleAssignmentRepository implements IRoleAssignmentRepository {
@@ -50,6 +59,29 @@ class RoleAssignmentRepository implements IRoleAssignmentRepository {
     final response = await _remoteDataSource.getRoleAssignments(
       workspaceId,
       queryParameters: {'roleId': roleId},
+    );
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<RoleAssignmentModel> updatePermissions(
+    String workspaceId,
+    String id,
+    RolePermissions permissions,
+  ) async {
+    final response = await _remoteDataSource.updateRoleAssignment(
+      workspaceId,
+      id,
+      {'permissions': permissions},
+    );
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<RoleAssignmentModel> resetToRole(String workspaceId, String id) async {
+    final response = await _remoteDataSource.resetRoleAssignment(
+      workspaceId,
+      id,
     );
     return _requireData(response.data);
   }

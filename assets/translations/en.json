@@ -383,5 +383,16 @@
   "deleteRoleAcknowledge": "I understand and still want to delete",
   "andMorePeople": "and {count} more",
   "roleDeletedNoPrimary": "Role deleted. {count} staff member(s) now have no primary role.",
-  "viewStaffs": "View staff"
+  "viewStaffs": "View staff",
+  "customizePermissions": "Customize permissions",
+  "resetToRole": "Restore role defaults",
+  "resetToRoleConfirm": "Drop all custom permissions and restore the defaults of role \"{role}\"?",
+  "customized": "Custom",
+  "customCount": "{count} custom",
+  "customizedHint": "Permissions marked Custom stay unchanged when you edit the shared role.",
+  "discardChangesTitle": "Discard changes?",
+  "discardChangesConfirm": "Discard your unsaved changes?",
+  "discard": "Discard",
+  "roleAssignmentUpdateSuccess": "Permissions updated successfully.",
+  "roleAssignmentResetSuccess": "Permissions restored to the role defaults."
 }

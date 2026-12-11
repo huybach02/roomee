@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/features/role/data/models/permission_catalog_model.dart';
 import 'package:roomee/features/role/data/models/role_model.dart';
 
@@ -16,12 +17,15 @@ class PermissionMatrix extends StatelessWidget {
   final ValueChanged<RolePermissions>? onChanged;
   final bool readOnly;
 
+  final Set<String> customKeys;
+
   const PermissionMatrix({
     super.key,
     required this.catalog,
     required this.value,
     this.onChanged,
     this.readOnly = false,
+    this.customKeys = const {},
   });
 
   /// Trả về bản sao [value] sau khi đổi 1 action, đã áp quy tắc `view`.
@@ -62,6 +66,16 @@ class PermissionMatrix extends StatelessWidget {
 
   bool _isOn(String module, String action) => value[module]?[action] == true;
 
+  Widget _buildCustomBadge(PermissionCatalogModel module, String action) {
+    if (!customKeys.contains('${module.module}.$action')) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: AppBadge(text: t('customized'), color: DefaultColors.secondary),
+    );
+  }
+
   Widget _buildActionRow(
     PermissionCatalogModel module,
     PermissionActionModel a,
@@ -88,6 +102,7 @@ class PermissionMatrix extends StatelessWidget {
                     : DefaultColors.textSecondary,
               ),
             ),
+            _buildCustomBadge(module, a.key),
           ],
         ),
       );
@@ -111,6 +126,7 @@ class PermissionMatrix extends StatelessWidget {
               color: DefaultColors.textPrimary,
             ),
           ),
+          _buildCustomBadge(module, a.key),
         ],
       ),
     );

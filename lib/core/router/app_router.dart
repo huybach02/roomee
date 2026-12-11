@@ -13,10 +13,13 @@ import 'package:roomee/features/auth/presentation/screens/login_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/otp_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/register_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/reset_password_screen.dart';
+import 'package:roomee/features/role/data/models/permission_catalog_model.dart';
+import 'package:roomee/features/role/data/models/role_assignment_model.dart';
 import 'package:roomee/features/role/data/models/role_model.dart';
 import 'package:roomee/features/role/presentation/bloc/permission_catalog_cubit.dart';
 import 'package:roomee/features/role/presentation/bloc/role_bloc.dart';
 import 'package:roomee/features/role/presentation/bloc/staff_role_bloc.dart';
+import 'package:roomee/features/role/presentation/screens/assignment_permission_screen.dart';
 import 'package:roomee/features/role/presentation/screens/detail_role_screen.dart';
 import 'package:roomee/features/role/presentation/screens/role_form_screen.dart';
 import 'package:roomee/features/room/presentation/bloc/room_bloc.dart';
@@ -57,6 +60,7 @@ class AppRoutes {
   static const String staffDetail = '/staff/detail';
   static const String roleForm = '/role/form';
   static const String roleDetail = '/role/detail';
+  static const String assignmentPermission = '/role/assignment-permission';
 }
 
 Page<void> _buildSlidePage(GoRouterState state, Widget child) {
@@ -369,6 +373,20 @@ GoRouter createAppRouter({
                 ),
               ],
               child: DetailRoleScreen(workspaceId: workspaceId, role: role),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.assignmentPermission,
+        name: 'assignmentPermission',
+        pageBuilder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>;
+          return _buildSlidePage(
+            state,
+            AssignmentPermissionScreen(
+              assignment: extra['assignment'] as RoleAssignmentModel,
+              catalog: extra['catalog'] as List<PermissionCatalogModel>,
             ),
           );
         },

@@ -2,7 +2,7 @@
 
 > Phạm vi: CRUD Vai trò, gán Vai trò (chính + tạm — tạm có thể cùng workspace hoặc chéo workspace cùng chủ trọ), chỉnh quyền riêng từng nhân sự, kiểm tra quyền ở Backend + Mobile, cập nhật quyền realtime.
 >
-> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · 🔧 Phase 3 đã code, chờ test thử · ⏳ Phase 4–8 chưa làm. Chi tiết ở mục 13.0.
+> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · 🔧 Phase 3 đã code, chờ test thử · 🔧 Phase 4 đã code, chờ test thử · ⏳ Phase 5–8 chưa làm. Chi tiết ở mục 13.0.
 >
 > 👉 **Làm việc theo mục 13** (lộ trình từng Phase, mỗi Phase gồm cả BE + Mobile, test và review được ngay). Mục 6–11 là đặc tả kỹ thuật để tra cứu.
 
@@ -1622,7 +1622,7 @@ Seed: bổ sung vào `UserSeeder` (hoặc seeder mới `RolePermissionSeeder`) �
 | 1 | CRUD Vai trò | Chủ trọ tạo / sửa / xoá vai trò, tick quyền theo catalog | — | ✅ Xong |
 | 2 | Gán vai trò chính + tab "Vai trò & quyền" (chỉ xem) | Chọn vai trò khi tạo/sửa nhân sự; xem vai trò + quyền thực tế của nhân sự; sửa vai trò → quyền nhân sự đổi theo | 1 | 🔧 Đã code, chờ test thử |
 | 3 | Xoá vai trò đang có người giữ | Popup cảnh báo + tick xác nhận → xoá + tự thu hồi | 2 | 🔧 Đã code, chờ test thử |
-| 4 | Chỉnh quyền riêng | Chỉnh quyền riêng 1 nhân sự, khôi phục theo vai trò; sửa vai trò vẫn giữ phần chỉnh riêng | 2 | ⏳ Chưa làm |
+| 4 | Chỉnh quyền riêng | Chỉnh quyền riêng 1 nhân sự, khôi phục theo vai trò; sửa vai trò vẫn giữ phần chỉnh riêng | 2 | 🔧 Đã code, chờ test thử |
 | 5 | Vai trò tạm | Gán tạm (cùng / khác workspace), sửa thời hạn, thu hồi | 2 | ⏳ Chưa làm |
 | 6 | Áp dụng phân quyền | **Nhân sự đăng nhập dùng app đúng theo quyền** (BE chặn API, Mobile ẩn/hiện menu, nút) | 2 (nên xong 3–5) | ⏳ Chưa làm |
 | 7 | Realtime phân quyền + tự hết hạn | Thu hồi/cấp quyền → nhân sự cập nhật ngay; vai trò tạm tự bắt đầu/hết hạn | 6 | ⏳ Chưa làm |
@@ -1838,6 +1838,22 @@ Phase 1 ──► Phase 2 ──┬──► Phase 3
 | 3 | i18n | 11.6 |
 
 **Test thử:** U3–U6; sau đó sửa vai trò chung → phần đã chỉnh riêng của An **giữ nguyên**, phần còn lại đổi theo (đúng bảng 5.5, 5.6).
+
+**Ghi chú triển khai (khác / bổ sung so với đặc tả)**
+
+| Hạng mục | Thực tế |
+|---|---|
+| Repository | Thêm `findByIdAndWorkspace(id, workspaceId)` (dùng `holdingQuery`: assignment đã hết hạn / vai trò đã xoá → `404 roleAssignment.notFound`) |
+| `PUT /role-assignments/:id` | Phase 4 chỉ nhận `{ permissions }` (**bắt buộc**). Phase 5 mở rộng `startsAt?`, `expiresAt?`, `note?` và đổi `permissions` thành optional. Chưa `invalidate` cache / emit `permission` (Phase 6–7) |
+| `POST /:id/reset` | `buildAssignmentPermissions(role.permissions)`, trả assignment như `GET /:id` |
+| i18n BE | Mới thêm `roleAssignment.updated/reset/notFound`. Các key còn lại của 8.8 để Phase 5 |
+| Mobile — data | `IRoleAssignmentRepository.updatePermissions(workspaceId, id, permissions)`, `resetToRole(workspaceId, id)`; `workspaceId` = `assignment.workspace.id`. Mobile chưa dùng `GET /:id` (màn chỉnh quyền nhận `assignment` từ card) |
+| Mobile — màn chỉnh quyền | `AssignmentPermissionScreen` (route `AppRoutes.assignmentPermission`, `extra: { assignment, catalog }`) gọi thẳng repository, `LoadingOverlay`, lưu xong `pop(true)` → tab tải lại. "Riêng" tính trên máy theo catalog; `PopScope` hỏi "Bỏ thay đổi?" khi có thay đổi chưa lưu |
+| Mobile — khôi phục | Có thêm **dialog xác nhận** trước khi khôi phục (đặc tả không ghi). `StaffRoleBloc` thêm `StaffRoleResetEvent` + state `StaffRoleActionInProgress/Success/Failure` (đều kế thừa `StaffRoleLoaded` để tab giữ nội dung; Phase 5 dùng lại cho gán tạm / thu hồi) |
+| Mobile — widget | `PermissionMatrix.customKeys` → `AppBadge` "Chỉnh riêng" (màu `secondary`) ở cả chế độ chỉ xem và sửa. `RoleAssignmentCard`: badge "N riêng", nút "Chỉnh quyền riêng" / "Khôi phục theo vai trò" chỉ hiện khi truyền callback (nút khôi phục chỉ khi có `customKeys`) |
+| Mobile — i18n | `customizePermissions`, `resetToRole`, `resetToRoleConfirm`, `customized`, `customCount`, `customizedHint`, `discardChangesTitle`, `discardChangesConfirm`, `discard`, `roleAssignmentUpdateSuccess`, `roleAssignmentResetSuccess` |
+| Test | `test/features/role/staff_role_test.dart` nhóm "Chỉnh quyền riêng (Phase 4)": badge "N riêng" + khôi phục (gọi đúng `workspaceId`/`id`, tab tải lại), ẩn nút khôi phục khi không có chỉnh riêng, badge Riêng tính lại khi tick + body gửi đi, dialog bỏ thay đổi, back không hỏi khi chưa đổi |
+| Verify | `npm run typecheck` ✅ · script nháp `buildAssignmentPermissions` khớp bảng 5.6 ✅ · `flutter analyze` ✅ · `flutter test` ✅ (219 test). Chưa chạy "Test thử" trên app |
 
 ---
 

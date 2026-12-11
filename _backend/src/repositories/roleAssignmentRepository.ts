@@ -30,6 +30,16 @@ export class RoleAssignmentRepository extends Repository<RoleAssignment> {
       .getMany();
   }
 
+  public async findByIdAndWorkspace(
+    id: string,
+    workspaceId: string,
+  ): Promise<RoleAssignment | null> {
+    return this.holdingQuery()
+      .andWhere("assignment.id = :id", { id })
+      .andWhere("role.workspaceId = :workspaceId", { workspaceId })
+      .getOne();
+  }
+
   /** Số người đang giữ (chưa xoá, chưa hết hạn) theo từng vai trò. */
   public async countActiveByRoles(
     roleIds: string[],

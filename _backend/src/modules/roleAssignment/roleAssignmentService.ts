@@ -8,12 +8,16 @@ import { PermissionService } from "../../services/permissionService.js";
 import { UserRole } from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
-import type {
-  AssignmentPermissions,
-  PermissionKey,
-  RolePermissions,
+import {
+  buildAssignmentPermissions,
+  type AssignmentPermissions,
+  type PermissionKey,
+  type RolePermissions,
 } from "../../utils/permission.js";
-import { RoleAssignmentQueryDto } from "./roleAssignmentSchema.js";
+import {
+  RoleAssignmentQueryDto,
+  UpdateRoleAssignmentDto,
+} from "./roleAssignmentSchema.js";
 
 interface WorkspaceBrief {
   id: string;
@@ -142,6 +146,64 @@ export class RoleAssignmentService {
       .filter((entry) => entry.permissions.length > 0);
 
     return { effective, assignments: items };
+  }
+
+  private async getAssignmentOrFail(
+    workspaceId: string,
+    id: string,
+  ): Promise<RoleAssignment> {
+    const assignment =
+      await this.roleAssignmentRepository.findByIdAndWorkspace(id, workspaceId);
+    if (!assignment) {
+      throw AppError.notFound(t("roleAssignment.notFound"));
+    }
+    return assignment;
+  }
+
+  public async getRoleAssignmentById(
+    workspaceId: string,
+    id: string,
+    userId: string,
+    userRole: string,
+  ): Promise<RoleAssignmentItem> {
+    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
+    return this.toItem(await this.getAssignmentOrFail(workspaceId, id));
+  }
+
+  public async updateRoleAssignment(
+    workspaceId: string,
+    id: string,
+    userId: string,
+    userRole: string,
+    dto: UpdateRoleAssignmentDto,
+  ): Promise<RoleAssignmentItem> {
+    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
+    const assignment = await this.getAssignmentOrFail(workspaceId, id);
+
+    assignment.permissions = buildAssignmentPermissions(
+      assignment.role.permissions,
+      dto.permissions,
+    );
+    await this.roleAssignmentRepository.save(assignment);
+
+    return this.toItem(assignment);
+  }
+
+  public async resetRoleAssignment(
+    workspaceId: string,
+    id: string,
+    userId: string,
+    userRole: string,
+  ): Promise<RoleAssignmentItem> {
+    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
+    const assignment = await this.getAssignmentOrFail(workspaceId, id);
+
+    assignment.permissions = buildAssignmentPermissions(
+      assignment.role.permissions,
+    );
+    await this.roleAssignmentRepository.save(assignment);
+
+    return this.toItem(assignment);
   }
 
   /** Ai đang giữ vai trò của workspace này (dùng cho chi tiết vai trò). */

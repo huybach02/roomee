@@ -105,6 +105,11 @@
     "deletedWithRevoke": "Role deleted and {count} assignment(s) revoked.",
     "inUse": "This role is assigned to {count} staff member(s)."
   },
+  "roleAssignment": {
+    "updated": "Permissions updated successfully.",
+    "reset": "Permissions restored to the role defaults.",
+    "notFound": "The role assignment was not found."
+  },
   "permission": {
     "modules": {
       "room": "Rooms",

@@ -383,5 +383,16 @@
   "deleteRoleAcknowledge": "Tôi hiểu và vẫn muốn xóa",
   "andMorePeople": "và {count} người khác",
   "roleDeletedNoPrimary": "Đã xóa vai trò. {count} nhân sự hiện chưa có vai trò chính.",
-  "viewStaffs": "Xem nhân sự"
+  "viewStaffs": "Xem nhân sự",
+  "customizePermissions": "Chỉnh quyền riêng",
+  "resetToRole": "Khôi phục theo vai trò",
+  "resetToRoleConfirm": "Bỏ mọi quyền chỉnh riêng và đưa quyền về đúng vai trò \"{role}\"?",
+  "customized": "Chỉnh riêng",
+  "customCount": "{count} riêng",
+  "customizedHint": "Các ô đánh dấu Chỉnh riêng sẽ không thay đổi khi bạn sửa vai trò chung.",
+  "discardChangesTitle": "Bỏ thay đổi?",
+  "discardChangesConfirm": "Bỏ các thay đổi chưa lưu?",
+  "discard": "Bỏ thay đổi",
+  "roleAssignmentUpdateSuccess": "Cập nhật quyền thành công.",
+  "roleAssignmentResetSuccess": "Đã khôi phục quyền theo vai trò."
 }

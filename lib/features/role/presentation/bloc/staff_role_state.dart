@@ -24,3 +24,19 @@ class StaffRoleFailure extends StaffRoleState {
 
   const StaffRoleFailure(this.message);
 }
+
+class StaffRoleActionInProgress extends StaffRoleLoaded {
+  const StaffRoleActionInProgress(super.data);
+}
+
+class StaffRoleActionSuccess extends StaffRoleLoaded {
+  final String message;
+
+  const StaffRoleActionSuccess(super.data, this.message);
+}
+
+class StaffRoleActionFailure extends StaffRoleLoaded {
+  final String message;
+
+  const StaffRoleActionFailure(super.data, this.message);
+}

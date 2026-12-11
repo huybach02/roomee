@@ -105,6 +105,11 @@
     "deletedWithRevoke": "Đã xóa vai trò và thu hồi {count} phân công.",
     "inUse": "Vai trò đang được gán cho {count} nhân sự."
   },
+  "roleAssignment": {
+    "updated": "Cập nhật quyền thành công.",
+    "reset": "Đã khôi phục quyền theo vai trò.",
+    "notFound": "Không tìm thấy phân công vai trò."
+  },
   "permission": {
     "modules": {
       "room": "Phòng trọ",

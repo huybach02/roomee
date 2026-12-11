@@ -17,6 +17,8 @@ import 'package:roomee/features/role/data/role_assignment_repository.dart';
 import 'package:roomee/features/role/data/role_repository.dart';
 import 'package:roomee/features/role/presentation/bloc/permission_catalog_cubit.dart';
 import 'package:roomee/features/role/presentation/bloc/staff_role_bloc.dart';
+import 'package:roomee/features/role/presentation/screens/assignment_permission_screen.dart';
+import 'package:roomee/features/role/presentation/widgets/permission_matrix.dart';
 import 'package:roomee/features/staff/data/staff_repository.dart';
 import 'package:roomee/features/staff/presentation/bloc/staff_bloc.dart';
 import 'package:roomee/features/staff/presentation/screens/detail_staff_screen.dart';
@@ -74,9 +76,30 @@ final _primaryJson = <String, dynamic>{
 };
 
 class _FakeRoleAssignmentRepo implements IRoleAssignmentRepository {
-  final StaffRoleAssignmentsModel data;
+  StaffRoleAssignmentsModel data;
+  RolePermissions? updatedPermissions;
+  String? resetWorkspaceId;
+  String? resetId;
 
   _FakeRoleAssignmentRepo(this.data);
+
+  @override
+  Future<RoleAssignmentModel> updatePermissions(
+    String workspaceId,
+    String id,
+    RolePermissions permissions,
+  ) async {
+    updatedPermissions = permissions;
+    return RoleAssignmentModel.fromJson(_primaryJson);
+  }
+
+  @override
+  Future<RoleAssignmentModel> resetToRole(String workspaceId, String id) async {
+    resetWorkspaceId = workspaceId;
+    resetId = id;
+    data = const StaffRoleAssignmentsModel();
+    return RoleAssignmentModel.fromJson(_primaryJson);
+  }
 
   @override
   Future<StaffRoleAssignmentsModel> getStaffRoleAssignments(
@@ -212,11 +235,14 @@ Widget _wrap(List<BlocProvider> providers, Widget screen) {
 Widget _buildApp({
   required String currentUserId,
   required StaffRoleAssignmentsModel data,
+  _FakeRoleAssignmentRepo? repository,
 }) {
   return _wrap([
     ..._authProviders(currentUserId),
     BlocProvider<StaffRoleBloc>(
-      create: (_) => StaffRoleBloc(repository: _FakeRoleAssignmentRepo(data)),
+      create: (_) => StaffRoleBloc(
+        repository: repository ?? _FakeRoleAssignmentRepo(data),
+      ),
     ),
     BlocProvider<PermissionCatalogCubit>(
       create: (_) =>
@@ -380,6 +406,164 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(staffRepo.createdData?['roleId'], 'role-QL');
+    });
+  });
+
+  group('Chỉnh quyền riêng (Phase 4)', () {
+    // Màn hình cao để mọi nút nằm trong viewport, không cần cuộn.
+    void useTallView(WidgetTester tester) {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    final primaryData = StaffRoleAssignmentsModel.fromJson({
+      'effective': const [],
+      'assignments': [_primaryJson],
+    });
+
+    testWidgets('card: badge "N riêng", nút Chỉnh quyền riêng + Khôi phục', (
+      tester,
+    ) async {
+      useTallView(tester);
+      final repo = _FakeRoleAssignmentRepo(primaryData);
+      await tester.pumpWidget(
+        _buildApp(
+          currentUserId: 'user-Lan',
+          data: primaryData,
+          repository: repo,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('rolesAndPermissions')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(t('customCount', {'count': '1'})), findsOneWidget);
+
+      await tester.tap(find.text('Quản lý'));
+      await tester.pumpAndSettle();
+      // Bảng quyền chỉ xem: room.delete gắn badge "Chỉnh riêng".
+      expect(find.text(t('customized')), findsOneWidget);
+      expect(find.byType(Checkbox), findsNothing);
+
+      final reset = find.text(t('resetToRole'));
+      expect(find.text(t('customizePermissions')), findsOneWidget);
+      await tester.tap(reset);
+      await tester.pumpAndSettle();
+      // Dialog xác nhận → đồng ý.
+      await tester.tap(find.text(t('confirm')));
+      await tester.pumpAndSettle();
+
+      expect(repo.resetWorkspaceId, 'ws-X');
+      expect(repo.resetId, 'as-1');
+      expect(find.text(t('noPrimaryRole')), findsOneWidget);
+    });
+
+    testWidgets('card không có chỉnh riêng → ẩn nút Khôi phục', (tester) async {
+      useTallView(tester);
+      final json = Map<String, dynamic>.from(_primaryJson);
+      final perms = Map<String, dynamic>.from(json['permissions'] as Map);
+      perms['room'] = {
+        ...perms['room'] as Map<String, dynamic>,
+        'delete': _state(true),
+      };
+      json['permissions'] = perms;
+      final data = StaffRoleAssignmentsModel.fromJson({
+        'effective': const [],
+        'assignments': [json],
+      });
+
+      await tester.pumpWidget(_buildApp(currentUserId: 'user-Lan', data: data));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('rolesAndPermissions')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Quản lý'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(t('customCount', {'count': '1'})), findsNothing);
+      expect(find.text(t('customized')), findsNothing);
+      expect(find.text(t('customizePermissions')), findsOneWidget);
+      expect(find.text(t('resetToRole')), findsNothing);
+    });
+
+    Widget buildScreen(_FakeRoleAssignmentRepo repo) {
+      return _wrap(
+        _authProviders('user-Lan'),
+        AssignmentPermissionScreen(
+          assignment: RoleAssignmentModel.fromJson(_primaryJson),
+          catalog: _catalog,
+          repository: repo,
+        ),
+      );
+    }
+
+    Finder actionCheckbox(int moduleIndex, String label) => find
+        .descendant(
+          of: find.byType(PermissionMatrix),
+          matching: find.widgetWithText(InkWell, label),
+        )
+        .at(moduleIndex);
+
+    testWidgets('badge Riêng tính lại ngay khi tick, Lưu gửi dạng boolean', (
+      tester,
+    ) async {
+      useTallView(tester);
+      final repo = _FakeRoleAssignmentRepo(primaryData);
+      await tester.pumpWidget(buildScreen(repo));
+      await tester.pumpAndSettle();
+
+      expect(find.text(t('customized')), findsOneWidget); // room.delete
+
+      // Tick staff.delete (khác vai trò) → thêm 1 badge.
+      await tester.tap(actionCheckbox(1, 'Xoá'));
+      await tester.pumpAndSettle();
+      expect(find.text(t('customized')), findsNWidgets(2));
+
+      // Tick lại room.delete (trùng vai trò) → hết riêng.
+      await tester.tap(actionCheckbox(0, 'Xoá'));
+      await tester.pumpAndSettle();
+      expect(find.text(t('customized')), findsOneWidget);
+
+      final save = find.text(t('common.saveChanges'));
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(repo.updatedPermissions?['room']?['delete'], isTrue);
+      expect(repo.updatedPermissions?['staff']?['delete'], isTrue);
+      expect(find.text('home'), findsOneWidget);
+    });
+
+    testWidgets('rời màn khi chưa lưu → dialog bỏ thay đổi', (tester) async {
+      useTallView(tester);
+      await tester.pumpWidget(
+        buildScreen(_FakeRoleAssignmentRepo(primaryData)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(actionCheckbox(1, 'Xoá'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
+      await tester.pumpAndSettle();
+
+      expect(find.text(t('discardChangesConfirm')), findsOneWidget);
+      await tester.tap(find.text(t('discard')));
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+    });
+
+    testWidgets('chưa đổi gì → back không hỏi', (tester) async {
+      useTallView(tester);
+      await tester.pumpWidget(
+        buildScreen(_FakeRoleAssignmentRepo(primaryData)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
+      await tester.pumpAndSettle();
+
+      expect(find.text(t('discardChangesConfirm')), findsNothing);
+      expect(find.text('home'), findsOneWidget);
     });
   });
 }

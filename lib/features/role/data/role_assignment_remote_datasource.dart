@@ -27,4 +27,29 @@ class RoleAssignmentRemoteDataSource extends BaseService {
           .toList(),
     );
   }
+
+  Future<ApiResponse<RoleAssignmentModel>> updateRoleAssignment(
+    String workspaceId,
+    String id,
+    Map<String, dynamic> data,
+  ) {
+    return putData<RoleAssignmentModel>(
+      '/workspaces/$workspaceId/role-assignments',
+      id: id,
+      data: data,
+      fromJsonT: (json) =>
+          RoleAssignmentModel.fromJson(json as Map<String, dynamic>),
+    );
+  }
+
+  Future<ApiResponse<RoleAssignmentModel>> resetRoleAssignment(
+    String workspaceId,
+    String id,
+  ) {
+    return postData<RoleAssignmentModel>(
+      '/workspaces/$workspaceId/role-assignments/$id/reset',
+      fromJsonT: (json) =>
+          RoleAssignmentModel.fromJson(json as Map<String, dynamic>),
+    );
+  }
 }

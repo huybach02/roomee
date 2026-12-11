@@ -2,6 +2,8 @@ import { Request, Response, NextFunction } from "express";
 import { injectable } from "tsyringe";
 import { RoleAssignmentService } from "./roleAssignmentService.js";
 import {
+  UpdateRoleAssignmentDto,
+  roleAssignmentParamSchema,
   roleAssignmentQuerySchema,
   roleAssignmentWorkspaceParamSchema,
   staffRoleAssignmentParamSchema,
@@ -50,6 +52,65 @@ export class RoleAssignmentController {
         req.user?.role ?? "",
       );
       CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public getRoleAssignmentById = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = roleAssignmentParamSchema.parse(req.params);
+      const result = await this.roleAssignmentService.getRoleAssignmentById(
+        workspaceId,
+        id,
+        req.user?.sub as string,
+        req.user?.role ?? "",
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public updateRoleAssignment = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = roleAssignmentParamSchema.parse(req.params);
+      const dto = req.body as UpdateRoleAssignmentDto;
+      const result = await this.roleAssignmentService.updateRoleAssignment(
+        workspaceId,
+        id,
+        req.user?.sub as string,
+        req.user?.role ?? "",
+        dto,
+      );
+      CustomResponse.success(res, result, t("roleAssignment.updated"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public resetRoleAssignment = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = roleAssignmentParamSchema.parse(req.params);
+      const result = await this.roleAssignmentService.resetRoleAssignment(
+        workspaceId,
+        id,
+        req.user?.sub as string,
+        req.user?.role ?? "",
+      );
+      CustomResponse.success(res, result, t("roleAssignment.reset"));
     } catch (error) {
       next(error);
     }
