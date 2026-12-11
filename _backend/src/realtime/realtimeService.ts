@@ -1,7 +1,6 @@
 import { Server } from "socket.io";
 import { singleton } from "tsyringe";
-import { WorkspaceRepository } from "../repositories/workspaceRepository.js";
-import { WorkspaceStaffRepository } from "../repositories/workspaceStaffRepository.js";
+import { PermissionService } from "../services/permissionService.js";
 import { RequestContext } from "../utils/requestContext.js";
 import { Rooms } from "./realtimeRooms.js";
 import {
@@ -26,10 +25,7 @@ let ioInstance: TypedSocketServer | null = null;
  */
 @singleton()
 export class RealtimeService {
-  constructor(
-    private workspaceRepository: WorkspaceRepository,
-    private workspaceStaffRepository: WorkspaceStaffRepository,
-  ) {}
+  constructor(private permissionService: PermissionService) {}
 
   /**
    * Gắn hoặc gỡ instance Socket.io Server đang hoạt động.
@@ -109,27 +105,16 @@ export class RealtimeService {
   }
 
   /**
-   * Nguồn tính room duy nhất cho user: user:{id} + các ws:{id} mà user sở hữu.
+   * Nguồn tính room duy nhất cho user: user:{id} + ws:{id} của mọi workspace user truy cập được
+   * (sở hữu, nhân sự đang làm việc, hoặc có vai trò tạm còn hiệu lực).
    */
   public async resolveRooms(userId: string): Promise<string[]> {
-    const [workspaces, staffWorkspaceIds] = await Promise.all([
-      this.workspaceRepository
-        .createQueryBuilder("workspace")
-        .select(["workspace.id"])
-        .where("workspace.userId = :userId", { userId })
-        .andWhere("workspace.deletedAt IS NULL")
-        .getMany(),
-      this.workspaceStaffRepository.findWorkspaceIdsByUser(userId),
-    ]);
-
-    const workspaceIds = new Set([
-      ...workspaces.map((workspace) => workspace.id),
-      ...staffWorkspaceIds,
-    ]);
+    const permissionMap =
+      await this.permissionService.getUserPermissions(userId);
 
     return [
       Rooms.user(userId),
-      ...Array.from(workspaceIds).map((workspaceId) =>
+      ...Object.keys(permissionMap).map((workspaceId) =>
         Rooms.workspace(workspaceId),
       ),
     ];

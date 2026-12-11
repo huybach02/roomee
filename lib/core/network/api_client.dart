@@ -15,6 +15,7 @@ class ApiClient {
     String? baseUrl,
     FlutterSecureStorage? secureStorage,
     void Function()? onUnauthorized,
+    void Function()? onForbidden,
     void Function()? onNetworkError,
     void Function()? onNetworkRestored,
     String? Function()? getSocketId,
@@ -36,6 +37,7 @@ class ApiClient {
       final authInterceptor = AuthInterceptor(
         secureStorage: secureStorage,
         onUnauthorized: onUnauthorized,
+        onForbidden: onForbidden,
         onNetworkError: onNetworkError,
         onNetworkRestored: onNetworkRestored,
         clientDio: _dio,
@@ -67,6 +69,7 @@ class ApiClient {
     String? baseUrl,
     FlutterSecureStorage? secureStorage,
     void Function()? onUnauthorized,
+    void Function()? onForbidden,
     void Function()? onNetworkError,
     void Function()? onNetworkRestored,
     String? Function()? getSocketId,
@@ -75,6 +78,7 @@ class ApiClient {
         baseUrl != null ||
         secureStorage != null ||
         onUnauthorized != null ||
+        onForbidden != null ||
         onNetworkError != null ||
         onNetworkRestored != null ||
         getSocketId != null) {
@@ -83,6 +87,7 @@ class ApiClient {
         baseUrl: baseUrl,
         secureStorage: secureStorage,
         onUnauthorized: onUnauthorized,
+        onForbidden: onForbidden,
         onNetworkError: onNetworkError,
         onNetworkRestored: onNetworkRestored,
         getSocketId: getSocketId,

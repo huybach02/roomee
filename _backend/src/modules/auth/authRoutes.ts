@@ -87,6 +87,11 @@ export class AuthRoutes {
       authMiddleware,
       this.authController.getMe,
     );
+    this.router.get(
+      "/me/permissions",
+      authMiddleware,
+      this.authController.getMyPermissions,
+    );
   }
 }
 

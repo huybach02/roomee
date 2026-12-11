@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart' show CupertinoPage;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:roomee/core/permission/permission_route_guard.dart';
 import 'package:roomee/core/screens/home_screen.dart';
 import 'package:roomee/core/screens/landlord_screen.dart';
 import 'package:roomee/core/screens/tenant_screen.dart';
@@ -74,6 +75,7 @@ GoRouter createAppRouter({
   return GoRouter(
     navigatorKey: navigatorKey,
     initialLocation: initialLocation,
+    redirect: permissionRedirect,
     routes: [
       GoRoute(
         path: AppRoutes.welcome,

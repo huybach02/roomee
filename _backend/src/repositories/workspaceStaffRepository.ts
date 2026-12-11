@@ -26,21 +26,9 @@ export class WorkspaceStaffRepository extends Repository<WorkspaceStaff> {
       .getOne();
   }
 
-  public async hasWorkspaceAccess(
-    workspaceId: string,
-    userId: string,
-  ): Promise<boolean> {
-    return this.createQueryBuilder("staff")
-      .where("staff.workspaceId = :workspaceId", { workspaceId })
-      .andWhere("staff.userId = :userId", { userId })
-      .andWhere("staff.employeeStatus IN (:...statuses)", {
-        statuses: ACTIVE_STAFF_STATUSES,
-      })
-      .getExists();
-  }
-
   public async findWorkspaceIdsByUser(userId: string): Promise<string[]> {
     const staffs = await this.createQueryBuilder("staff")
+      .innerJoin("staff.workspace", "workspace")
       .select(["staff.workspaceId"])
       .where("staff.userId = :userId", { userId })
       .andWhere("staff.employeeStatus IN (:...statuses)", {

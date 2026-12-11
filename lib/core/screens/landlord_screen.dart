@@ -5,6 +5,9 @@ import 'package:roomee/core/bloc/active_workspace/active_workspace_cubit.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/permission/permission_cubit.dart';
+import 'package:roomee/core/permission/permission_extension.dart';
+import 'package:roomee/core/permission/permission_keys.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_button.dart';
@@ -48,18 +51,21 @@ class _LandlordScreenState extends State<LandlordScreen> {
       labelKey: 'sidebarRooms',
       icon: Icons.meeting_room_outlined,
       activeIcon: Icons.meeting_room,
+      requiredPermission: Perm.roomView,
     ),
     AppSidebarItem(
       key: _staffModuleKey,
       labelKey: 'sidebarStaff',
       icon: Icons.badge_outlined,
       activeIcon: Icons.badge,
+      requiredPermission: Perm.staffView,
     ),
     AppSidebarItem(
       key: _rolesModuleKey,
       labelKey: 'roles',
       icon: Icons.admin_panel_settings_outlined,
       activeIcon: Icons.admin_panel_settings,
+      ownerOnly: true,
     ),
   ];
 
@@ -67,19 +73,23 @@ class _LandlordScreenState extends State<LandlordScreen> {
   int _selectedIndex = 0;
   String _activeModuleKey = _statisticsModuleKey;
 
+  /// Lọc theo quyền tại workspace đang chọn. Thống kê luôn hiện.
+  /// Chưa chọn workspace → giữ đủ mục (mỗi mục tự hiện "Chọn khu trọ").
   List<AppSidebarItem> get _visibleSidebarItems {
-    final authState = context.read<AuthBloc>().state;
-    final isStaff =
-        authState is Authenticated &&
-        authState.user?.role == UserRole.staff;
-    if (!isStaff) return _sidebarItems;
-    return _sidebarItems
-        .where(
-          (item) => item.key != _staffModuleKey && item.key != _rolesModuleKey,
-        )
-        .toList();
+    final activeWsId = context
+        .read<ActiveWorkspaceCubit>()
+        .state
+        .activeWorkspace
+        ?.id;
+    if (activeWsId == null) return _sidebarItems;
+    return _sidebarItems.where((item) {
+      if (item.ownerOnly) return context.isWorkspaceOwnerOf(activeWsId);
+      final permission = item.requiredPermission;
+      return permission == null || context.can(permission);
+    }).toList();
   }
 
+  /// Mục đang mở bị ẩn (vd. vừa mất quyền) → hiển thị Thống kê.
   AppSidebarItem get _activeSidebarItem => _visibleSidebarItems.firstWhere(
     (item) => item.key == _activeModuleKey,
     orElse: () => _sidebarItems.first,
@@ -258,8 +268,30 @@ class _LandlordScreenState extends State<LandlordScreen> {
     );
   }
 
+  /// Nhân sự chưa có quyền nào ở workspace đang chọn → thông báo thay cho Thống kê.
+  Widget _buildStatisticsTab(ActiveWorkspaceState wsState) {
+    final activeWsId = wsState.activeWorkspace?.id;
+    final permissionState = context.read<PermissionCubit>().state;
+    final workspacePermission = permissionState.byWorkspace[activeWsId];
+    final hasNoPermission =
+        activeWsId != null &&
+        permissionState.isLoaded &&
+        !(workspacePermission?.isOwner ?? false) &&
+        (workspacePermission?.permissions.isEmpty ?? true);
+
+    if (hasNoPermission) {
+      return AppEmptyState(
+        icon: Icons.lock_outline_rounded,
+        title: t('noPermissionInWorkspace'),
+        subtitle: t('noPermissionInWorkspaceSubtitle'),
+      );
+    }
+
+    return _buildPlaceholderTab('sidebarStatistics', Icons.analytics_outlined);
+  }
+
   Widget _buildModuleContent(ActiveWorkspaceState wsState) {
-    switch (_activeModuleKey) {
+    switch (_activeSidebarItem.key) {
       case _roomsModuleKey:
         return _buildRoomsTab(wsState);
       case _staffModuleKey:
@@ -268,10 +300,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
         return _buildRolesTab(wsState);
       case _statisticsModuleKey:
       default:
-        return _buildPlaceholderTab(
-          'sidebarStatistics',
-          Icons.analytics_outlined,
-        );
+        return _buildStatisticsTab(wsState);
     }
   }
 
@@ -455,13 +484,15 @@ class _LandlordScreenState extends State<LandlordScreen> {
   Widget build(BuildContext context) {
     final activeWsState = context.watch<ActiveWorkspaceCubit>().state;
 
+    context.watch<PermissionCubit>();
+
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: DefaultColors.white,
       drawer: _selectedIndex == 2
           ? AppSidebar(
               items: _visibleSidebarItems,
-              selectedKey: _activeModuleKey,
+              selectedKey: _activeSidebarItem.key,
               onSelected: _onSidebarItemSelected,
             )
           : null,

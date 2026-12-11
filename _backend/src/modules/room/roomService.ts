@@ -1,14 +1,11 @@
 import { injectable } from "tsyringe";
 import { Room } from "../../entities/room.js";
-import { Workspace } from "../../entities/workspace.js";
 import { RoomRepository } from "../../repositories/roomRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
-import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
 import {
   ImageEntityType,
   ROOM_CODE_MAX_LENGTH,
   RoomStatus,
-  UserRole,
 } from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
@@ -56,36 +53,9 @@ export class RoomService {
   constructor(
     private roomRepository: RoomRepository,
     private workspaceRepository: WorkspaceRepository,
-    private workspaceStaffRepository: WorkspaceStaffRepository,
     private imageService: ImageService,
     private realtimeService: RealtimeService,
   ) {}
-
-  private async assertWorkspaceAccess(
-    workspaceId: string,
-    userId: string,
-    userRole: string,
-  ): Promise<Workspace> {
-    const workspace = await this.workspaceRepository.findOneBy({
-      id: workspaceId,
-    });
-
-    if (!workspace) {
-      throw AppError.notFound(t("workspace.notFound"));
-    }
-
-    if (userRole !== UserRole.ADMIN && workspace.userId !== userId) {
-      const isStaff = await this.workspaceStaffRepository.hasWorkspaceAccess(
-        workspaceId,
-        userId,
-      );
-      if (!isStaff) {
-        throw AppError.forbidden(t("workspace.forbidden"));
-      }
-    }
-
-    return workspace;
-  }
 
   private async getRoomOrFail(
     workspaceId: string,
@@ -177,7 +147,6 @@ export class RoomService {
     limit: number;
     totalPages: number;
   }> {
-    await this.assertWorkspaceAccess(workspaceId, userId, userRole);
 
     const qb = this.roomRepository
       .createQueryBuilder("room")
@@ -226,7 +195,6 @@ export class RoomService {
     userId: string,
     userRole: string,
   ): Promise<RoomWithImages> {
-    await this.assertWorkspaceAccess(workspaceId, userId, userRole);
     const room = await this.getRoomOrFail(workspaceId, id);
 
     const images = await this.imageService.getImagesByEntity(
@@ -246,7 +214,6 @@ export class RoomService {
     userRole: string,
     dto: CreateRoomDto,
   ): Promise<RoomWithImages> {
-    await this.assertWorkspaceAccess(workspaceId, userId, userRole);
     await this.ensureUniqueCode(workspaceId, dto.code);
 
     if (dto.images && dto.images.length > 0) {
@@ -304,7 +271,6 @@ export class RoomService {
     userId: string,
     userRole: string,
   ): Promise<RoomWithImages> {
-    await this.assertWorkspaceAccess(workspaceId, userId, userRole);
     const sourceRoom = await this.getRoomOrFail(workspaceId, id);
     const code = await this.generateDuplicateCode(workspaceId, sourceRoom.code);
 
@@ -362,7 +328,6 @@ export class RoomService {
     userRole: string,
     dto: UpdateRoomDto,
   ): Promise<RoomWithImages> {
-    await this.assertWorkspaceAccess(workspaceId, userId, userRole);
     const room = await this.getRoomOrFail(workspaceId, id);
 
     if (dto.code && dto.code !== room.code) {
@@ -417,7 +382,6 @@ export class RoomService {
     userId: string,
     userRole: string,
   ): Promise<boolean> {
-    await this.assertWorkspaceAccess(workspaceId, userId, userRole);
     const room = await this.getRoomOrFail(workspaceId, id);
 
     await this.roomRepository.softRemove(room);

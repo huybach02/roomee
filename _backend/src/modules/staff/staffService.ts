@@ -22,6 +22,7 @@ import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepos
 import { RoleRepository } from "../../repositories/roleRepository.js";
 import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
 import { buildAssignmentPermissions } from "../../utils/permission.js";
+import { PermissionService } from "../../services/permissionService.js";
 import { MailQueue } from "../../queues/mail/mailQueue.js";
 import { AuthService } from "../auth/authService.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
@@ -95,6 +96,7 @@ export class StaffService {
     private realtimeService: RealtimeService,
     private roleRepository: RoleRepository,
     private roleAssignmentRepository: RoleAssignmentRepository,
+    private permissionService: PermissionService,
   ) {}
 
   private async getRoleOrFail(workspaceId: string, roleId: string): Promise<Role> {
@@ -138,11 +140,7 @@ export class StaffService {
     );
   }
 
-  private async assertWorkspaceOwner(
-    workspaceId: string,
-    userId: string,
-    userRole: string,
-  ): Promise<Workspace> {
+  private async getWorkspaceOrFail(workspaceId: string): Promise<Workspace> {
     const workspace = await this.workspaceRepository.findOneBy({
       id: workspaceId,
     });
@@ -151,11 +149,23 @@ export class StaffService {
       throw AppError.notFound(t("workspace.notFound"));
     }
 
-    if (userRole !== UserRole.ADMIN && workspace.userId !== userId) {
-      throw AppError.forbidden(t("workspace.forbidden"));
-    }
-
     return workspace;
+  }
+
+  private assertCanAssignRole(
+    workspace: Workspace,
+    userId: string,
+    userRole: string,
+  ): void {
+    if (userRole !== UserRole.ADMIN && workspace.userId !== userId) {
+      throw AppError.forbidden(t("permission.forbidden"));
+    }
+  }
+
+  private assertNotSelf(staff: WorkspaceStaff, userId: string): void {
+    if (staff.userId === userId) {
+      throw AppError.forbidden(t("staff.cannotModifySelf"));
+    }
   }
 
   private toStaffItem(
@@ -211,8 +221,6 @@ export class StaffService {
     limit: number;
     totalPages: number;
   }> {
-    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
-
     const qb = this.staffRepository
       .createQueryBuilder("staff")
       .innerJoinAndSelect("staff.user", "user")
@@ -265,8 +273,6 @@ export class StaffService {
     userId: string,
     userRole: string,
   ): Promise<StaffItem> {
-    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
-
     const staff = await this.staffRepository.findByIdAndWorkspace(
       id,
       workspaceId,
@@ -285,11 +291,10 @@ export class StaffService {
     userRole: string,
     dto: CreateStaffDto,
   ): Promise<StaffItem> {
-    const workspace = await this.assertWorkspaceOwner(
-      workspaceId,
-      userId,
-      userRole,
-    );
+    const workspace = await this.getWorkspaceOrFail(workspaceId);
+    if (dto.roleId) {
+      this.assertCanAssignRole(workspace, userId, userRole);
+    }
 
     const normalizedEmail = dto.email.trim().toLowerCase();
     const existingUser = await this.userRepository.findOneBy({
@@ -378,7 +383,7 @@ export class StaffService {
     userRole: string,
     dto: UpdateStaffDto,
   ): Promise<StaffItem> {
-    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
+    const workspace = await this.getWorkspaceOrFail(workspaceId);
 
     const staff = await this.staffRepository.findByIdAndWorkspace(
       id,
@@ -387,6 +392,7 @@ export class StaffService {
     if (!staff) {
       throw AppError.notFound(t("staff.notFound"));
     }
+    this.assertNotSelf(staff, userId);
 
     // Đổi vai trò chính: kiểm tra trước khi ghi bất kỳ dữ liệu nào.
     const currentPrimary =
@@ -399,6 +405,9 @@ export class StaffService {
     const isPrimaryRoleChanged =
       dto.roleId !== undefined &&
       (currentPrimary?.roleId ?? null) !== (dto.roleId ?? null);
+    if (isPrimaryRoleChanged) {
+      this.assertCanAssignRole(workspace, userId, userRole);
+    }
     const newPrimaryRole =
       isPrimaryRoleChanged && dto.roleId
         ? await this.getRoleOrFail(workspaceId, dto.roleId)
@@ -443,14 +452,18 @@ export class StaffService {
       });
     }
 
+    const isEmployeeStatusChanged =
+      dto.employeeStatus !== undefined &&
+      savedStaff.employeeStatus !== previousEmployeeStatus;
+    if (isPrimaryRoleChanged || isEmployeeStatusChanged) {
+      await this.permissionService.invalidate([savedUser.id]);
+    }
+
     if (dto.isActive === false) {
       await this.authService.revokeUserSessions(savedUser.id);
     }
 
-    if (
-      dto.employeeStatus !== undefined &&
-      savedStaff.employeeStatus !== previousEmployeeStatus
-    ) {
+    if (isEmployeeStatusChanged) {
       await this.realtimeService.syncRooms(savedUser.id);
     }
 
@@ -474,8 +487,6 @@ export class StaffService {
     userId: string,
     userRole: string,
   ): Promise<boolean> {
-    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
-
     const staff = await this.staffRepository.findByIdAndWorkspace(
       id,
       workspaceId,
@@ -483,6 +494,7 @@ export class StaffService {
     if (!staff) {
       throw AppError.notFound(t("staff.notFound"));
     }
+    this.assertNotSelf(staff, userId);
 
     // Xoá mềm nhân sự + thu hồi (xoá mềm) mọi vai trò của user trong cùng transaction.
     await AppDataSource.transaction(async (manager) => {
@@ -494,6 +506,8 @@ export class StaffService {
         await manager.softRemove(RoleAssignment, assignments);
       }
     });
+
+    await this.permissionService.invalidate([staff.userId]);
 
     const remainingMemberships = await this.staffRepository.countBy({
       userId: staff.userId,

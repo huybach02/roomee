@@ -7,6 +7,7 @@ import 'package:roomee/core/bloc/active_workspace/active_workspace_cubit.dart';
 import 'package:roomee/core/bloc/locale/locale_cubit.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/permission/permission_cubit.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/landlord_screen.dart';
 import 'package:roomee/core/widgets/app_color_picker.dart';
@@ -237,6 +238,7 @@ Widget _buildTestApp({
         BlocProvider<AuthBloc>(
           create: (_) => AuthBloc(authRepository: _FakeAuthRepo()),
         ),
+      BlocProvider<PermissionCubit>(create: (_) => PermissionCubit()),
     ],
     child: MaterialApp(
       localizationsDelegates: const [
@@ -600,6 +602,7 @@ void main() {
                 value: activeWorkspaceCubit,
               ),
               BlocProvider<AuthBloc>.value(value: authBloc),
+              BlocProvider<PermissionCubit>(create: (_) => PermissionCubit()),
             ],
             child: MaterialApp.router(
               routerConfig: router,

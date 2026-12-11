@@ -16,6 +16,8 @@ class _RetryQueueItem {
 class AuthInterceptor extends Interceptor {
   final FlutterSecureStorage _storage;
   final void Function()? onUnauthorized;
+
+  final void Function()? onForbidden;
   final void Function()? onNetworkError;
   final void Function()? onNetworkRestored;
   final Dio? clientDio;
@@ -36,6 +38,7 @@ class AuthInterceptor extends Interceptor {
   AuthInterceptor({
     FlutterSecureStorage? secureStorage,
     this.onUnauthorized,
+    this.onForbidden,
     this.onNetworkError,
     this.onNetworkRestored,
     this.clientDio,
@@ -95,8 +98,12 @@ class AuthInterceptor extends Interceptor {
       return handler.next(err);
     }
 
-    // 2. Bỏ qua nếu không phải lỗi 401
+    // 2. Bỏ qua nếu không phải lỗi 401 (403 có token → báo để làm tươi quyền)
     if (err.response?.statusCode != 401) {
+      if (err.response?.statusCode == 403 &&
+          err.requestOptions.headers['Authorization'] != null) {
+        onForbidden?.call();
+      }
       return handler.next(err);
     }
 

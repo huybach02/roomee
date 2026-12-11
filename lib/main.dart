@@ -8,6 +8,7 @@ import 'package:roomee/core/bloc/locale/locale_cubit.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/network/api_client.dart';
+import 'package:roomee/core/permission/permission_cubit.dart';
 import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/no_internet_screen.dart';
@@ -29,6 +30,8 @@ void main() async {
   }
 
   final authBloc = AuthBloc()..add(const AuthCheckEvent());
+  // Tạo sau ApiClient bên dưới để repository dùng đúng client đã cấu hình.
+  late final PermissionCubit permissionCubit;
   final realtimeClient = RealtimeClient(
     storage: storage,
     onSessionRevoked: () {
@@ -45,6 +48,7 @@ void main() async {
     onUnauthorized: () {
       authBloc.add(const AuthLogoutEvent());
     },
+    onForbidden: () => permissionCubit.refresh(),
     onNetworkError: () {
       final context = rootNavigatorKey.currentContext;
       if (context != null) {
@@ -53,11 +57,13 @@ void main() async {
     },
     getSocketId: () => realtimeClient.socketId,
   );
+  permissionCubit = PermissionCubit(storage: storage);
 
   runApp(
     MyApp(
       initialLocale: initialLocale,
       authBloc: authBloc,
+      permissionCubit: permissionCubit,
       realtimeClient: realtimeClient,
     ),
   );
@@ -72,6 +78,7 @@ class MyApp extends StatefulWidget {
   final RoomBloc? roomBloc;
   final RoleBloc? roleBloc;
   final ActiveWorkspaceCubit? activeWorkspaceCubit;
+  final PermissionCubit? permissionCubit;
   final IRealtimeClient? realtimeClient;
 
   const MyApp({
@@ -84,6 +91,7 @@ class MyApp extends StatefulWidget {
     this.roomBloc,
     this.roleBloc,
     this.activeWorkspaceCubit,
+    this.permissionCubit,
     this.realtimeClient,
   });
 
@@ -94,6 +102,7 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final AuthBloc _authBloc;
   late final ActiveWorkspaceCubit _activeWorkspaceCubit;
+  late final PermissionCubit _permissionCubit;
 
   @override
   void initState() {
@@ -103,6 +112,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     _activeWorkspaceCubit =
         widget.activeWorkspaceCubit ??
         ActiveWorkspaceCubit(realtimeClient: widget.realtimeClient);
+    _permissionCubit = widget.permissionCubit ?? PermissionCubit();
   }
 
   @override
@@ -118,9 +128,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       // Tự động kích hoạt AuthCheckEvent() để làm mới thông tin mới nhất từ server
       // và nối lại socket nếu đang bị ngắt
       _authBloc.add(const AuthCheckEvent());
-      if (_authBloc.state is Authenticated &&
-          widget.realtimeClient?.isConnected == false) {
-        widget.realtimeClient?.connect();
+      if (_authBloc.state is Authenticated) {
+        _permissionCubit.refresh();
+        if (widget.realtimeClient?.isConnected == false) {
+          widget.realtimeClient?.connect();
+        }
       }
     }
   }
@@ -149,15 +161,18 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               RoleBloc(realtimeClient: widget.realtimeClient),
         ),
         BlocProvider.value(value: _activeWorkspaceCubit),
+        BlocProvider.value(value: _permissionCubit),
         BlocProvider.value(value: _authBloc),
       ],
       child: BlocListener<AuthBloc, AuthState>(
         listener: (context, state) {
           if (state is Authenticated) {
             widget.realtimeClient?.connect();
+            _permissionCubit.load();
           } else if (state is Unauthenticated) {
             widget.realtimeClient?.disconnect();
             _activeWorkspaceCubit.clear();
+            _permissionCubit.clear();
           }
         },
         child: BlocBuilder<LocaleCubit, Locale>(

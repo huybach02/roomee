@@ -409,6 +409,8 @@
   "assignRole": "Gán vai trò",
   "temporary": "Tạm",
   "temporaryUntil": "Tạm đến {date}",
+  "noPermissionInWorkspace": "Bạn chưa có quyền nào tại khu trọ này",
+  "noPermissionInWorkspaceSubtitle": "Liên hệ chủ trọ để được gán vai trò.",
   "startsFromTo": "Từ {from} đến {to}",
   "noTemporaryRoles": "Chưa có vai trò tạm",
   "editPeriod": "Sửa thời hạn",

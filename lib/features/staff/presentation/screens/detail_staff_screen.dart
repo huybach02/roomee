@@ -5,6 +5,8 @@ import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/permission/permission_extension.dart';
+import 'package:roomee/core/permission/permission_gate.dart';
+import 'package:roomee/core/permission/permission_keys.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_avatar.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
@@ -157,10 +159,16 @@ class _DetailStaffScreenState extends State<DetailStaffScreen> {
           ),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.edit_outlined, color: DefaultColors.primary),
-            tooltip: t('actionEdit'),
-            onPressed: _openEdit,
+          PermissionGate(
+            permission: Perm.staffEdit,
+            child: IconButton(
+              icon: const Icon(
+                Icons.edit_outlined,
+                color: DefaultColors.primary,
+              ),
+              tooltip: t('actionEdit'),
+              onPressed: _openEdit,
+            ),
           ),
         ],
         bottom: _isOwner

@@ -4,6 +4,7 @@ import 'package:roomee/core/bloc/active_workspace/active_workspace_cubit.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/permission/permission_cubit.dart';
 import 'package:roomee/core/widgets/app_avatar.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_button.dart';
@@ -170,12 +171,25 @@ class _WorkspaceSwitcherSheetState extends State<WorkspaceSwitcherSheet> {
     );
   }
 
+  DateTime? _temporaryUntil(BuildContext context, String workspaceId) {
+    try {
+      return context
+          .read<PermissionCubit>()
+          .state
+          .byWorkspace[workspaceId]
+          ?.temporaryUntil;
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   Widget _buildWorkspaceTile(
     BuildContext context,
     WorkspaceModel ws,
     bool isSelected,
   ) {
     final accentColor = AppColorPicker.parseHex(ws.color);
+    final temporaryUntil = _temporaryUntil(context, ws.id);
 
     return Material(
       key: isSelected ? _activeItemKey : null,
@@ -241,6 +255,17 @@ class _WorkspaceSwitcherSheetState extends State<WorkspaceSwitcherSheet> {
                           AppBadge(
                             text: t('workspaceStatusInactive'),
                             color: DefaultColors.danger,
+                            fontSize: FontSizes.small - 2,
+                          ),
+                        if (temporaryUntil != null)
+                          AppBadge(
+                            text: t('temporaryUntil', {
+                              'date': FunctionHelper.formatDate(
+                                temporaryUntil.toLocal(),
+                                pattern: 'dd/MM',
+                              ),
+                            }),
+                            color: DefaultColors.secondary,
                             fontSize: FontSizes.small - 2,
                           ),
                       ],

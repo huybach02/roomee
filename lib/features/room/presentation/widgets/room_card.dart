@@ -11,17 +11,17 @@ import 'package:roomee/utils/function_helper.dart';
 class RoomCard extends StatelessWidget {
   final RoomModel room;
   final VoidCallback onTap;
-  final VoidCallback onEdit;
-  final VoidCallback onDuplicate;
-  final VoidCallback onDelete;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDuplicate;
+  final VoidCallback? onDelete;
 
   const RoomCard({
     super.key,
     required this.room,
     required this.onTap,
-    required this.onEdit,
-    required this.onDuplicate,
-    required this.onDelete,
+    this.onEdit,
+    this.onDuplicate,
+    this.onDelete,
   });
 
   Color _statusColor(RoomStatus status) {
@@ -164,27 +164,30 @@ class RoomCard extends StatelessWidget {
                       iconColor: DefaultColors.primary,
                       onTap: onTap,
                     ),
-                    AppMenuItem(
-                      value: 'edit',
-                      title: t('actionEdit'),
-                      icon: Icons.edit_outlined,
-                      iconColor: DefaultColors.secondary,
-                      onTap: onEdit,
-                    ),
-                    AppMenuItem(
-                      value: 'duplicate',
-                      title: t('actionDuplicate'),
-                      icon: Icons.copy_all_outlined,
-                      iconColor: DefaultColors.primary,
-                      onTap: onDuplicate,
-                    ),
-                    AppMenuItem(
-                      value: 'delete',
-                      title: t('actionDelete'),
-                      icon: Icons.delete_outline_rounded,
-                      isDanger: true,
-                      onTap: onDelete,
-                    ),
+                    if (onEdit != null)
+                      AppMenuItem(
+                        value: 'edit',
+                        title: t('actionEdit'),
+                        icon: Icons.edit_outlined,
+                        iconColor: DefaultColors.secondary,
+                        onTap: onEdit,
+                      ),
+                    if (onDuplicate != null)
+                      AppMenuItem(
+                        value: 'duplicate',
+                        title: t('actionDuplicate'),
+                        icon: Icons.copy_all_outlined,
+                        iconColor: DefaultColors.primary,
+                        onTap: onDuplicate,
+                      ),
+                    if (onDelete != null)
+                      AppMenuItem(
+                        value: 'delete',
+                        title: t('actionDelete'),
+                        icon: Icons.delete_outline_rounded,
+                        isDanger: true,
+                        onTap: onDelete,
+                      ),
                   ],
                 ),
               ],

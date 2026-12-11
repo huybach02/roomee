@@ -2,6 +2,7 @@ import { Router } from "express";
 import { injectable } from "tsyringe";
 import { RoleAssignmentController } from "./roleAssignmentController.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
+import { requireWorkspaceOwner } from "../../middlewares/permissionMiddleware.js";
 import {
   createRoleAssignmentSchema,
   updateRoleAssignmentSchema,
@@ -17,6 +18,8 @@ export class RoleAssignmentRoutes {
   }
 
   private initializeRoutes(): void {
+    this.router.use(requireWorkspaceOwner());
+
     this.router.get("/", this.roleAssignmentController.getRoleAssignments);
     this.router.get("/:id", this.roleAssignmentController.getRoleAssignmentById);
     this.router.post(

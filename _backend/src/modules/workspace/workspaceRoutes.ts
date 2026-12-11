@@ -7,6 +7,7 @@ import { RoleRoutes } from "../role/roleRoutes.js";
 import { RoleAssignmentRoutes } from "../roleAssignment/roleAssignmentRoutes.js";
 import { authMiddleware } from "../../middlewares/authMiddleware.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
+import { requireWorkspaceAccess } from "../../middlewares/permissionMiddleware.js";
 import {
   createWorkspaceSchema,
   updateWorkspaceSchema,
@@ -39,7 +40,11 @@ export class WorkspaceRoutes {
     );
 
     this.router.get("/", this.workspaceController.getWorkspaces);
-    this.router.get("/:id", this.workspaceController.getWorkspaceById);
+    this.router.get(
+      "/:id",
+      requireWorkspaceAccess(),
+      this.workspaceController.getWorkspaceById,
+    );
     this.router.post(
       "/",
       validate(createWorkspaceSchema),

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { injectable } from "tsyringe";
 import { RoomController } from "./roomController.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
+import { requirePermission } from "../../middlewares/permissionMiddleware.js";
 import { createRoomSchema, updateRoomSchema } from "./roomSchema.js";
 
 @injectable()
@@ -14,20 +15,38 @@ export class RoomRoutes {
   }
 
   private initializeRoutes(): void {
-    this.router.get("/", this.roomController.getRooms);
-    this.router.get("/:id", this.roomController.getRoomById);
+    this.router.get(
+      "/",
+      requirePermission("room.view"),
+      this.roomController.getRooms,
+    );
+    this.router.get(
+      "/:id",
+      requirePermission("room.view"),
+      this.roomController.getRoomById,
+    );
     this.router.post(
       "/",
+      requirePermission("room.create"),
       validate(createRoomSchema),
       this.roomController.createRoom,
     );
-    this.router.post("/:id/duplicate", this.roomController.duplicateRoom);
+    this.router.post(
+      "/:id/duplicate",
+      requirePermission("room.create"),
+      this.roomController.duplicateRoom,
+    );
     this.router.put(
       "/:id",
+      requirePermission("room.edit"),
       validate(updateRoomSchema),
       this.roomController.updateRoom,
     );
-    this.router.delete("/:id", this.roomController.deleteRoom);
+    this.router.delete(
+      "/:id",
+      requirePermission("room.delete"),
+      this.roomController.deleteRoom,
+    );
   }
 }
 

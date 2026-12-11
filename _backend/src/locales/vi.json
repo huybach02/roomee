@@ -94,7 +94,8 @@
     "updateSuccess": "Cập nhật thông tin nhân sự thành công.",
     "deleteSuccess": "Xóa nhân sự khỏi khu trọ thành công.",
     "notFound": "Không tìm thấy nhân sự yêu cầu.",
-    "emailAlreadyExists": "Email này đã được sử dụng cho một tài khoản khác."
+    "emailAlreadyExists": "Email này đã được sử dụng cho một tài khoản khác.",
+    "cannotModifySelf": "Bạn không thể sửa hoặc xóa chính mình."
   },
   "role": {
     "created": "Tạo vai trò thành công.",
@@ -118,6 +119,7 @@
     "userNotInOwnerScope": "Nhân sự không thuộc các khu trọ của bạn."
   },
   "permission": {
+    "forbidden": "Bạn không có quyền thực hiện thao tác này.",
     "modules": {
       "room": "Phòng trọ",
       "staff": "Nhân sự"

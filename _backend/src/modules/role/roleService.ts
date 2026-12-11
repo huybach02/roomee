@@ -1,18 +1,16 @@
 import { injectable } from "tsyringe";
 import { Role } from "../../entities/role.js";
 import { RoleAssignment } from "../../entities/roleAssignment.js";
-import { Workspace } from "../../entities/workspace.js";
 import { RoleRepository } from "../../repositories/roleRepository.js";
 import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
-import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
-import { UserRole } from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
 import { QueryHelper } from "../../utils/queryHelper.js";
 import { syncAssignmentWithRole } from "../../utils/permission.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { In } from "typeorm";
+import { PermissionService } from "../../services/permissionService.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
 import { Rooms } from "../../realtime/realtimeRooms.js";
 import {
@@ -53,30 +51,10 @@ export class RoleService {
   constructor(
     private roleRepository: RoleRepository,
     private roleAssignmentRepository: RoleAssignmentRepository,
-    private workspaceRepository: WorkspaceRepository,
     private workspaceStaffRepository: WorkspaceStaffRepository,
     private realtimeService: RealtimeService,
+    private permissionService: PermissionService,
   ) {}
-
-  private async assertWorkspaceOwner(
-    workspaceId: string,
-    userId: string,
-    userRole: string,
-  ): Promise<Workspace> {
-    const workspace = await this.workspaceRepository.findOneBy({
-      id: workspaceId,
-    });
-
-    if (!workspace) {
-      throw AppError.notFound(t("workspace.notFound"));
-    }
-
-    if (userRole !== UserRole.ADMIN && workspace.userId !== userId) {
-      throw AppError.forbidden(t("workspace.forbidden"));
-    }
-
-    return workspace;
-  }
 
   private async getRoleOrFail(workspaceId: string, id: string): Promise<Role> {
     const role = await this.roleRepository.findByIdAndWorkspace(
@@ -122,7 +100,6 @@ export class RoleService {
     limit: number;
     totalPages: number;
   }> {
-    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
 
     const qb = this.roleRepository
       .createQueryBuilder("role")
@@ -168,7 +145,6 @@ export class RoleService {
     userId: string,
     userRole: string,
   ): Promise<RoleItem> {
-    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
     const role = await this.getRoleOrFail(workspaceId, id);
     return this.toRoleItem(role, await this.countAssignments(role.id));
   }
@@ -179,7 +155,6 @@ export class RoleService {
     userRole: string,
     dto: CreateRoleDto,
   ): Promise<RoleItem> {
-    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
     await this.ensureUniqueName(workspaceId, dto.name);
 
     const role = this.roleRepository.create({
@@ -208,7 +183,6 @@ export class RoleService {
     userRole: string,
     dto: UpdateRoleDto,
   ): Promise<RoleItem> {
-    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
     const role = await this.getRoleOrFail(workspaceId, id);
 
     if (dto.name !== undefined && dto.name !== role.name) {
@@ -222,6 +196,7 @@ export class RoleService {
       role.permissions = dto.permissions;
     }
 
+    const affectedUserIds: string[] = [];
     const savedRole = await AppDataSource.transaction(async (manager) => {
       const saved = await manager.save(Role, role);
       if (dto.permissions !== undefined) {
@@ -233,11 +208,14 @@ export class RoleService {
             assignment.permissions,
             saved.permissions,
           );
+          affectedUserIds.push(assignment.userId);
         }
         await manager.save(RoleAssignment, assignments);
       }
       return saved;
     });
+
+    await this.permissionService.invalidate(affectedUserIds);
 
     this.realtimeService.emit(Rooms.workspace(workspaceId), {
       entity: RealtimeEntity.ROLE,
@@ -257,7 +235,6 @@ export class RoleService {
     userRole: string,
     force = false,
   ): Promise<DeleteRoleResult> {
-    await this.assertWorkspaceOwner(workspaceId, userId, userRole);
     const role = await this.getRoleOrFail(workspaceId, id);
 
     const holders = await this.roleAssignmentRepository.listByWorkspace(
@@ -281,6 +258,10 @@ export class RoleService {
         await manager.softRemove(RoleAssignment, assignments);
       }
     });
+
+    await this.permissionService.invalidate(
+      holders.map((holder) => holder.userId),
+    );
 
     this.realtimeService.emit(Rooms.workspace(workspaceId), {
       entity: RealtimeEntity.ROLE,

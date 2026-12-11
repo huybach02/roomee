@@ -4,19 +4,27 @@ import 'package:roomee/core/localization/app_localizations.dart';
 
 /// Item hiển thị trong [AppSidebar].
 ///
-/// Chỉ chứa dữ liệu hiển thị (key, i18n key, icon). Việc map key sang màn hình
-/// và lọc item theo quyền được xử lý ở nơi sử dụng.
+/// Chứa dữ liệu hiển thị (key, i18n key, icon) và điều kiện quyền. Việc map key
+/// sang màn hình và lọc item theo quyền được xử lý ở nơi sử dụng.
 class AppSidebarItem {
   final String key;
   final String labelKey;
   final IconData icon;
   final IconData activeIcon;
 
+  /// Quyền cần có để thấy item (`null` = ai vào được workspace cũng thấy).
+  final String? requiredPermission;
+
+  /// Chỉ chủ workspace thấy.
+  final bool ownerOnly;
+
   const AppSidebarItem({
     required this.key,
     required this.labelKey,
     required this.icon,
     IconData? activeIcon,
+    this.requiredPermission,
+    this.ownerOnly = false,
   }) : activeIcon = activeIcon ?? icon;
 }
 

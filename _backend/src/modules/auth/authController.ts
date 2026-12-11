@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { injectable } from "tsyringe";
 import { AuthService } from "./authService.js";
+import { PermissionService } from "../../services/permissionService.js";
 import {
   ForgotPasswordDto,
   LoginDto,
@@ -14,7 +15,10 @@ import { AppError } from "../../utils/appError.js";
 
 @injectable()
 export class AuthController {
-  constructor(private authService: AuthService) {}
+  constructor(
+    private authService: AuthService,
+    private permissionService: PermissionService,
+  ) {}
 
   public registerUser = async (
     req: Request,
@@ -178,6 +182,23 @@ export class AuthController {
       }
       const user = await this.authService.getProfile(userId);
       CustomResponse.success(res, user, t("common.success"), 200);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public getMyPermissions = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const userId = req.user?.sub;
+      if (!userId) {
+        throw AppError.unauthorized(t("common.unauthorized"));
+      }
+      const permissions = await this.permissionService.getMyPermissions(userId);
+      CustomResponse.success(res, permissions, t("common.success"), 200);
     } catch (error) {
       next(error);
     }

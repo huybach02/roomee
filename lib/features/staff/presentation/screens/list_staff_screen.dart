@@ -6,6 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/permission/permission_extension.dart';
+import 'package:roomee/core/permission/permission_gate.dart';
+import 'package:roomee/core/permission/permission_keys.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_confirm_dialog.dart';
@@ -360,14 +363,19 @@ class _ListStaffScreenState extends State<ListStaffScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 148,
-                child: AppButton(
-                  text: t('staffAdd'),
-                  height: 42,
-                  fontSize: FontSizes.small + 1,
-                  onPressed: _openCreate,
+              PermissionGate(
+                permission: Perm.staffCreate,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 12),
+                  child: SizedBox(
+                    width: 148,
+                    child: AppButton(
+                      text: t('staffAdd'),
+                      height: 42,
+                      fontSize: FontSizes.small + 1,
+                      onPressed: _openCreate,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -416,9 +424,12 @@ class _ListStaffScreenState extends State<ListStaffScreen> {
       icon: Icons.badge_outlined,
       title: t('staffEmptyTitle'),
       subtitle: t('staffEmptySubtitle'),
-      action: SizedBox(
-        width: 190,
-        child: AppButton(text: t('staffAdd'), onPressed: _openCreate),
+      action: PermissionGate(
+        permission: Perm.staffCreate,
+        child: SizedBox(
+          width: 190,
+          child: AppButton(text: t('staffAdd'), onPressed: _openCreate),
+        ),
       ),
     );
   }
@@ -498,8 +509,12 @@ class _ListStaffScreenState extends State<ListStaffScreen> {
                 return StaffCard(
                   staff: staff,
                   onTap: () => _openDetail(staff),
-                  onEdit: () => _openEdit(staff),
-                  onDelete: () => _handleDelete(staff),
+                  onEdit: context.can(Perm.staffEdit)
+                      ? () => _openEdit(staff)
+                      : null,
+                  onDelete: context.can(Perm.staffDelete)
+                      ? () => _handleDelete(staff)
+                      : null,
                 );
               },
             ),

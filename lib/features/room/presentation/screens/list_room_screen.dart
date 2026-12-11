@@ -6,6 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/permission/permission_extension.dart';
+import 'package:roomee/core/permission/permission_gate.dart';
+import 'package:roomee/core/permission/permission_keys.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_confirm_dialog.dart';
@@ -384,14 +387,19 @@ class _ListRoomScreenState extends State<ListRoomScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 148,
-                child: AppButton(
-                  text: t('roomAdd'),
-                  height: 42,
-                  fontSize: FontSizes.small + 1,
-                  onPressed: _openCreate,
+              PermissionGate(
+                permission: Perm.roomCreate,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 12),
+                  child: SizedBox(
+                    width: 148,
+                    child: AppButton(
+                      text: t('roomAdd'),
+                      height: 42,
+                      fontSize: FontSizes.small + 1,
+                      onPressed: _openCreate,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -446,9 +454,12 @@ class _ListRoomScreenState extends State<ListRoomScreen> {
       icon: Icons.meeting_room_outlined,
       title: t('roomEmptyTitle'),
       subtitle: t('roomEmptySubtitle'),
-      action: SizedBox(
-        width: 190,
-        child: AppButton(text: t('roomAdd'), onPressed: _openCreate),
+      action: PermissionGate(
+        permission: Perm.roomCreate,
+        child: SizedBox(
+          width: 190,
+          child: AppButton(text: t('roomAdd'), onPressed: _openCreate),
+        ),
       ),
     );
   }
@@ -533,9 +544,15 @@ class _ListRoomScreenState extends State<ListRoomScreen> {
                 return RoomCard(
                   room: loaded.rooms[index],
                   onTap: () => _openDetail(loaded.rooms[index]),
-                  onEdit: () => _openEdit(loaded.rooms[index]),
-                  onDuplicate: () => _handleDuplicate(loaded.rooms[index]),
-                  onDelete: () => _handleDelete(loaded.rooms[index]),
+                  onEdit: context.can(Perm.roomEdit)
+                      ? () => _openEdit(loaded.rooms[index])
+                      : null,
+                  onDuplicate: context.can(Perm.roomCreate)
+                      ? () => _handleDuplicate(loaded.rooms[index])
+                      : null,
+                  onDelete: context.can(Perm.roomDelete)
+                      ? () => _handleDelete(loaded.rooms[index])
+                      : null,
                 );
               },
             ),

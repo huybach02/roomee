@@ -2,7 +2,7 @@
 
 > Phạm vi: CRUD Vai trò, gán Vai trò (chính + tạm — tạm có thể cùng workspace hoặc chéo workspace cùng chủ trọ), chỉnh quyền riêng từng nhân sự, kiểm tra quyền ở Backend + Mobile, cập nhật quyền realtime.
 >
-> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · 🔧 Phase 3 đã code, chờ test thử · 🔧 Phase 4 đã code, chờ test thử · 🔧 Phase 5 đã code, chờ test thử · ⏳ Phase 6–8 chưa làm. Chi tiết ở mục 13.0.
+> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · 🔧 Phase 3 đã code, chờ test thử · 🔧 Phase 4 đã code, chờ test thử · 🔧 Phase 5 đã code, chờ test thử · 🔧 Phase 6 đã code, chờ test thử · ⏳ Phase 7–8 chưa làm. Chi tiết ở mục 13.0.
 >
 > 👉 **Làm việc theo mục 13** (lộ trình từng Phase, mỗi Phase gồm cả BE + Mobile, test và review được ngay). Mục 6–11 là đặc tả kỹ thuật để tra cứu.
 
@@ -1624,7 +1624,7 @@ Seed: bổ sung vào `UserSeeder` (hoặc seeder mới `RolePermissionSeeder`) �
 | 3 | Xoá vai trò đang có người giữ | Popup cảnh báo + tick xác nhận → xoá + tự thu hồi | 2 | 🔧 Đã code, chờ test thử |
 | 4 | Chỉnh quyền riêng | Chỉnh quyền riêng 1 nhân sự, khôi phục theo vai trò; sửa vai trò vẫn giữ phần chỉnh riêng | 2 | 🔧 Đã code, chờ test thử |
 | 5 | Vai trò tạm | Gán tạm (cùng / khác workspace), sửa thời hạn, thu hồi | 2 | 🔧 Đã code, chờ test thử |
-| 6 | Áp dụng phân quyền | **Nhân sự đăng nhập dùng app đúng theo quyền** (BE chặn API, Mobile ẩn/hiện menu, nút) | 2 (nên xong 3–5) | ⏳ Chưa làm |
+| 6 | Áp dụng phân quyền | **Nhân sự đăng nhập dùng app đúng theo quyền** (BE chặn API, Mobile ẩn/hiện menu, nút) | 2 (nên xong 3–5) | 🔧 Đã code, chờ test thử |
 | 7 | Realtime phân quyền + tự hết hạn | Thu hồi/cấp quyền → nhân sự cập nhật ngay; vai trò tạm tự bắt đầu/hết hạn | 6 | ⏳ Chưa làm |
 | 8 | Seeder + kiểm thử tổng | Chạy toàn bộ mục 12 trên dữ liệu mẫu mục 5 | 7 | ⏳ Chưa làm |
 
@@ -1773,8 +1773,8 @@ Phase 1 ──► Phase 2 ──┬──► Phase 3
 | Test | `test/features/role/staff_role_test.dart`: parse `RoleAssignmentModel` (`selection`, `customKeys`), tab ẩn với người không phải chủ trọ, tab hiện quyền thực tế + card vai trò chính / trạng thái rỗng, form nhân sự ẩn ô vai trò với người không phải chủ trọ + gửi `roleId` khi tạo |
 | Verify | `npm run typecheck` ✅ · `flutter analyze` ✅ · `flutter test` ✅ (211 test). Chưa chạy migration + "Test thử" trên app |
 
-**Điểm để ý (chưa xử lý)**
-- `computeUserPermissions` vẫn cộng quyền từ vai trò chính cho nhân sự đang **nghỉ phép** (`on_leave` không có trong `findWorkspaceIdsByUser` nhưng assignment chính vẫn còn). Phase 2 chỉ ảnh hưởng hiển thị; cần chốt trước Phase 6.
+**Điểm để ý**
+- ~~`computeUserPermissions` vẫn cộng quyền từ vai trò chính cho nhân sự đang **nghỉ phép**~~ → ✅ Đã chốt ở Phase 6 (2026-12-11): nhân sự không còn membership đang làm việc (thử việc / đang làm) → **bỏ qua mọi assignment** (chính + tạm, mọi workspace). Dữ liệu assignment giữ nguyên, đi làm lại là có quyền lại.
 
 ---
 
@@ -1929,6 +1929,31 @@ Phase 1 ──► Phase 2 ──┬──► Phase 3
 | 6 | Cập nhật widget test cũ (thêm `PermissionCubit` vào `MultiBlocProvider`), test `PermissionGate` | 11.7 |
 
 **Test thử:** T1–T4, T10, T13; đăng nhập chủ trọ chạy lại thao tác phòng/nhân sự (**không hồi quy**); nhân sự chưa có vai trò → empty state. Lúc này thay đổi quyền chưa realtime: nhân sự cần kéo làm mới / mở lại app để thấy (Phase 7 xử lý).
+
+**Ghi chú triển khai (khác / bổ sung so với đặc tả)**
+
+| Hạng mục | Thực tế |
+|---|---|
+| Nhân sự tạm nghỉ | Đã chốt: không còn membership đang làm việc → `compute` bỏ qua mọi assignment (chính + tạm) → không truy cập được workspace nào (trừ workspace sở hữu) |
+| `PermissionService` | `getUserPermissions` (cache `perm:{userId}` qua `CacheService`, chỉ lưu map `workspaceId → quyền`), `getWorkspacePermissions`, `getMyPermissions` (**luôn tính mới** để có `isOwner` / `temporaryUntil`, đồng thời ghi lại cache), `invalidate`. TTL = `min(3600, expiresAt tạm đang hiệu lực, startsAt sắp tới)`, tối thiểu 1s. Bỏ `computeUserPermissions` (tab "Vai trò & quyền" dùng `getUserPermissions`). Script nháp khớp 5.4 (map + TTL), sắp hiệu lực, tạm nghỉ, chủ trọ |
+| `invalidate` | Sửa vai trò (đổi `permissions`), xoá vai trò `force`, tạo / sửa / khôi phục / thu hồi assignment, đổi vai trò chính, đổi trạng thái làm việc, xoá nhân sự; **thêm** tạo / xoá workspace (xoá: chủ trọ + nhân sự + người giữ vai trò của workspace) vì danh sách workspace và room socket giờ lấy từ cache. Luôn gọi **sau commit**, trước `syncRooms` |
+| Middleware | `src/middlewares/permissionMiddleware.ts`. `workspaceId` lấy từ `req.params.workspaceId ?? req.params.id`. `requirePermission` / `requireWorkspaceAccess`: workspace không tồn tại → `403` (không còn `404` như `assertWorkspaceAccess` cũ). `requireWorkspaceOwner`: `404` / `403` như cũ |
+| Route | `roles`, `role-assignments`: `router.use(requireWorkspaceOwner())` cho cả router. `GET /staffs/:id/role-assignments`: `requireWorkspaceOwner()` |
+| Service | Bỏ check quyền trong `RoomService` / `RoleService` / `StaffService` (giữ lọc `workspaceId`); `StaffService` đổi sang `getWorkspaceOrFail` (cần `workspace.code`, `workspace.userId`). `RoleAssignmentService` **giữ** `assertWorkspaceOwner` (cần `workspace.userId` cho R2/R6) + có thêm middleware. Tham số `userRole` không còn dùng ở vài method nhưng giữ chữ ký để không sửa controller |
+| A6 | `staff.cannotModifySelf` (`403`) khi sửa / xoá chính mình; gửi `roleId` (tạo) hoặc đổi vai trò chính (sửa) khi không phải chủ trọ → `403 permission.forbidden` |
+| Workspace / room socket | `getWorkspaces` (non-admin) = `workspace.id IN (keys của getUserPermissions)`; `getWorkspaceById` bỏ check (đã có `requireWorkspaceAccess`); `RealtimeService.resolveRooms` = `user:{id}` + `ws:{id}` theo keys của map. `findWorkspaceIdsByUser` join `workspace` để loại workspace đã xoá mềm. Xoá `WorkspaceStaffRepository.hasWorkspaceAccess` (không còn dùng) |
+| i18n BE | `permission.forbidden`, `staff.cannotModifySelf` |
+| Mobile — lõi | `lib/core/permission/`: `permission_keys.dart` (`Perm`), `workspace_permission.dart`, `permission_repository.dart` (gọi thẳng `BaseService`, không tách datasource), `permission_cubit.dart` (`PermissionState.can`, `load` = cache `cached_permissions` → server, `refresh`, `clear`; chưa nghe realtime — Phase 7), `permission_gate.dart` (`PermissionGate`, `PermissionGate.any`; thiếu provider → `fallback`), `permission_route_guard.dart` |
+| Mobile — extension | Thêm `context.can` / `context.canAny` (đọc 1 lần, không rebuild — UI cần rebuild dùng `PermissionGate`). **Giữ** `context.isWorkspaceOwnerOf(workspaceId)` (Phase 2) thay vì thêm `context.isWorkspaceOwner` |
+| Mobile — `main.dart` | `PermissionCubit` tạo **sau** `ApiClient(...)` (để repository dùng client đã cấu hình); `onForbidden` → `refresh()`; `Authenticated` → `load()`, `Unauthenticated` → `clear()`, resume → `refresh()` |
+| Mobile — sidebar | `AppSidebarItem.requiredPermission` + `ownerOnly`. Chưa chọn workspace → giữ đủ mục (mỗi mục tự hiện "Chọn khu trọ" như cũ). Mục đang mở bị ẩn → hiển thị Thống kê (không đổi `_activeModuleKey`, có lại quyền thì quay về). Thống kê: `AppEmptyState` `noPermissionInWorkspace` khi không phải chủ trọ và quyền rỗng |
+| Mobile — nút | `RoomCard` / `StaffCard`: callback `onEdit` / `onDuplicate` / `onDelete` thành optional (`null` = ẩn mục menu), list truyền theo `context.can`. Nút Thêm (header + empty state) và nút Sửa / Xoá ở màn chi tiết bọc `PermissionGate` |
+| Mobile — router guard | `GoRouter.redirect`: route phòng / nhân sự theo quyền, `roleForm` / `roleDetail` chỉ chủ trọ; quyền chưa tải hoặc thiếu provider → cho qua. Bị chặn → `AppRoutes.wrapper` + `showWarning(errors.forbidden)` |
+| Mobile — switcher | Badge `temporaryUntil` ("Tạm đến dd/MM", màu `secondary`) từ `PermissionCubit` |
+| Mobile — chưa làm | Ẩn nút Sửa / Xoá trên card của **chính mình** (BE đã chặn `403`); đóng màn đang mở khi mất `x.view` (Phase 7) |
+| Mobile — i18n | `noPermissionInWorkspace`, `noPermissionInWorkspaceSubtitle` |
+| Test | `test/core/permission/permission_test.dart`: `PermissionState.can`, parse `temporaryUntil`, `PermissionCubit` (cache → server + lưu, lỗi mạng giữ quyền cũ, `clear`), `PermissionGate` (ẩn/hiện, rebuild, fallback khi thiếu provider), sidebar `LandlordScreen` (nhân sự `room.view`, nhân sự chưa có quyền, chủ trọ). Thêm `PermissionCubit` vào `wrapper_screen_test` / `workspace_screen_test` |
+| Verify | `npm run typecheck` ✅ · `npm run build` ✅ · `flutter analyze` ✅ · `flutter test` ✅ (233 test). Chưa chạy "Test thử" trên app (máy dev không có DB) |
 
 ---
 

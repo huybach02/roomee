@@ -1,17 +1,13 @@
 import { injectable } from "tsyringe";
-import { Brackets } from "typeorm";
 import { Workspace } from "../../entities/workspace.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import { UserRepository } from "../../repositories/userRepository.js";
 import { ProvinceRepository } from "../../repositories/provinceRepository.js";
 import { WardRepository } from "../../repositories/wardRepository.js";
 import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
-import { WorkspaceStaff } from "../../entities/workspaceStaff.js";
-import {
-  ImageEntityType,
-  StaffEmploymentStatus,
-  UserRole,
-} from "../../utils/constanst.js";
+import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
+import { PermissionService } from "../../services/permissionService.js";
+import { ImageEntityType, UserRole } from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
 import { QueryHelper, FilterSchema } from "../../utils/queryHelper.js";
@@ -65,6 +61,8 @@ export class WorkspaceService {
     private workspaceStaffRepository: WorkspaceStaffRepository,
     private imageService: ImageService,
     private realtimeService: RealtimeService,
+    private roleAssignmentRepository: RoleAssignmentRepository,
+    private permissionService: PermissionService,
   ) {}
 
   public async getWorkspaces(
@@ -84,24 +82,14 @@ export class WorkspaceService {
       .leftJoinAndSelect("workspace.ward", "ward");
 
     if (userRole !== UserRole.ADMIN) {
-      qb.leftJoin(
-        WorkspaceStaff,
-        "staff_membership",
-        "staff_membership.workspaceId = workspace.id AND staff_membership.userId = :userId AND staff_membership.deletedAt IS NULL AND staff_membership.employeeStatus IN (:...activeStaffStatuses)",
-      )
-        .andWhere(
-          new Brackets((subQb) => {
-            subQb
-              .where("workspace.userId = :userId")
-              .orWhere("staff_membership.id IS NOT NULL");
-          }),
-        )
-        .setParameter("userId", userId)
-        .setParameter("activeStaffStatuses", [
-          StaffEmploymentStatus.PROBATION,
-          StaffEmploymentStatus.ACTIVE,
-        ])
-        .distinct(true);
+      const accessibleIds = Object.keys(
+        await this.permissionService.getUserPermissions(userId),
+      );
+      if (accessibleIds.length === 0) {
+        qb.andWhere("1 = 0");
+      } else {
+        qb.andWhere("workspace.id IN (:...accessibleIds)", { accessibleIds });
+      }
     }
 
     QueryHelper.applySearch(qb, query.search, WORKSPACE_SEARCH_FIELDS);
@@ -150,16 +138,6 @@ export class WorkspaceService {
 
     if (!workspace) {
       throw AppError.notFound(t("workspace.notFound"));
-    }
-
-    if (userRole !== UserRole.ADMIN && workspace.userId !== userId) {
-      const isStaff = await this.workspaceStaffRepository.hasWorkspaceAccess(
-        workspace.id,
-        userId,
-      );
-      if (!isStaff) {
-        throw AppError.forbidden(t("workspace.forbidden"));
-      }
     }
 
     const images = await this.imageService.getImagesByEntity(
@@ -266,6 +244,7 @@ export class WorkspaceService {
       images,
     };
 
+    await this.permissionService.invalidate([userId]);
     await this.realtimeService.syncRooms(userId);
     this.realtimeService.emit(Rooms.workspace(result.id), {
       entity: RealtimeEntity.WORKSPACE,
@@ -370,6 +349,12 @@ export class WorkspaceService {
       throw AppError.forbidden(t("workspace.forbidden"));
     }
 
+    // Lấy trước khi xoá: sau khi xoá mềm, query join workspace không còn thấy các bản ghi này.
+    const [staffs, holders] = await Promise.all([
+      this.workspaceStaffRepository.findBy({ workspaceId: workspace.id }),
+      this.roleAssignmentRepository.listByWorkspace(workspace.id),
+    ]);
+
     await this.workspaceRepository.softRemove(workspace);
     await this.imageService.removeByEntity(
       ImageEntityType.WORKSPACE,
@@ -382,6 +367,11 @@ export class WorkspaceService {
       id: workspace.id,
       workspaceId: workspace.id,
     });
+    await this.permissionService.invalidate([
+      workspace.userId,
+      ...staffs.map((staff) => staff.userId),
+      ...holders.map((holder) => holder.userId),
+    ]);
     await this.realtimeService.syncRooms(workspace.userId);
 
     return true;

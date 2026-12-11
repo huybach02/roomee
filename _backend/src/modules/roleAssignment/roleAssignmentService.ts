@@ -140,7 +140,7 @@ export class RoleAssignmentService {
         staff.userId,
         workspace.userId,
       ),
-      this.permissionService.computeUserPermissions(staff.userId),
+      this.permissionService.getUserPermissions(staff.userId),
     ]);
 
     // Chính → tạm cùng workspace gốc → tạm workspace khác (SQL đã sắp isPrimary, startsAt).
@@ -219,6 +219,7 @@ export class RoleAssignmentService {
     if (dto.note !== undefined) assignment.note = dto.note ?? null;
 
     await this.roleAssignmentRepository.save(assignment);
+    await this.permissionService.invalidate([assignment.userId]);
 
     return this.toItem(assignment);
   }
@@ -300,6 +301,8 @@ export class RoleAssignmentService {
       );
     });
 
+    await this.permissionService.invalidate([saved.userId]);
+
     return this.toItem(await this.getAssignmentOrFail(workspaceId, saved.id));
   }
 
@@ -318,6 +321,7 @@ export class RoleAssignmentService {
     }
 
     await this.roleAssignmentRepository.softRemove(assignment);
+    await this.permissionService.invalidate([assignment.userId]);
   }
 
   public async resetRoleAssignment(
@@ -333,6 +337,7 @@ export class RoleAssignmentService {
       assignment.role.permissions,
     );
     await this.roleAssignmentRepository.save(assignment);
+    await this.permissionService.invalidate([assignment.userId]);
 
     return this.toItem(assignment);
   }

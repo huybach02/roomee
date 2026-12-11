@@ -409,6 +409,8 @@
   "assignRole": "Assign role",
   "temporary": "Temporary",
   "temporaryUntil": "Until {date}",
+  "noPermissionInWorkspace": "You have no permissions in this workspace yet",
+  "noPermissionInWorkspaceSubtitle": "Contact the landlord to be assigned a role.",
   "startsFromTo": "From {from} to {to}",
   "noTemporaryRoles": "No temporary roles",
   "editPeriod": "Edit period",

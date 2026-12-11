@@ -10,15 +10,16 @@ import 'package:roomee/utils/constanst.dart';
 class StaffCard extends StatelessWidget {
   final StaffModel staff;
   final VoidCallback onTap;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  /// `null` = ẩn thao tác tương ứng (không có quyền).
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   const StaffCard({
     super.key,
     required this.staff,
     required this.onTap,
-    required this.onEdit,
-    required this.onDelete,
+    this.onEdit,
+    this.onDelete,
   });
 
   Widget _buildInfoItem(IconData icon, String text) {
@@ -153,20 +154,22 @@ class StaffCard extends StatelessWidget {
                       iconColor: DefaultColors.primary,
                       onTap: onTap,
                     ),
-                    AppMenuItem(
-                      value: 'edit',
-                      title: t('actionEdit'),
-                      icon: Icons.edit_outlined,
-                      iconColor: DefaultColors.secondary,
-                      onTap: onEdit,
-                    ),
-                    AppMenuItem(
-                      value: 'delete',
-                      title: t('actionDelete'),
-                      icon: Icons.delete_outline_rounded,
-                      isDanger: true,
-                      onTap: onDelete,
-                    ),
+                    if (onEdit != null)
+                      AppMenuItem(
+                        value: 'edit',
+                        title: t('actionEdit'),
+                        icon: Icons.edit_outlined,
+                        iconColor: DefaultColors.secondary,
+                        onTap: onEdit,
+                      ),
+                    if (onDelete != null)
+                      AppMenuItem(
+                        value: 'delete',
+                        title: t('actionDelete'),
+                        icon: Icons.delete_outline_rounded,
+                        isDanger: true,
+                        onTap: onDelete,
+                      ),
                   ],
                 ),
               ],

@@ -94,7 +94,8 @@
     "updateSuccess": "Staff information updated successfully.",
     "deleteSuccess": "Staff removed from the workspace successfully.",
     "notFound": "The requested staff could not be found.",
-    "emailAlreadyExists": "This email is already used by another account."
+    "emailAlreadyExists": "This email is already used by another account.",
+    "cannotModifySelf": "You cannot edit or delete yourself."
   },
   "role": {
     "created": "Role created successfully.",
@@ -118,6 +119,7 @@
     "userNotInOwnerScope": "This staff member does not belong to your workspaces."
   },
   "permission": {
+    "forbidden": "You do not have permission to perform this action.",
     "modules": {
       "room": "Rooms",
       "staff": "Staff"
