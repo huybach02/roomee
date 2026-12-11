@@ -7,19 +7,26 @@ import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_button.dart';
-import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/core/widgets/app_text_field.dart';
 import 'package:roomee/features/role/data/models/role_model.dart';
 import 'package:roomee/features/role/presentation/bloc/role_bloc.dart';
+import 'package:roomee/features/role/presentation/widgets/delete_role_dialog.dart';
 import 'package:roomee/features/role/presentation/widgets/role_card.dart';
 
 /// Danh sách vai trò của workspace, nhúng trong vùng nội dung của `LandlordScreen`.
 class ListRoleScreen extends StatefulWidget {
   final String workspaceId;
 
-  const ListRoleScreen({super.key, required this.workspaceId});
+  /// Mở danh sách nhân sự (nút "Xem nhân sự" sau khi xoá vai trò làm nhân sự mất vai trò chính).
+  final VoidCallback? onViewStaffs;
+
+  const ListRoleScreen({
+    super.key,
+    required this.workspaceId,
+    this.onViewStaffs,
+  });
 
   @override
   State<ListRoleScreen> createState() => _ListRoleScreenState();
@@ -30,6 +37,8 @@ class _ListRoleScreenState extends State<ListRoleScreen> {
   final ScrollController _scrollController = ScrollController();
   Timer? _searchDebounce;
   String _search = '';
+
+  String _deletingRoleName = '';
 
   @override
   void initState() {
@@ -109,27 +118,27 @@ class _ListRoleScreenState extends State<ListRoleScreen> {
   }
 
   Future<void> _openDetail(RoleModel role) async {
-    final result = await context.push<bool>(
+    final result = await context.push<Object>(
       AppRoutes.roleDetail,
       extra: {'workspaceId': widget.workspaceId, 'role': role},
     );
-    if (result == true && mounted) {
-      _loadRoles();
+    if (!mounted || result == null) return;
+    if (result is RoleDeleteResultModel) {
+      DeleteRoleDialog.showResult(
+        context,
+        result,
+        onViewStaffs: widget.onViewStaffs,
+      );
     }
+    _loadRoles();
   }
 
   void _handleDelete(RoleModel role) {
-    AppConfirmDialog.show(
+    _deletingRoleName = role.name;
+    DeleteRoleDialog.request(
       context,
-      title: t('deleteConfirmTitle'),
-      message: t('deleteRoleConfirm', {'name': role.name}),
-      confirmText: t('actionDelete'),
-      isDanger: true,
-      onConfirm: () {
-        context.read<RoleBloc>().add(
-          RoleDeleteEvent(workspaceId: widget.workspaceId, id: role.id),
-        );
-      },
+      workspaceId: widget.workspaceId,
+      role: role,
     );
   }
 
@@ -227,8 +236,19 @@ class _ListRoleScreenState extends State<ListRoleScreen> {
       listener: (context, state) {
         if (state is RoleDeleteSuccess &&
             state.workspaceId == widget.workspaceId) {
-          AppNotification.showSuccess(context, t('roleDeleteSuccess'));
+          DeleteRoleDialog.showResult(
+            context,
+            state.result,
+            onViewStaffs: widget.onViewStaffs,
+          );
           _loadRoles();
+        } else if (state is RoleDeleteInUse &&
+            state.workspaceId == widget.workspaceId) {
+          DeleteRoleDialog.confirmForce(
+            context,
+            state: state,
+            roleName: _deletingRoleName,
+          );
         } else if (state is RoleFailure) {
           AppNotification.showError(context, state.message);
         }

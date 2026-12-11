@@ -101,7 +101,9 @@
     "updated": "Cập nhật vai trò thành công.",
     "deleted": "Xóa vai trò thành công.",
     "notFound": "Không tìm thấy vai trò yêu cầu.",
-    "nameExists": "Tên vai trò đã tồn tại trong khu trọ này."
+    "nameExists": "Tên vai trò đã tồn tại trong khu trọ này.",
+    "deletedWithRevoke": "Đã xóa vai trò và thu hồi {count} phân công.",
+    "inUse": "Vai trò đang được gán cho {count} nhân sự."
   },
   "permission": {
     "modules": {

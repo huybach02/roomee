@@ -9,7 +9,6 @@ import 'package:roomee/core/screens/loading_screen.dart';
 import 'package:roomee/core/widgets/app_avatar.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_button.dart';
-import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/features/role/data/models/role_assignment_model.dart';
@@ -17,6 +16,7 @@ import 'package:roomee/features/role/data/models/role_model.dart';
 import 'package:roomee/features/role/data/role_assignment_repository.dart';
 import 'package:roomee/features/role/presentation/bloc/permission_catalog_cubit.dart';
 import 'package:roomee/features/role/presentation/bloc/role_bloc.dart';
+import 'package:roomee/features/role/presentation/widgets/delete_role_dialog.dart';
 import 'package:roomee/features/role/presentation/widgets/permission_matrix.dart';
 import 'package:roomee/features/staff/data/staff_repository.dart';
 import 'package:roomee/utils/function_helper.dart';
@@ -99,17 +99,10 @@ class _DetailRoleScreenState extends State<DetailRoleScreen> {
   }
 
   void _confirmDelete() {
-    AppConfirmDialog.show(
+    DeleteRoleDialog.request(
       context,
-      title: t('deleteConfirmTitle'),
-      message: t('deleteRoleConfirm', {'name': _role.name}),
-      confirmText: t('actionDelete'),
-      isDanger: true,
-      onConfirm: () {
-        context.read<RoleBloc>().add(
-          RoleDeleteEvent(workspaceId: widget.workspaceId, id: _role.id),
-        );
-      },
+      workspaceId: widget.workspaceId,
+      role: _role,
     );
   }
 
@@ -329,8 +322,13 @@ class _DetailRoleScreenState extends State<DetailRoleScreen> {
         });
 
         if (state is RoleDeleteSuccess && state.id == _role.id) {
-          AppNotification.showSuccess(context, t('roleDeleteSuccess'));
-          context.pop(true);
+          context.pop(state.result);
+        } else if (state is RoleDeleteInUse && state.id == _role.id) {
+          DeleteRoleDialog.confirmForce(
+            context,
+            state: state,
+            roleName: _role.name,
+          );
         } else if (state is RoleFailure) {
           AppNotification.showError(context, state.message);
         }

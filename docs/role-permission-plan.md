@@ -2,7 +2,7 @@
 
 > Phạm vi: CRUD Vai trò, gán Vai trò (chính + tạm — tạm có thể cùng workspace hoặc chéo workspace cùng chủ trọ), chỉnh quyền riêng từng nhân sự, kiểm tra quyền ở Backend + Mobile, cập nhật quyền realtime.
 >
-> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · ⏳ Phase 3–8 chưa làm. Chi tiết ở mục 13.0.
+> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · 🔧 Phase 3 đã code, chờ test thử · ⏳ Phase 4–8 chưa làm. Chi tiết ở mục 13.0.
 >
 > 👉 **Làm việc theo mục 13** (lộ trình từng Phase, mỗi Phase gồm cả BE + Mobile, test và review được ngay). Mục 6–11 là đặc tả kỹ thuật để tra cứu.
 
@@ -1621,7 +1621,7 @@ Seed: bổ sung vào `UserSeeder` (hoặc seeder mới `RolePermissionSeeder`) �
 |---|---|---|---|---|
 | 1 | CRUD Vai trò | Chủ trọ tạo / sửa / xoá vai trò, tick quyền theo catalog | — | ✅ Xong |
 | 2 | Gán vai trò chính + tab "Vai trò & quyền" (chỉ xem) | Chọn vai trò khi tạo/sửa nhân sự; xem vai trò + quyền thực tế của nhân sự; sửa vai trò → quyền nhân sự đổi theo | 1 | 🔧 Đã code, chờ test thử |
-| 3 | Xoá vai trò đang có người giữ | Popup cảnh báo + tick xác nhận → xoá + tự thu hồi | 2 | ⏳ Chưa làm |
+| 3 | Xoá vai trò đang có người giữ | Popup cảnh báo + tick xác nhận → xoá + tự thu hồi | 2 | 🔧 Đã code, chờ test thử |
 | 4 | Chỉnh quyền riêng | Chỉnh quyền riêng 1 nhân sự, khôi phục theo vai trò; sửa vai trò vẫn giữ phần chỉnh riêng | 2 | ⏳ Chưa làm |
 | 5 | Vai trò tạm | Gán tạm (cùng / khác workspace), sửa thời hạn, thu hồi | 2 | ⏳ Chưa làm |
 | 6 | Áp dụng phân quyền | **Nhân sự đăng nhập dùng app đúng theo quyền** (BE chặn API, Mobile ẩn/hiện menu, nút) | 2 (nên xong 3–5) | ⏳ Chưa làm |
@@ -1799,6 +1799,20 @@ Phase 1 ──► Phase 2 ──┬──► Phase 3
 | 3 | i18n | 11.6 |
 
 **Test thử:** U14–U17; T11, T11b (phần dữ liệu — phần realtime test ở Phase 7). Sau khi xoá, mở tab của nhân sự từng giữ vai trò → card đã biến mất, trạng thái "Chưa có vai trò chính".
+
+**Ghi chú triển khai (khác / bổ sung so với đặc tả)**
+
+| Hạng mục | Thực tế |
+|---|---|
+| Repository | Không thêm `findHoldersByRole`: dùng lại `listByWorkspace(workspaceId, { roleId })` (đã join `user`, lọc chưa xoá + chưa hết hạn). Workspace gốc của người giữ tạm lấy qua `WorkspaceStaffRepository.findByUserIds` |
+| `deleteRole` | Luôn trả `{ revokedCount, primaryRevokedCount }` (không ai giữ → `0, 0`, message `role.deleted`; có thu hồi → `role.deletedWithRevoke`). `force` parse bằng `deleteRoleQuerySchema` (`"true"`/`"1"`). Transaction: `softRemove` role + `softRemove` assignment đang giữ. Chưa có job / cache / emit `permission` (Phase 6–7) |
+| `409` holders | Mỗi người: `userId`, `fullName`, `email`; nhóm `temporary` thêm `homeWorkspace { id, name }`, `startsAt`, `expiresAt` |
+| Mobile — data | `RoleHolderBriefModel`, `RoleHoldersModel`, `RoleDeleteResultModel` trong `role_model.dart`; `deleteRole(..., {force})` trả `RoleDeleteResultModel` |
+| Mobile — Bloc | `RoleDeleteEvent.force`; state mới `RoleDeleteInUse(holders)` khi `409 ROLE_IN_USE`, sau đó emit lại `RoleLoaded` trước đó để danh sách không kẹt ở trạng thái tải; `RoleDeleteSuccess.result` |
+| Mobile — dialog | `delete_role_dialog.dart`: `DeleteRoleDialog.request` (`assignmentCount == 0` → xác nhận thường; `> 0` → gọi `DELETE` luôn), `confirmForce` (dialog cảnh báo → `force=true`), `showResult` (cảnh báo + "Xem nhân sự" khi `primaryRevokedCount > 0`) |
+| Mobile — điều hướng | Chi tiết vai trò xoá xong `pop(RoleDeleteResultModel)` → danh sách hiện thông báo. "Xem nhân sự" chuyển sidebar sang mục Nhân sự qua callback `ListRoleScreen.onViewStaffs` (truyền từ `LandlordScreen`) |
+| Test | `test/features/role/role_test.dart`: bloc `409` → `RoleDeleteInUse` rồi trả lại `RoleLoaded`; `force` → `RoleDeleteSuccess` kèm số thu hồi; dialog cảnh báo (tối đa 5 người + "và n người khác", hiện workspace gốc của người giữ tạm, nút Xoá chỉ bật sau khi tick) |
+| Verify | `npm run typecheck` ✅ · `npm run build` ✅ · `flutter analyze` ✅ · `flutter test` ✅ (214 test). Chưa chạy "Test thử" trên app |
 
 ---
 

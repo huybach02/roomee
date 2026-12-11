@@ -17,7 +17,12 @@ abstract class IRoleRepository {
     String id,
     Map<String, dynamic> data,
   );
-  Future<void> deleteRole(String workspaceId, String id);
+
+  Future<RoleDeleteResultModel> deleteRole(
+    String workspaceId,
+    String id, {
+    bool force = false,
+  });
   Future<List<PermissionCatalogModel>> getPermissionCatalog();
 }
 
@@ -72,8 +77,17 @@ class RoleRepository implements IRoleRepository {
   }
 
   @override
-  Future<void> deleteRole(String workspaceId, String id) async {
-    await _remoteDataSource.deleteRole(workspaceId, id);
+  Future<RoleDeleteResultModel> deleteRole(
+    String workspaceId,
+    String id, {
+    bool force = false,
+  }) async {
+    final response = await _remoteDataSource.deleteRole(
+      workspaceId,
+      id,
+      force: force,
+    );
+    return response.data ?? const RoleDeleteResultModel();
   }
 
   @override

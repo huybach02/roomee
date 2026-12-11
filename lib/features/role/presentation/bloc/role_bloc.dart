@@ -179,11 +179,39 @@ class RoleBloc extends Bloc<RoleEvent, RoleState> {
     RoleDeleteEvent event,
     Emitter<RoleState> emit,
   ) async {
+    final previous = state;
     emit(const RoleLoading());
     try {
-      await _roleRepository.deleteRole(event.workspaceId, event.id);
-      emit(RoleDeleteSuccess(workspaceId: event.workspaceId, id: event.id));
+      final result = await _roleRepository.deleteRole(
+        event.workspaceId,
+        event.id,
+        force: event.force,
+      );
+      emit(
+        RoleDeleteSuccess(
+          workspaceId: event.workspaceId,
+          id: event.id,
+          result: result,
+        ),
+      );
     } on ApiException catch (e) {
+      final errors = e.errors;
+      if (e.statusCode == 409 &&
+          errors is Map<String, dynamic> &&
+          errors['code'] == 'ROLE_IN_USE') {
+        final holders = errors['holders'];
+        emit(
+          RoleDeleteInUse(
+            workspaceId: event.workspaceId,
+            id: event.id,
+            holders: holders is Map<String, dynamic>
+                ? RoleHoldersModel.fromJson(holders)
+                : const RoleHoldersModel(),
+          ),
+        );
+        if (previous is RoleLoaded) emit(previous);
+        return;
+      }
       emit(RoleFailure(e.message));
     } catch (e) {
       emit(RoleFailure(e.toString()));

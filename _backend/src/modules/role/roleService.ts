@@ -5,12 +5,14 @@ import { Workspace } from "../../entities/workspace.js";
 import { RoleRepository } from "../../repositories/roleRepository.js";
 import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
+import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
 import { UserRole } from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
 import { QueryHelper } from "../../utils/queryHelper.js";
 import { syncAssignmentWithRole } from "../../utils/permission.js";
 import { AppDataSource } from "../../config/data-source.js";
+import { In } from "typeorm";
 import { RealtimeService } from "../../realtime/realtimeService.js";
 import { Rooms } from "../../realtime/realtimeRooms.js";
 import {
@@ -20,6 +22,23 @@ import {
 import { CreateRoleDto, RoleQueryDto, UpdateRoleDto } from "./roleSchema.js";
 
 export type RoleItem = Role & { assignmentCount: number };
+
+export interface RoleHolderBrief {
+  userId: string;
+  fullName: string | null;
+  email: string;
+}
+
+export interface TemporaryRoleHolderBrief extends RoleHolderBrief {
+  homeWorkspace: { id: string; name: string } | null;
+  startsAt: Date;
+  expiresAt: Date | null;
+}
+
+export interface DeleteRoleResult {
+  revokedCount: number;
+  primaryRevokedCount: number;
+}
 
 const ROLE_SEARCH_FIELDS = ["role.name", "role.description"];
 
@@ -35,6 +54,7 @@ export class RoleService {
     private roleRepository: RoleRepository,
     private roleAssignmentRepository: RoleAssignmentRepository,
     private workspaceRepository: WorkspaceRepository,
+    private workspaceStaffRepository: WorkspaceStaffRepository,
     private realtimeService: RealtimeService,
   ) {}
 
@@ -235,11 +255,32 @@ export class RoleService {
     id: string,
     userId: string,
     userRole: string,
-  ): Promise<boolean> {
+    force = false,
+  ): Promise<DeleteRoleResult> {
     await this.assertWorkspaceOwner(workspaceId, userId, userRole);
     const role = await this.getRoleOrFail(workspaceId, id);
 
-    await this.roleRepository.softRemove(role);
+    const holders = await this.roleAssignmentRepository.listByWorkspace(
+      workspaceId,
+      { roleId: role.id },
+    );
+
+    if (holders.length > 0 && !force) {
+      throw AppError.conflict(t("role.inUse", { count: holders.length }), {
+        code: "ROLE_IN_USE",
+        holders: await this.groupHolders(holders),
+      });
+    }
+
+    await AppDataSource.transaction(async (manager) => {
+      await manager.softRemove(Role, role);
+      if (holders.length > 0) {
+        const assignments = await manager.findBy(RoleAssignment, {
+          id: In(holders.map((holder) => holder.id)),
+        });
+        await manager.softRemove(RoleAssignment, assignments);
+      }
+    });
 
     this.realtimeService.emit(Rooms.workspace(workspaceId), {
       entity: RealtimeEntity.ROLE,
@@ -248,6 +289,41 @@ export class RoleService {
       workspaceId,
     });
 
-    return true;
+    return {
+      revokedCount: holders.length,
+      primaryRevokedCount: holders.filter((holder) => holder.isPrimary).length,
+    };
+  }
+
+  private async groupHolders(holders: RoleAssignment[]): Promise<{
+    primary: RoleHolderBrief[];
+    temporary: TemporaryRoleHolderBrief[];
+  }> {
+    const toBrief = (holder: RoleAssignment): RoleHolderBrief => ({
+      userId: holder.userId,
+      fullName: holder.user.fullName,
+      email: holder.user.email,
+    });
+
+    const temporaryHolders = holders.filter((holder) => !holder.isPrimary);
+    const staffs = await this.workspaceStaffRepository.findByUserIds(
+      temporaryHolders.map((holder) => holder.userId),
+    );
+    const homeByUser = new Map(
+      staffs.map((staff) => [
+        staff.userId,
+        { id: staff.workspace.id, name: staff.workspace.name },
+      ]),
+    );
+
+    return {
+      primary: holders.filter((holder) => holder.isPrimary).map(toBrief),
+      temporary: temporaryHolders.map((holder) => ({
+        ...toBrief(holder),
+        homeWorkspace: homeByUser.get(holder.userId) ?? null,
+        startsAt: holder.startsAt,
+        expiresAt: holder.expiresAt,
+      })),
+    };
   }
 }

@@ -101,7 +101,9 @@
     "updated": "Role updated successfully.",
     "deleted": "Role deleted successfully.",
     "notFound": "The requested role was not found.",
-    "nameExists": "A role with this name already exists in this workspace."
+    "nameExists": "A role with this name already exists in this workspace.",
+    "deletedWithRevoke": "Role deleted and {count} assignment(s) revoked.",
+    "inUse": "This role is assigned to {count} staff member(s)."
   },
   "permission": {
     "modules": {

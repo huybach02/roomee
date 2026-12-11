@@ -370,5 +370,18 @@
   "noPrimaryRole": "Chưa có vai trò chính — nhân sự chưa có quyền nào",
   "assignPrimaryRole": "Gán vai trò chính",
   "roleHolders": "Người đang giữ vai trò ({count})",
-  "noRoleHolders": "Chưa có nhân sự nào giữ vai trò này"
+  "noRoleHolders": "Chưa có nhân sự nào giữ vai trò này",
+  "temporaryRoles": "Vai trò tạm",
+  "deleteRole": "Xóa vai trò",
+  "deleteRoleInUseTitle": "Xóa vai trò \"{name}\"?",
+  "deleteRoleInUseDesc": "Vai trò đang được gán cho {count} nhân sự:",
+  "deleteRoleAfter": "Sau khi xóa:",
+  "deleteRoleLosePrimary": "{count} nhân sự sẽ không còn vai trò chính và mất các quyền của vai trò này.",
+  "deleteRoleRevokeTemporary": "Vai trò tạm bị thu hồi ngay.",
+  "deleteRoleLoseCustom": "Các quyền chỉnh riêng sẽ bị mất.",
+  "cannotUndo": "Không thể hoàn tác.",
+  "deleteRoleAcknowledge": "Tôi hiểu và vẫn muốn xóa",
+  "andMorePeople": "và {count} người khác",
+  "roleDeletedNoPrimary": "Đã xóa vai trò. {count} nhân sự hiện chưa có vai trò chính.",
+  "viewStaffs": "Xem nhân sự"
 }

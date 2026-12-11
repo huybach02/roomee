@@ -52,8 +52,18 @@ class RoleRemoteDataSource extends BaseService {
     );
   }
 
-  Future<ApiResponse<void>> deleteRole(String workspaceId, String id) {
-    return deleteData('/workspaces/$workspaceId/roles', id: id);
+  Future<ApiResponse<RoleDeleteResultModel>> deleteRole(
+    String workspaceId,
+    String id, {
+    bool force = false,
+  }) {
+    return deleteData<RoleDeleteResultModel>(
+      '/workspaces/$workspaceId/roles',
+      id: id,
+      queryParameters: force ? {'force': true} : null,
+      fromJsonT: (json) =>
+          RoleDeleteResultModel.fromJson(json as Map<String, dynamic>),
+    );
   }
 
   Future<ApiResponse<List<PermissionCatalogModel>>> getPermissionCatalog() {

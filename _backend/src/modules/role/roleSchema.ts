@@ -29,6 +29,15 @@ export const updateRoleSchema = createRoleSchema.partial();
 
 export type UpdateRoleDto = z.infer<typeof updateRoleSchema>;
 
+export const deleteRoleQuerySchema = z.object({
+  force: z
+    .preprocess(
+      (val) => val === "true" || val === true || val === "1" || val === 1,
+      z.boolean(),
+    )
+    .optional(),
+});
+
 export const roleQuerySchema = baseQuerySchema;
 
 export type RoleQueryDto = z.infer<typeof roleQuerySchema>;

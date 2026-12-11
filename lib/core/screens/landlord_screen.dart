@@ -254,6 +254,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
     return ListRoleScreen(
       key: ValueKey('roles-${activeWs.id}'),
       workspaceId: activeWs.id,
+      onViewStaffs: () => setState(() => _activeModuleKey = _staffModuleKey),
     );
   }
 

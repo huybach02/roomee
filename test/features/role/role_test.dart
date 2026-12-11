@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/core/validation/app_validators.dart';
 import 'package:roomee/features/role/data/models/permission_catalog_model.dart';
 import 'package:roomee/features/role/data/models/role_model.dart';
@@ -13,6 +14,7 @@ import 'package:roomee/features/role/data/role_repository.dart';
 import 'package:roomee/features/role/presentation/bloc/permission_catalog_cubit.dart';
 import 'package:roomee/features/role/presentation/bloc/role_bloc.dart';
 import 'package:roomee/features/role/presentation/screens/role_form_screen.dart';
+import 'package:roomee/features/role/presentation/widgets/delete_role_dialog.dart';
 import 'package:roomee/features/role/presentation/widgets/permission_matrix.dart';
 
 const _actions = [
@@ -29,6 +31,10 @@ const _catalog = [
 
 class _FakeRoleRepo implements IRoleRepository {
   Map<String, dynamic>? createdData;
+
+  /// Lỗi ném ra khi xoá không `force` (giả lập `409 ROLE_IN_USE`).
+  ApiException? deleteError;
+  final List<bool> deleteForceCalls = [];
 
   @override
   Future<List<PermissionCatalogModel>> getPermissionCatalog() async => _catalog;
@@ -68,7 +74,17 @@ class _FakeRoleRepo implements IRoleRepository {
   ) => throw UnimplementedError();
 
   @override
-  Future<void> deleteRole(String workspaceId, String id) async {}
+  Future<RoleDeleteResultModel> deleteRole(
+    String workspaceId,
+    String id, {
+    bool force = false,
+  }) async {
+    deleteForceCalls.add(force);
+    if (!force && deleteError != null) throw deleteError!;
+    return force
+        ? const RoleDeleteResultModel(revokedCount: 3, primaryRevokedCount: 2)
+        : const RoleDeleteResultModel();
+  }
 }
 
 Widget _wrap(Widget child) {
@@ -313,6 +329,130 @@ void main() {
       });
       // Lưu thành công → quay lại trang trước
       expect(find.text('home'), findsOneWidget);
+    });
+  });
+
+  group('Xoá vai trò còn người giữ', () {
+    const inUseError = ClientException(
+      message: 'Vai trò đang được gán cho 2 nhân sự.',
+      statusCode: 409,
+      errors: {
+        'code': 'ROLE_IN_USE',
+        'holders': {
+          'primary': [
+            {'userId': 'u-an', 'fullName': 'Nguyễn Văn An', 'email': 'an@x.vn'},
+          ],
+          'temporary': [
+            {
+              'userId': 'u-binh',
+              'fullName': 'Trần Thị Bình',
+              'email': 'binh@x.vn',
+              'homeWorkspace': {'id': 'ws-Y', 'name': 'KTX Bình Minh'},
+              'startsAt': '2026-12-09T17:00:00.000Z',
+              'expiresAt': '2026-12-15T16:59:59.000Z',
+            },
+          ],
+        },
+      },
+    );
+
+    test('409 → RoleDeleteInUse kèm holders, rồi trả lại danh sách', () async {
+      final repo = _FakeRoleRepo()..deleteError = inUseError;
+      final bloc = RoleBloc(repository: repo);
+      bloc.add(const RoleLoadEvent(workspaceId: 'ws-X'));
+      await bloc.stream.firstWhere((s) => s is RoleLoaded);
+
+      final states = <RoleState>[];
+      final sub = bloc.stream.listen(states.add);
+      bloc.add(const RoleDeleteEvent(workspaceId: 'ws-X', id: 'role-TN'));
+      await bloc.stream.firstWhere((s) => s is RoleLoaded);
+      await sub.cancel();
+
+      expect(states[0], isA<RoleLoading>());
+      final inUse = states[1] as RoleDeleteInUse;
+      expect(inUse.holders.primary.single.displayName, 'Nguyễn Văn An');
+      final binh = inUse.holders.temporary.single;
+      expect(binh.homeWorkspaceName, 'KTX Bình Minh');
+      expect(binh.expiresAt, isNotNull);
+      expect(states[2], isA<RoleLoaded>());
+      expect(repo.deleteForceCalls, [false]);
+      await bloc.close();
+    });
+
+    test('force → RoleDeleteSuccess kèm số phân công bị thu hồi', () async {
+      final repo = _FakeRoleRepo()..deleteError = inUseError;
+      final bloc = RoleBloc(repository: repo);
+      bloc.add(
+        const RoleDeleteEvent(workspaceId: 'ws-X', id: 'role-TN', force: true),
+      );
+      final success =
+          await bloc.stream.firstWhere((s) => s is RoleDeleteSuccess)
+              as RoleDeleteSuccess;
+
+      expect(success.result.revokedCount, 3);
+      expect(success.result.primaryRevokedCount, 2);
+      expect(repo.deleteForceCalls, [true]);
+      await bloc.close();
+    });
+
+    testWidgets('Dialog cảnh báo: nhóm chính/tạm, tối đa 5 người, nút Xoá '
+        'chỉ bật khi đã tick xác nhận', (tester) async {
+      final holders = RoleHoldersModel(
+        primary: [
+          for (var i = 1; i <= 6; i++)
+            RoleHolderBriefModel(userId: 'u$i', fullName: 'NV $i', email: ''),
+        ],
+        temporary: const [
+          RoleHolderBriefModel(
+            userId: 'u-binh',
+            fullName: 'Trần Thị Bình',
+            email: '',
+            homeWorkspaceId: 'ws-Y',
+            homeWorkspaceName: 'KTX Bình Minh',
+          ),
+        ],
+      );
+      bool? result;
+      await tester.pumpWidget(
+        _wrap(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await showDialog<bool>(
+                  context: context,
+                  builder: (_) => DeleteRoleDialog(
+                    roleName: 'Thu ngân',
+                    workspaceId: 'ws-X',
+                    holders: holders,
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('• NV 5'), findsOneWidget);
+      expect(find.text('• NV 6'), findsNothing);
+      expect(find.text(t('andMorePeople', {'count': '1'})), findsOneWidget);
+      expect(find.text('• Trần Thị Bình (KTX Bình Minh)'), findsOneWidget);
+
+      ElevatedButton deleteButton() => tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, t('deleteRole')),
+      );
+      expect(deleteButton().onPressed, isNull);
+
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pump();
+      expect(deleteButton().onPressed, isNotNull);
+
+      await tester.tap(find.widgetWithText(ElevatedButton, t('deleteRole')));
+      await tester.pumpAndSettle();
+      expect(result, isTrue);
     });
   });
 }

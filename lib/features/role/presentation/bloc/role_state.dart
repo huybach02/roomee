@@ -75,6 +75,23 @@ class RoleUpdateSuccess extends RoleState {
 class RoleDeleteSuccess extends RoleState {
   final String workspaceId;
   final String id;
+  final RoleDeleteResultModel result;
 
-  const RoleDeleteSuccess({required this.workspaceId, required this.id});
+  const RoleDeleteSuccess({
+    required this.workspaceId,
+    required this.id,
+    this.result = const RoleDeleteResultModel(),
+  });
+}
+
+class RoleDeleteInUse extends RoleState {
+  final String workspaceId;
+  final String id;
+  final RoleHoldersModel holders;
+
+  const RoleDeleteInUse({
+    required this.workspaceId,
+    required this.id,
+    required this.holders,
+  });
 }

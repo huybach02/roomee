@@ -42,7 +42,13 @@ class RoleDeleteEvent extends RoleEvent {
   final String workspaceId;
   final String id;
 
-  const RoleDeleteEvent({required this.workspaceId, required this.id});
+  final bool force;
+
+  const RoleDeleteEvent({
+    required this.workspaceId,
+    required this.id,
+    this.force = false,
+  });
 }
 
 class RoleRealtimePatchedEvent extends RoleEvent {

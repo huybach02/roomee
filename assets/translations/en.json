@@ -370,5 +370,18 @@
   "noPrimaryRole": "No primary role — this staff member has no permissions yet",
   "assignPrimaryRole": "Assign primary role",
   "roleHolders": "Staff holding this role ({count})",
-  "noRoleHolders": "No staff member holds this role yet"
+  "noRoleHolders": "No staff member holds this role yet",
+  "temporaryRoles": "Temporary roles",
+  "deleteRole": "Delete role",
+  "deleteRoleInUseTitle": "Delete role \"{name}\"?",
+  "deleteRoleInUseDesc": "This role is assigned to {count} staff member(s):",
+  "deleteRoleAfter": "After deleting:",
+  "deleteRoleLosePrimary": "{count} staff member(s) will no longer have a primary role and will lose this role's permissions.",
+  "deleteRoleRevokeTemporary": "Temporary roles are revoked immediately.",
+  "deleteRoleLoseCustom": "Customized permissions will be lost.",
+  "cannotUndo": "This cannot be undone.",
+  "deleteRoleAcknowledge": "I understand and still want to delete",
+  "andMorePeople": "and {count} more",
+  "roleDeletedNoPrimary": "Role deleted. {count} staff member(s) now have no primary role.",
+  "viewStaffs": "View staff"
 }

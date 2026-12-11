@@ -4,6 +4,7 @@ import { RoleService } from "./roleService.js";
 import {
   CreateRoleDto,
   UpdateRoleDto,
+  deleteRoleQuerySchema,
   roleParamSchema,
   roleQuerySchema,
   roleWorkspaceParamSchema,
@@ -101,13 +102,21 @@ export class RoleController {
   ): Promise<void> => {
     try {
       const { workspaceId, id } = roleParamSchema.parse(req.params);
-      await this.roleService.deleteRole(
+      const { force } = deleteRoleQuerySchema.parse(req.query);
+      const result = await this.roleService.deleteRole(
         workspaceId,
         id,
         req.user?.sub as string,
         req.user?.role ?? "",
+        force,
       );
-      CustomResponse.success(res, null, t("role.deleted"));
+      CustomResponse.success(
+        res,
+        result,
+        result.revokedCount > 0
+          ? t("role.deletedWithRevoke", { count: result.revokedCount })
+          : t("role.deleted"),
+      );
     } catch (error) {
       next(error);
     }

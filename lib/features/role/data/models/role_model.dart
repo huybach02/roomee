@@ -58,3 +58,86 @@ class RoleModel {
     );
   }
 }
+
+class RoleHolderBriefModel {
+  final String userId;
+  final String? fullName;
+  final String email;
+
+  /// Chỉ có ở vai trò tạm.
+  final String? homeWorkspaceId;
+  final String? homeWorkspaceName;
+  final DateTime? startsAt;
+  final DateTime? expiresAt;
+
+  const RoleHolderBriefModel({
+    required this.userId,
+    this.fullName,
+    required this.email,
+    this.homeWorkspaceId,
+    this.homeWorkspaceName,
+    this.startsAt,
+    this.expiresAt,
+  });
+
+  String get displayName {
+    final name = fullName?.trim();
+    return name != null && name.isNotEmpty ? name : email;
+  }
+
+  factory RoleHolderBriefModel.fromJson(Map<String, dynamic> json) {
+    final home = json['homeWorkspace'];
+    DateTime? parseDate(dynamic value) =>
+        value != null ? DateTime.tryParse(value.toString())?.toLocal() : null;
+
+    return RoleHolderBriefModel(
+      userId: json['userId']?.toString() ?? '',
+      fullName: json['fullName'] as String?,
+      email: json['email']?.toString() ?? '',
+      homeWorkspaceId: home is Map ? home['id']?.toString() : null,
+      homeWorkspaceName: home is Map ? home['name']?.toString() : null,
+      startsAt: parseDate(json['startsAt']),
+      expiresAt: parseDate(json['expiresAt']),
+    );
+  }
+}
+
+class RoleHoldersModel {
+  final List<RoleHolderBriefModel> primary;
+  final List<RoleHolderBriefModel> temporary;
+
+  const RoleHoldersModel({this.primary = const [], this.temporary = const []});
+
+  int get total => primary.length + temporary.length;
+
+  factory RoleHoldersModel.fromJson(Map<String, dynamic> json) {
+    List<RoleHolderBriefModel> parse(dynamic list) => list is List
+        ? list
+              .whereType<Map<String, dynamic>>()
+              .map(RoleHolderBriefModel.fromJson)
+              .toList()
+        : const [];
+
+    return RoleHoldersModel(
+      primary: parse(json['primary']),
+      temporary: parse(json['temporary']),
+    );
+  }
+}
+
+class RoleDeleteResultModel {
+  final int revokedCount;
+  final int primaryRevokedCount;
+
+  const RoleDeleteResultModel({
+    this.revokedCount = 0,
+    this.primaryRevokedCount = 0,
+  });
+
+  factory RoleDeleteResultModel.fromJson(Map<String, dynamic> json) {
+    return RoleDeleteResultModel(
+      revokedCount: (json['revokedCount'] as num?)?.toInt() ?? 0,
+      primaryRevokedCount: (json['primaryRevokedCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
