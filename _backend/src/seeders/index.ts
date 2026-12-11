@@ -4,6 +4,7 @@ import { UserSeeder } from "./userSeeder.js";
 import { WorkspaceSeeder } from "./workspaceSeeder.js";
 import { RoomSeeder } from "./roomSeeder.js";
 import { StaffSeeder } from "./staffSeeder.js";
+import { RolePermissionSeeder } from "./rolePermissionSeeder.js";
 
 export interface ISeeder {
   readonly name: string;
@@ -16,6 +17,7 @@ export const seeders: ISeeder[] = [
   new WorkspaceSeeder(),
   new RoomSeeder(),
   new StaffSeeder(),
+  new RolePermissionSeeder(),
 ];
 
 export {
@@ -24,4 +26,5 @@ export {
   WorkspaceSeeder,
   RoomSeeder,
   StaffSeeder,
+  RolePermissionSeeder,
 };

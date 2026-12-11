@@ -2,7 +2,7 @@
 
 > Phạm vi: CRUD Vai trò, gán Vai trò (chính + tạm — tạm có thể cùng workspace hoặc chéo workspace cùng chủ trọ), chỉnh quyền riêng từng nhân sự, kiểm tra quyền ở Backend + Mobile, cập nhật quyền realtime.
 >
-> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · 🔧 Phase 3 đã code, chờ test thử · 🔧 Phase 4 đã code, chờ test thử · 🔧 Phase 5 đã code, chờ test thử · 🔧 Phase 6 đã code, chờ test thử · 🔧 Phase 7 đã code, chờ test thử · ⏳ Phase 8 chưa làm. Chi tiết ở mục 13.0.
+> Trạng thái: **Đang triển khai** — ✅ Phase 1 (CRUD Vai trò) đã xong · 🔧 Phase 2 đã code, chờ chạy migration + test thử · 🔧 Phase 3 đã code, chờ test thử · 🔧 Phase 4 đã code, chờ test thử · 🔧 Phase 5 đã code, chờ test thử · 🔧 Phase 6 đã code, chờ test thử · 🔧 Phase 7 đã code, chờ test thử · 🔧 Phase 8 đã có seeder + test BE tự động pass, chờ test thử trên mobile. Chi tiết ở mục 13.0.
 >
 > 👉 **Làm việc theo mục 13** (lộ trình từng Phase, mỗi Phase gồm cả BE + Mobile, test và review được ngay). Mục 6–11 là đặc tả kỹ thuật để tra cứu.
 
@@ -1626,7 +1626,7 @@ Seed: bổ sung vào `UserSeeder` (hoặc seeder mới `RolePermissionSeeder`) �
 | 5 | Vai trò tạm | Gán tạm (cùng / khác workspace), sửa thời hạn, thu hồi | 2 | 🔧 Đã code, chờ test thử |
 | 6 | Áp dụng phân quyền | **Nhân sự đăng nhập dùng app đúng theo quyền** (BE chặn API, Mobile ẩn/hiện menu, nút) | 2 (nên xong 3–5) | 🔧 Đã code, chờ test thử |
 | 7 | Realtime phân quyền + tự hết hạn | Thu hồi/cấp quyền → nhân sự cập nhật ngay; vai trò tạm tự bắt đầu/hết hạn | 6 | 🔧 Đã code, chờ test thử |
-| 8 | Seeder + kiểm thử tổng | Chạy toàn bộ mục 12 trên dữ liệu mẫu mục 5 | 7 | ⏳ Chưa làm |
+| 8 | Seeder + kiểm thử tổng | Chạy toàn bộ mục 12 trên dữ liệu mẫu mục 5 | 7 | 🔧 Seeder xong, BE pass; chờ test thử mobile |
 
 ```
 Phase 1 ──► Phase 2 ──┬──► Phase 3
@@ -2004,6 +2004,20 @@ Phase 1 ──► Phase 2 ──┬──► Phase 3
 | 1 | Seeder dữ liệu mục 5 (workspace X/Y, An, Bình, vai trò, assignment) — `UserSeeder` hoặc `RolePermissionSeeder` mới |
 | 2 | Chạy toàn bộ mục 12 (T1–T17, U1–U17) |
 | 3 | Rà lại checklist mục 14 (rủi ro) |
+
+**Ghi chú triển khai**
+
+| Hạng mục | Thực tế |
+|---|---|
+| Seeder | `src/seeders/rolePermissionSeeder.ts` (`RolePermissionSeeder`, đăng ký cuối danh sách trong `seeders/index.ts`). Chạy riêng: `npm run seed RolePermissionSeeder`. Cần đã có `UserSeeder` (chủ trọ) + `DataUnitsSeeder` (phường/xã) |
+| Dữ liệu | Lan = `huybach2002ct@gmail.com` (giữ nguyên tên "Huy Bách"). X = **Nhà trọ Hoa Sen** (`HOASEN`), Y = **KTX Bình Minh** (`BMINH`), mỗi workspace 3 phòng `P-101..103`. An = `an@roomee.vn` (gốc X, `HOASEN-NV01`), Bình = `binh@roomee.vn` (gốc Y, `BMINH-NV01`), mật khẩu `password`. Vai trò: Quản lý (X), Thu ngân (Y), Phụ trách nhân sự (X, **chưa gán** — dành cho T15). as-1 / as-2 / as-3 đúng mục 5.3 |
+| Ngày của as-3 | Tính **theo ngày chạy seed** (giờ VN): `startsAt` = 00:00 của (hôm nay − 2), `expiresAt` = 23:59:59 của (hôm nay + 3) — giữ đúng khoảng cách của plan (10/12 → 15/12, test 12/12) để seed lúc nào cũng còn hiệu lực. as-1 / as-2 bắt đầu cố định 2026-11-01 |
+| Chạy lại | Xoá **cứng** X / Y (cascade phòng, nhân sự, vai trò, assignment) + user An / Bình (cascade phiên đăng nhập) rồi tạo mới → đưa kịch bản về trạng thái ban đầu. An / Bình có id mới nên phải đăng nhập lại |
+| Cache | Sau khi seed, xoá `perm:{Lan}` (Redis + `persist_redis`), nếu không chủ trọ bị `403` ở X / Y mới tới khi cache hết hạn. CLI seed chạy bằng `tsx` (không có decorator metadata) nên **không** `container.resolve` được → tạo tay `new CacheService(new PersistRedisRepository())` và tự `connectRedis` / `closeRedis`. Hệ quả: `npm run seed` giờ cần `REDIS_URL` |
+| Không làm | Seeder **không** đặt job BullMQ cho as-3 (mốc hết hạn cách vài ngày; quyền vẫn đúng nhờ điều kiện thời gian + TTL cache). Muốn test T8 thì sửa thời hạn as-3 trên app (API sẽ đặt job) |
+| Kiểm thử BE tự động | Chạy trên DB Postgres tạm + Redis DB 15 (đã xoá sau khi chạy), server thật, gọi API: **58/58 pass** — T1–T7, T8 (job start/expire chạy, quyền mất đúng mốc), T9, T10, T11, T11b, T11c, T15, T16, T17 + seed lại xoá cache `perm:Lan`. Script không commit (chỉ dùng 1 lần) |
+| Chưa chạy | Cần thiết bị / thao tác tay: **U1–U17**, phần Mobile của T1–T17 (UI ẩn/hiện, realtime tới máy An), **T12** (mất mạng), **T13** (tắt Redis — không tắt Redis dùng chung của máy dev), **T14** (thêm action vào catalog — chỉ là thay đổi code tạm) |
+| Rà mục 14 | Mọi route `rooms` / `staffs` có `requirePermission`; `roles` / `role-assignments` / `staffs/:id/role-assignments` có `requireWorkspaceOwner`. Service phòng lọc theo `workspaceId` (`findByIdAndWorkspace`); gán vai trò của Y qua route X → `404`. Không phát hiện rủi ro mới |
 
 ---
 
