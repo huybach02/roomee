@@ -1,6 +1,11 @@
 import { injectable } from "tsyringe";
 import { ServiceFee } from "../../entities/serviceFee.js";
-import { ServiceFeeRepository } from "../../repositories/serviceFeeRepository.js";
+import { ServiceFeePriceHistory } from "../../entities/serviceFeePriceHistory.js";
+import {
+  ServiceFeeRepository,
+  ServiceFeeWithHistoryCount,
+} from "../../repositories/serviceFeeRepository.js";
+import { ServiceFeePriceHistoryRepository } from "../../repositories/serviceFeePriceHistoryRepository.js";
 import {
   SERVICE_FEE_NAME_MAX_LENGTH,
   SERVICE_FEE_NOTE_MAX_LENGTH,
@@ -12,6 +17,7 @@ import {
 } from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
+import { RequestContext } from "../../utils/requestContext.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
 import { Rooms } from "../../realtime/realtimeRooms.js";
 import {
@@ -27,6 +33,29 @@ interface ItemError {
   index: number;
   field: string;
   message: string;
+}
+
+interface PlannedHistory {
+  serviceFeeId: string;
+  priceBefore: number;
+  priceAfter: number;
+  unitBefore: string | null;
+  unitAfter: string | null;
+  chargeTypeBefore: ServiceFeeChargeType;
+  chargeTypeAfter: ServiceFeeChargeType;
+  changedBy: string | null;
+}
+
+export interface ServiceFeeHistoryDto {
+  id: string;
+  priceBefore: number;
+  priceAfter: number;
+  unitBefore: string | null;
+  unitAfter: string | null;
+  chargeTypeBefore: ServiceFeeChargeType;
+  chargeTypeAfter: ServiceFeeChargeType;
+  changedBy: { id: string; fullName: string | null } | null;
+  createdAt: Date;
 }
 
 interface PlannedWrite {
@@ -45,11 +74,51 @@ interface PlannedWrite {
 export class ServiceFeeService {
   constructor(
     private serviceFeeRepository: ServiceFeeRepository,
+    private serviceFeePriceHistoryRepository: ServiceFeePriceHistoryRepository,
     private realtimeService: RealtimeService,
   ) {}
 
-  public async getServiceFees(workspaceId: string): Promise<ServiceFee[]> {
+  public async getServiceFees(
+    workspaceId: string,
+  ): Promise<ServiceFeeWithHistoryCount[]> {
     return this.serviceFeeRepository.findAllByWorkspace(workspaceId);
+  }
+
+  public async getHistory(
+    workspaceId: string,
+    serviceFeeId: string,
+  ): Promise<ServiceFeeHistoryDto[]> {
+    const fee = await this.serviceFeeRepository
+      .createQueryBuilder("serviceFee")
+      .where("serviceFee.id = :serviceFeeId", { serviceFeeId })
+      .andWhere("serviceFee.workspaceId = :workspaceId", { workspaceId })
+      .getOne();
+
+    if (!fee) {
+      throw AppError.notFound(t("serviceFee.notFound"));
+    }
+
+    const histories =
+      await this.serviceFeePriceHistoryRepository.findByServiceFee(
+        serviceFeeId,
+      );
+
+    return histories.map((history) => ({
+      id: history.id,
+      priceBefore: history.priceBefore,
+      priceAfter: history.priceAfter,
+      unitBefore: history.unitBefore,
+      unitAfter: history.unitAfter,
+      chargeTypeBefore: history.chargeTypeBefore,
+      chargeTypeAfter: history.chargeTypeAfter,
+      changedBy: history.changedByUser
+        ? {
+            id: history.changedByUser.id,
+            fullName: history.changedByUser.fullName,
+          }
+        : null,
+      createdAt: history.createdAt,
+    }));
   }
 
   /**
@@ -59,7 +128,7 @@ export class ServiceFeeService {
   public async batchSave(
     workspaceId: string,
     dto: BatchServiceFeesDto,
-  ): Promise<ServiceFee[]> {
+  ): Promise<ServiceFeeWithHistoryCount[]> {
     await this.serviceFeeRepository.manager.transaction(async (manager) => {
       const repository = manager.getRepository(ServiceFee);
       const current = await repository
@@ -70,6 +139,7 @@ export class ServiceFeeService {
 
       this.ensureNotStale(dto, currentById);
       const writes = this.buildWrites(dto, current, currentById);
+      const histories = this.buildPriceHistories(writes);
 
       // Đổi tên chéo (A → B, B → A) sẽ đụng unique index: đưa các dòng cần đổi tên về tên tạm trước.
       for (const write of writes) {
@@ -97,6 +167,10 @@ export class ServiceFeeService {
         entity.isActive = write.isActive;
         await repository.save(entity);
       }
+
+      if (histories.length > 0) {
+        await manager.insert(ServiceFeePriceHistory, histories);
+      }
     });
 
     // Realtime chỉ sau khi commit: cả batch là 1 event duy nhất.
@@ -108,6 +182,39 @@ export class ServiceFeeService {
     });
 
     return this.serviceFeeRepository.findAllByWorkspace(workspaceId);
+  }
+
+  /**
+   * Chỉ sinh 1 dòng lịch sử khi `price` / `unit` / `chargeType` khác bản ghi trong DB
+   * (không tin giá trị client, không tính item tạo mới, không tính đổi tên/note/isActive).
+   */
+  private buildPriceHistories(writes: PlannedWrite[]): PlannedHistory[] {
+    const changedBy = RequestContext.getUserId();
+    const histories: PlannedHistory[] = [];
+
+    for (const write of writes) {
+      const before = write.entity;
+      if (write.deleted || !before) continue;
+
+      const changed =
+        before.price !== write.price ||
+        (before.unit ?? null) !== (write.unit ?? null) ||
+        before.chargeType !== write.chargeType;
+      if (!changed) continue;
+
+      histories.push({
+        serviceFeeId: before.id,
+        priceBefore: before.price,
+        priceAfter: write.price,
+        unitBefore: before.unit,
+        unitAfter: write.unit,
+        chargeTypeBefore: before.chargeType,
+        chargeTypeAfter: write.chargeType,
+        changedBy,
+      });
+    }
+
+    return histories;
   }
 
   /** Chống ghi đè: `updatedAt` client lệch quá dung sai ⇒ 409 cho toàn request. */

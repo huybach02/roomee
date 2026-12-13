@@ -3,6 +3,7 @@ import { injectable } from "tsyringe";
 import { ServiceFeeService } from "./serviceFeeService.js";
 import {
   BatchServiceFeesDto,
+  serviceFeeParamSchema,
   serviceFeeWorkspaceParamSchema,
 } from "./serviceFeeSchema.js";
 import { CustomResponse } from "../../utils/customResponse.js";
@@ -20,6 +21,20 @@ export class ServiceFeeController {
       const { workspaceId } = serviceFeeWorkspaceParamSchema.parse(req.params);
       const result = await this.serviceFeeService.getServiceFees(workspaceId);
       CustomResponse.success(res, result, t("serviceFee.fetchSuccess"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public getHistory = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = serviceFeeParamSchema.parse(req.params);
+      const result = await this.serviceFeeService.getHistory(workspaceId, id);
+      CustomResponse.success(res, result, t("serviceFee.historySuccess"));
     } catch (error) {
       next(error);
     }

@@ -23,6 +23,10 @@ class ServiceFeeCard extends StatefulWidget {
   final ValueChanged<bool>? onActiveChanged;
   final VoidCallback? onDelete;
 
+  /// Số lần đã đổi giá — chỉ hiện nút Lịch sử khi `> 0` và đang ở chế độ xem.
+  final int historyCount;
+  final VoidCallback? onHistory;
+
   const ServiceFeeCard({
     super.key,
     required this.draft,
@@ -35,6 +39,8 @@ class ServiceFeeCard extends StatefulWidget {
     this.onPriceChanged,
     this.onActiveChanged,
     this.onDelete,
+    this.historyCount = 0,
+    this.onHistory,
   });
 
   @override
@@ -117,6 +123,17 @@ class _ServiceFeeCardState extends State<ServiceFeeCard> {
                         ),
                       ),
               ),
+              if (!isEditing &&
+                  widget.historyCount > 0 &&
+                  widget.onHistory != null)
+                IconButton(
+                  tooltip: t('serviceFeeHistoryTitle'),
+                  onPressed: widget.onHistory,
+                  icon: const Icon(
+                    Icons.history_rounded,
+                    color: DefaultColors.primary,
+                  ),
+                ),
               if (isEditing && !draft.isSystem)
                 IconButton(
                   tooltip: t('actionDelete'),
@@ -223,12 +240,25 @@ class _ServiceFeeCardState extends State<ServiceFeeCard> {
           ),
           // Phí không áp dụng thì không hiện đơn giá (tránh hiểu nhầm là 0đ).
           if (draft.isActive)
-            Text(
-              draft.pricePreview,
-              style: const TextStyle(
-                fontSize: FontSizes.small,
-                fontWeight: FontWeight.w600,
-                color: DefaultColors.textSecondary,
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: DefaultColors.primary.withValues(alpha: 0.07),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  draft.pricePreview,
+                  style: const TextStyle(
+                    fontSize: FontSizes.standardUp,
+                    fontWeight: FontWeight.bold,
+                    color: DefaultColors.primary,
+                  ),
+                ),
               ),
             ),
           if (widget.errorText != null) ...[

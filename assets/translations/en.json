@@ -361,6 +361,8 @@
   "serviceFeeNoPrice": "Price not set",
   "serviceFeePersonUnit": "person/month",
   "serviceFeeRoomUnit": "room/month",
+  "serviceFeeHistoryTitle": "Price change history",
+  "serviceFeeHistoryEmpty": "No price changes yet.",
   "serviceFeeEdit": "Edit",
   "serviceFeeCancel": "Cancel",
   "serviceFeeConfirm": "Confirm",

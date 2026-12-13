@@ -10,6 +10,7 @@ import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/realtime/realtime_event.dart';
 import 'package:roomee/core/widgets/app_text_field.dart';
 import 'package:roomee/features/service_fee/data/models/service_fee_draft.dart';
+import 'package:roomee/features/service_fee/data/models/service_fee_history_model.dart';
 import 'package:roomee/features/service_fee/data/models/service_fee_model.dart';
 import 'package:roomee/features/service_fee/data/service_fee_repository.dart';
 import 'package:roomee/features/service_fee/presentation/bloc/service_fee_bloc.dart';
@@ -55,10 +56,17 @@ class _FakeServiceFeeRepository implements IServiceFeeRepository {
   List<ServiceFeeModel> fees;
   int batchCalls = 0;
   List<ServiceFeeDraft>? lastPayload;
+  List<ServiceFeeHistoryModel> history = const [];
 
   @override
   Future<List<ServiceFeeModel>> getServiceFees(String workspaceId) async =>
       List<ServiceFeeModel>.from(fees);
+
+  @override
+  Future<List<ServiceFeeHistoryModel>> getHistory(
+    String workspaceId,
+    String serviceFeeId,
+  ) async => history;
 
   @override
   Future<List<ServiceFeeModel>> batchSave(
@@ -79,6 +87,7 @@ ServiceFeeModel _fee({
   int price = 0,
   bool isSystem = true,
   bool isActive = true,
+  int historyCount = 0,
 }) {
   return ServiceFeeModel(
     id: id,
@@ -88,6 +97,7 @@ ServiceFeeModel _fee({
     price: price,
     isSystem: isSystem,
     isActive: isActive,
+    historyCount: historyCount,
   );
 }
 
@@ -304,6 +314,22 @@ void main() {
       expect(find.text('Dữ liệu đã thay đổi'), findsNothing);
     },
   );
+
+  testWidgets('icon Lịch sử chỉ hiện khi historyCount > 0 (chế độ xem)', (
+    tester,
+  ) async {
+    final repository = _FakeServiceFeeRepository([
+      _fee(id: 'fee-1', name: 'Wifi', price: 100000, historyCount: 0),
+      _fee(id: 'fee-2', name: 'Tiền điện', price: 4000, historyCount: 3),
+    ]);
+
+    await tester.pumpWidget(
+      _buildTestApp(repository, bloc: ServiceFeeBloc(repository: repository)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.history_rounded), findsOneWidget);
+  });
 
   testWidgets('thiếu đơn vị với by_meter → báo lỗi tại card, không gọi API', (
     tester,

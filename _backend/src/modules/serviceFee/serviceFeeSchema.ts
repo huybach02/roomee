@@ -13,6 +13,12 @@ export type ServiceFeeWorkspaceParam = z.infer<
   typeof serviceFeeWorkspaceParamSchema
 >;
 
+export const serviceFeeParamSchema = serviceFeeWorkspaceParamSchema.extend({
+  id: ruleValidates.uuidRule(),
+});
+
+export type ServiceFeeParam = z.infer<typeof serviceFeeParamSchema>;
+
 const serviceFeeBatchItemSchema = z.object({
   id: ruleValidates.uuidRule().optional(),
   updatedAt: z.iso.datetime({ offset: true }).optional(),

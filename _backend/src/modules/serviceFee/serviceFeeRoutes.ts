@@ -20,6 +20,11 @@ export class ServiceFeeRoutes {
       requirePermission("serviceFee.view"),
       this.serviceFeeController.getServiceFees,
     );
+    this.router.get(
+      "/:id/history",
+      requirePermission("serviceFee.view"),
+      this.serviceFeeController.getHistory,
+    );
     this.router.put(
       "/batch",
       requirePermission("serviceFee.edit"),

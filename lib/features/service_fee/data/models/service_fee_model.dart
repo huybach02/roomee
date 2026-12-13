@@ -13,6 +13,9 @@ class ServiceFeeModel {
   final String? note;
   final bool isSystem;
   final bool isActive;
+
+  /// Số lần đã đổi giá/đơn vị/kiểu tính (0 = chưa từng đổi → ẩn nút Lịch sử).
+  final int historyCount;
   final DateTime? createdAt;
 
   /// Client giữ lại để kiểm tra ghi đè khi lưu batch (Phase 2).
@@ -28,6 +31,7 @@ class ServiceFeeModel {
     this.note,
     this.isSystem = false,
     this.isActive = true,
+    this.historyCount = 0,
     this.createdAt,
     this.updatedAt,
   });
@@ -45,6 +49,7 @@ class ServiceFeeModel {
       note: json['note']?.toString(),
       isSystem: json['isSystem'] as bool? ?? false,
       isActive: json['isActive'] as bool? ?? true,
+      historyCount: (json['historyCount'] as num?)?.toInt() ?? 0,
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
       updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? ''),
     );

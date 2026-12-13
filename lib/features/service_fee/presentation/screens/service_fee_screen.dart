@@ -14,6 +14,7 @@ import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/features/service_fee/data/models/service_fee_draft.dart';
 import 'package:roomee/features/service_fee/presentation/bloc/service_fee_bloc.dart';
 import 'package:roomee/features/service_fee/presentation/widgets/service_fee_card.dart';
+import 'package:roomee/features/service_fee/presentation/widgets/service_fee_history_sheet.dart';
 import 'package:roomee/utils/constanst.dart';
 
 class ServiceFeeScreen extends StatefulWidget {
@@ -288,6 +289,13 @@ class _ServiceFeeScreenState extends State<ServiceFeeScreen> {
             key: _cardKey(fee.id),
             draft: ServiceFeeDraft.fromModel(fee),
             revision: loaded.revision,
+            historyCount: fee.historyCount,
+            onHistory: () => ServiceFeeHistorySheet.show(
+              context,
+              workspaceId: widget.workspaceId,
+              serviceFeeId: fee.id,
+              feeName: fee.name,
+            ),
           );
         },
       ),

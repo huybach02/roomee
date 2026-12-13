@@ -361,6 +361,8 @@
   "serviceFeeNoPrice": "Chưa thiết lập giá",
   "serviceFeePersonUnit": "người/tháng",
   "serviceFeeRoomUnit": "phòng/tháng",
+  "serviceFeeHistoryTitle": "Lịch sử thay đổi giá",
+  "serviceFeeHistoryEmpty": "Chưa có thay đổi giá nào.",
   "serviceFeeEdit": "Chỉnh sửa",
   "serviceFeeCancel": "Huỷ",
   "serviceFeeConfirm": "Xác nhận",

@@ -99,6 +99,7 @@
   },
   "serviceFee": {
     "fetchSuccess": "Lấy danh sách phí dịch vụ thành công.",
+    "historySuccess": "Lấy lịch sử đổi giá thành công.",
     "updatedSuccess": "Cập nhật phí dịch vụ thành công.",
     "invalidData": "Dữ liệu phí dịch vụ không hợp lệ.",
     "notFound": "Không tìm thấy phí dịch vụ yêu cầu.",

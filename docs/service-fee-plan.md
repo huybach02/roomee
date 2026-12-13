@@ -2,7 +2,7 @@
 
 > Phạm vi: chủ trọ quản lý danh sách phí dịch vụ của từng workspace (khu trọ) — 4 phí hệ thống mặc định (Điện, Nước, Wifi, Đổ rác) + phí tự tạo; 4 kiểu tính tiền; sửa trực tiếp trên màn hình theo cơ chế khoá/mở; lưu 1 lần theo batch; lịch sử thay đổi giá; phân quyền & realtime.
 >
-> Trạng thái: 🚧 **Đang triển khai** — Phase 1 ✅, Phase 2 ✅ (BE + Mobile + test tự động), Phase 3 📝 chưa làm.
+> Trạng thái: ✅ **Đã triển khai xong Phase 1–3** (BE + Mobile + migration + seed + test tự động); còn test UI thủ công trên thiết bị.
 >
 > 👉 **Làm việc theo mục 6** (lộ trình từng Phase, mỗi Phase gồm cả BE + Mobile, test và review được ngay). Mục 1–5 là đặc tả kỹ thuật để tra cứu.
 
@@ -488,7 +488,7 @@ Nhóm `validateErrors`: `unitRequired`, `unitRequiredWhenMeter`, `serviceFeeName
 |---|---|---|---|---|
 | 1 | Nền dữ liệu + Màn xem | Mọi workspace có đủ 4 phí; mở màn hình thấy 4 card chỉ đọc + preview | — | ✅ Hoàn thành (còn test UI thủ công bước 3–8) |
 | 2 | Khoá/mở chỉnh sửa + Lưu batch | Bấm Chỉnh sửa → thêm/sửa/xoá card → Xác nhận lưu 1 lần; Huỷ; chống ghi đè; realtime | 1 | ✅ Hoàn thành (còn test UI thủ công bước 1–12) |
-| 3 | Lịch sử giá | Đổi giá → icon 🕘 xuất hiện → mở bottom sheet xem lịch sử | 2 | 📝 Chưa làm |
+| 3 | Lịch sử giá | Đổi giá → icon 🕘 xuất hiện → mở bottom sheet xem lịch sử | 2 | ✅ Hoàn thành (còn test UI thủ công bước 1–8) |
 
 ```
 Phase 1 ──► Phase 2 ──► Phase 3

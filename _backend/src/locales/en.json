@@ -99,6 +99,7 @@
   },
   "serviceFee": {
     "fetchSuccess": "Service fees fetched successfully.",
+    "historySuccess": "Price change history fetched successfully.",
     "updatedSuccess": "Service fees updated successfully.",
     "invalidData": "Service fee data is invalid.",
     "notFound": "Requested service fee not found.",

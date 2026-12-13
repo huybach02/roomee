@@ -1,5 +1,6 @@
 import 'package:roomee/core/network/network.dart';
 import 'package:roomee/features/service_fee/data/models/service_fee_draft.dart';
+import 'package:roomee/features/service_fee/data/models/service_fee_history_model.dart';
 import 'package:roomee/features/service_fee/data/models/service_fee_model.dart';
 
 class ServiceFeeRemoteDataSource extends BaseService {
@@ -16,6 +17,21 @@ class ServiceFeeRemoteDataSource extends BaseService {
     );
   }
 
+  Future<ApiResponse<List<ServiceFeeHistoryModel>>> getHistory(
+    String workspaceId,
+    String serviceFeeId,
+  ) {
+    return getDataAll<List<ServiceFeeHistoryModel>>(
+      '/workspaces/$workspaceId/service-fees/$serviceFeeId/history',
+      fromJsonT: (json) => (json as List<dynamic>)
+          .map(
+            (e) => ServiceFeeHistoryModel.fromJson(e as Map<String, dynamic>),
+          )
+          .toList(),
+    );
+  }
+
+  /// Lưu 1 lần cho cả danh sách (tạo mới + sửa + xoá mềm).
   Future<ApiResponse<List<ServiceFeeModel>>> batchSave(
     String workspaceId,
     List<ServiceFeeDraft> drafts,
