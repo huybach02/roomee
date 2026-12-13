@@ -97,6 +97,9 @@
     "emailAlreadyExists": "Email này đã được sử dụng cho một tài khoản khác.",
     "cannotModifySelf": "Bạn không thể sửa hoặc xóa chính mình."
   },
+  "serviceFee": {
+    "fetchSuccess": "Lấy danh sách phí dịch vụ thành công."
+  },
   "role": {
     "created": "Tạo vai trò thành công.",
     "updated": "Cập nhật vai trò thành công.",
@@ -123,7 +126,8 @@
     "forbidden": "Bạn không có quyền thực hiện thao tác này.",
     "modules": {
       "room": "Phòng trọ",
-      "staff": "Nhân sự"
+      "staff": "Nhân sự",
+      "serviceFee": "Phí dịch vụ"
     },
     "actions": {
       "view": "Xem",

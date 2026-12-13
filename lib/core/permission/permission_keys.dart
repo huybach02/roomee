@@ -11,4 +11,7 @@ class Perm {
   static const String staffCreate = 'staff.create';
   static const String staffEdit = 'staff.edit';
   static const String staffDelete = 'staff.delete';
+
+  static const String serviceFeeView = 'serviceFee.view';
+  static const String serviceFeeEdit = 'serviceFee.edit';
 }

@@ -1,8 +1,10 @@
 import { DataSource } from "typeorm";
 import { Workspace } from "../entities/workspace.js";
+import { ServiceFee } from "../entities/serviceFee.js";
 import { User } from "../entities/user.js";
 import { Ward } from "../entities/ward.js";
 import {
+  DEFAULT_SERVICE_FEES,
   WORKSPACE_COLORS,
   WORKSPACE_ICONS,
   WorkspaceType,
@@ -14,6 +16,7 @@ export class WorkspaceSeeder implements ISeeder {
 
   public async run(dataSource: DataSource): Promise<void> {
     const workspaceRepository = dataSource.getRepository(Workspace);
+    const serviceFeeRepository = dataSource.getRepository(ServiceFee);
     const userRepository = dataSource.getRepository(User);
     const wardRepository = dataSource.getRepository(Ward);
 
@@ -353,6 +356,22 @@ export class WorkspaceSeeder implements ISeeder {
     });
 
     await workspaceRepository.save(workspacesToSave);
+
+    // Workspace tạo qua API đã tự seed 4 phí; seeder ghi trực tiếp nên phải tự chèn.
+    await serviceFeeRepository.insert(
+      workspacesToSave.flatMap((workspace) =>
+        DEFAULT_SERVICE_FEES.map((fee) => ({
+          workspaceId: workspace.id,
+          code: fee.code,
+          name: fee.name,
+          chargeType: fee.chargeType,
+          unit: fee.unit,
+          price: 0,
+          isSystem: true,
+          isActive: true,
+        })),
+      ),
+    );
 
     console.log(
       `[WorkspaceSeeder] 🎉 Đã khởi tạo thành công ${workspacesToSave.length} workspace cho user "${landlord.fullName}"!`,

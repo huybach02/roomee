@@ -90,7 +90,11 @@
     "expiresAtHint": "Hết hạn lúc 23:59 ngày này",
     "assignmentNote": "Ghi chú",
     "assignmentNoteHint": "VD: Thay Bình nghỉ phép",
-    "roleStatus": "Trạng thái"
+    "roleStatus": "Trạng thái",
+    "serviceFeeChargeType": "Kiểu tính",
+    "serviceFeeUnit": "Đơn vị",
+    "serviceFeeUnitHint": "kWh, m³, xe...",
+    "serviceFeePrice": "Đơn giá"
   },
   "validateErrors": {
     "fieldRequired": "Vui lòng nhập trường này",
@@ -338,6 +342,18 @@
   "staffStatusLocked": "Đã khóa",
   "staffPendingPassword": "Chờ đặt mật khẩu",
   "sidebarStaff": "Nhân sự",
+  "sidebarServiceFees": "Phí dịch vụ",
+  "serviceFeeTitle": "Phí dịch vụ",
+  "serviceFeeCount": "Phí dịch vụ ({count})",
+  "serviceFeeManagement": "Quản lý phí dịch vụ",
+  "serviceFeeManagementSubtitle": "Thiết lập đơn giá điện, nước, wifi và các phí khác của khu trọ",
+  "serviceFeeEmptyTitle": "Chưa có phí dịch vụ",
+  "serviceFeeEmptySubtitle": "Khu trọ chưa được thiết lập phí dịch vụ nào.",
+  "serviceFeeSystemBadge": "Hệ thống",
+  "serviceFeeInactiveBadge": "Tạm ngưng",
+  "serviceFeeNoPrice": "Chưa thiết lập giá",
+  "serviceFeePersonUnit": "người/tháng",
+  "serviceFeeRoomUnit": "phòng/tháng",
   "staffStatusProbation": "Thử việc",
   "staffStatusOnLeave": "Tạm nghỉ",
   "staffLastLoginNever": "Chưa đăng nhập",
@@ -440,5 +456,13 @@
   "deactivateRoleLosePermissions": "Toàn bộ nhân sự trên sẽ tạm thời mất hết quyền thuộc vai trò này (kể cả quyền chỉnh riêng).",
   "deactivateRoleKeepAssignments": "Các phân công và quyền chỉnh riêng vẫn được giữ lại — bạn có thể kích hoạt lại bất cứ lúc nào.",
   "deactivateRoleAcknowledge": "Tôi hiểu các nhân sự trên sẽ tạm mất quyền của vai trò này.",
-  "roleAssignmentInactiveBadge": "Vai trò đang tạm dừng"
+  "roleAssignmentInactiveBadge": "Vai trò đang tạm dừng",
+  "serviceFee": {
+    "chargeType": {
+      "byMeter": "Theo chỉ số đồng hồ",
+      "byQuantity": "Theo số lượng",
+      "perPerson": "Theo đầu người",
+      "perRoom": "Theo phòng"
+    }
+  }
 }

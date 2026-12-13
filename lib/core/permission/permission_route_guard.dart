@@ -13,6 +13,7 @@ const Map<String, String> _routePermissions = {
   AppRoutes.createRoom: Perm.roomCreate,
   AppRoutes.editRoom: Perm.roomEdit,
   AppRoutes.staff: Perm.staffView,
+  AppRoutes.serviceFee: Perm.serviceFeeView,
   AppRoutes.staffDetail: Perm.staffView,
   AppRoutes.createStaff: Perm.staffCreate,
   AppRoutes.editStaff: Perm.staffEdit,

@@ -90,7 +90,11 @@
     "expiresAtHint": "Expires at 23:59 on this day",
     "assignmentNote": "Note",
     "assignmentNoteHint": "E.g. Covering for Binh's leave",
-    "roleStatus": "Status"
+    "roleStatus": "Status",
+    "serviceFeeChargeType": "Charge type",
+    "serviceFeeUnit": "Unit",
+    "serviceFeeUnitHint": "kWh, m³, vehicle...",
+    "serviceFeePrice": "Unit price"
   },
   "validateErrors": {
     "fieldRequired": "This field is required",
@@ -338,6 +342,18 @@
   "staffStatusLocked": "Locked",
   "staffPendingPassword": "Pending password",
   "sidebarStaff": "Staff",
+  "sidebarServiceFees": "Service fees",
+  "serviceFeeTitle": "Service fees",
+  "serviceFeeCount": "Service fees ({count})",
+  "serviceFeeManagement": "Service fee management",
+  "serviceFeeManagementSubtitle": "Set unit prices for electricity, water, wifi and other fees of this workspace",
+  "serviceFeeEmptyTitle": "No service fees yet",
+  "serviceFeeEmptySubtitle": "This workspace has no service fees configured.",
+  "serviceFeeSystemBadge": "System",
+  "serviceFeeInactiveBadge": "Paused",
+  "serviceFeeNoPrice": "Price not set",
+  "serviceFeePersonUnit": "person/month",
+  "serviceFeeRoomUnit": "room/month",
   "staffStatusProbation": "Probation",
   "staffStatusOnLeave": "On leave",
   "staffLastLoginNever": "Never logged in",
@@ -440,5 +456,13 @@
   "deactivateRoleLosePermissions": "All staff members above will temporarily lose all permissions from this role (including custom overrides).",
   "deactivateRoleKeepAssignments": "Assignments and custom overrides will be kept — you can reactivate this role anytime.",
   "deactivateRoleAcknowledge": "I understand the staff members above will temporarily lose permissions from this role.",
-  "roleAssignmentInactiveBadge": "Role inactive"
+  "roleAssignmentInactiveBadge": "Role inactive",
+  "serviceFee": {
+    "chargeType": {
+      "byMeter": "By meter",
+      "byQuantity": "By quantity",
+      "perPerson": "Per person",
+      "perRoom": "Per room"
+    }
+  }
 }

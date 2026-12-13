@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/permission/permission_cubit.dart';
+import 'package:roomee/core/permission/permission_keys.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/loading_screen.dart';
 import 'package:roomee/core/widgets/app_avatar.dart';
@@ -150,6 +152,12 @@ class _DetailWorkspaceScreenState extends State<DetailWorkspaceScreen> {
       if (_workspace.ward?.fullName != null) _workspace.ward!.fullName,
       if (_workspace.province?.fullName != null) _workspace.province!.fullName,
     ].join(', ');
+
+    // Kiểm quyền theo đúng workspace đang xem (không dùng workspace đang chọn).
+    final canViewServiceFee = context
+        .watch<PermissionCubit>()
+        .state
+        .can(_workspace.id, Perm.serviceFeeView);
 
     return BlocConsumer<WorkspaceBloc, WorkspaceState>(
       listener: (context, state) {
@@ -441,6 +449,62 @@ class _DetailWorkspaceScreenState extends State<DetailWorkspaceScreen> {
                                         const SizedBox(height: 2),
                                         Text(
                                           t('staffManagementSubtitle'),
+                                          style: const TextStyle(
+                                            fontSize: FontSizes.small,
+                                            color: DefaultColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: DefaultColors.textSecondary,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
+                    if (canViewServiceFee) ...[
+                      _buildSection(
+                        title: t('serviceFeeManagement'),
+                        children: [
+                          InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => context.push(
+                              AppRoutes.serviceFee,
+                              extra: {'workspaceId': _workspace.id},
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.receipt_long_outlined,
+                                    color: DefaultColors.primary,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          t('serviceFeeTitle'),
+                                          style: const TextStyle(
+                                            fontSize: FontSizes.standard,
+                                            fontWeight: FontWeight.bold,
+                                            color: DefaultColors.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          t('serviceFeeManagementSubtitle'),
                                           style: const TextStyle(
                                             fontSize: FontSizes.small,
                                             color: DefaultColors.textSecondary,

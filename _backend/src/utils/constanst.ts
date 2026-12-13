@@ -46,6 +46,56 @@ export enum RoomStatus {
   INACTIVE = "inactive", // Ngưng sử dụng
 }
 
+export enum ServiceFeeChargeType {
+  BY_METER = "by_meter", // Theo chỉ số đồng hồ (kWh, m³…)
+  BY_QUANTITY = "by_quantity", // Theo số lượng (xe, bình, lượt…)
+  PER_PERSON = "per_person", // Theo đầu người (người/tháng)
+  PER_ROOM = "per_room", // Theo phòng (phòng/tháng)
+}
+
+/**
+ * Nguồn sự thật duy nhất: kiểu tính nào cần đơn vị.
+ * Hợp đồng dữ liệu với module hóa đơn (số lượng lấy từ đâu):
+ * by_meter    → quantity = chỉ số cuối kỳ − đầu kỳ   (bảng meter_readings)
+ * by_quantity → quantity = nhập tay mỗi kỳ            (không cộng dồn)
+ * per_person  → quantity = số người đang ở của phòng
+ * per_room    → quantity = 1
+ */
+export function serviceFeeRequiresUnit(type: ServiceFeeChargeType): boolean {
+  return (
+    type === ServiceFeeChargeType.BY_METER ||
+    type === ServiceFeeChargeType.BY_QUANTITY
+  );
+}
+
+/** 4 phí mặc định — seed khi tạo workspace & backfill cho workspace cũ. */
+export const DEFAULT_SERVICE_FEES = [
+  {
+    code: "electricity",
+    name: "Tiền điện",
+    chargeType: ServiceFeeChargeType.BY_METER,
+    unit: "kWh",
+  },
+  {
+    code: "water",
+    name: "Tiền nước",
+    chargeType: ServiceFeeChargeType.BY_METER,
+    unit: "m³",
+  },
+  {
+    code: "wifi",
+    name: "Wifi",
+    chargeType: ServiceFeeChargeType.PER_ROOM,
+    unit: null,
+  },
+  {
+    code: "garbage",
+    name: "Phí đổ rác",
+    chargeType: ServiceFeeChargeType.PER_ROOM,
+    unit: null,
+  },
+] as const;
+
 export enum Gender {
   MALE = "male",
   FEMALE = "female",

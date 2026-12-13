@@ -18,6 +18,8 @@ import 'package:roomee/core/widgets/app_sidebar.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/role/presentation/screens/list_role_screen.dart';
 import 'package:roomee/features/room/presentation/screens/room_screen.dart';
+import 'package:roomee/features/service_fee/presentation/bloc/service_fee_bloc.dart';
+import 'package:roomee/features/service_fee/presentation/screens/service_fee_screen.dart';
 import 'package:roomee/features/staff/presentation/bloc/staff_bloc.dart';
 import 'package:roomee/features/staff/presentation/screens/list_staff_screen.dart';
 import 'package:roomee/features/workspace/presentation/widgets/workspace_switcher_sheet.dart';
@@ -37,6 +39,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
   static const String _statisticsModuleKey = 'statistics';
   static const String _roomsModuleKey = 'rooms';
   static const String _staffModuleKey = 'staff';
+  static const String _serviceFeeModuleKey = 'service_fees';
   static const String _rolesModuleKey = 'roles';
 
   static const List<AppSidebarItem> _sidebarItems = [
@@ -59,6 +62,13 @@ class _LandlordScreenState extends State<LandlordScreen> {
       icon: Icons.badge_outlined,
       activeIcon: Icons.badge,
       requiredPermission: Perm.staffView,
+    ),
+    AppSidebarItem(
+      key: _serviceFeeModuleKey,
+      labelKey: 'sidebarServiceFees',
+      icon: Icons.receipt_long_outlined,
+      activeIcon: Icons.receipt_long,
+      requiredPermission: Perm.serviceFeeView,
     ),
     AppSidebarItem(
       key: _rolesModuleKey,
@@ -234,6 +244,38 @@ class _LandlordScreenState extends State<LandlordScreen> {
     );
   }
 
+  Widget _buildServiceFeeTab(ActiveWorkspaceState wsState) {
+    final activeWs = wsState.activeWorkspace;
+
+    if (activeWs == null) {
+      if (wsState.isLoading) {
+        return const Center(
+          child: CircularProgressIndicator(color: DefaultColors.primary),
+        );
+      }
+
+      return AppEmptyState(
+        icon: Icons.domain_add_outlined,
+        title: t('noWorkspaceSelectedTitle'),
+        subtitle: t('noWorkspaceSelectedSubtitle'),
+        action: SizedBox(
+          width: 190,
+          child: AppButton(
+            text: t('selectWorkspaceButton'),
+            onPressed: _openWorkspaceSwitcher,
+          ),
+        ),
+      );
+    }
+
+    return BlocProvider<ServiceFeeBloc>(
+      key: ValueKey('service-fee-${activeWs.id}'),
+      create: (context) =>
+          ServiceFeeBloc(realtimeClient: realtimeClientOf(context)),
+      child: ServiceFeeScreen(workspaceId: activeWs.id, embedded: true),
+    );
+  }
+
   Widget _buildRolesTab(ActiveWorkspaceState wsState) {
     final activeWs = wsState.activeWorkspace;
 
@@ -293,6 +335,8 @@ class _LandlordScreenState extends State<LandlordScreen> {
         return _buildRoomsTab(wsState);
       case _staffModuleKey:
         return _buildStaffTab(wsState);
+      case _serviceFeeModuleKey:
+        return _buildServiceFeeTab(wsState);
       case _rolesModuleKey:
         return _buildRolesTab(wsState);
       case _statisticsModuleKey:

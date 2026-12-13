@@ -4,6 +4,7 @@ import { User } from "../entities/user.js";
 import { Workspace } from "../entities/workspace.js";
 import { WorkspaceStaff } from "../entities/workspaceStaff.js";
 import { Room } from "../entities/room.js";
+import { ServiceFee } from "../entities/serviceFee.js";
 import { Role } from "../entities/role.js";
 import { RoleAssignment } from "../entities/roleAssignment.js";
 import { Ward } from "../entities/ward.js";
@@ -15,6 +16,7 @@ import {
   type RolePermissions,
 } from "../utils/permission.js";
 import {
+  DEFAULT_SERVICE_FEES,
   Gender,
   RoomStatus,
   StaffEmploymentStatus,
@@ -51,14 +53,17 @@ const STAFFS = {
 const ROLE_QL: RolePermissions = {
   room: { view: true, create: true, edit: true, delete: true },
   staff: { view: true, create: true, edit: true, delete: false },
+  serviceFee: { view: true, edit: true },
 };
 const ROLE_TN: RolePermissions = {
   room: { view: true, create: false, edit: true, delete: false },
   staff: { view: false, create: false, edit: false, delete: false },
+  serviceFee: { view: true, edit: false },
 };
 const ROLE_NS: RolePermissions = {
   room: { view: true, create: false, edit: false, delete: false },
   staff: { view: true, create: true, edit: true, delete: true },
+  serviceFee: { view: true, edit: false },
 };
 
 /** Mốc ngày theo giờ Việt Nam, lệch `offsetDays` so với hôm nay. */
@@ -127,6 +132,22 @@ export class RolePermissionSeeder implements ISeeder {
             contactZalo: null,
             status: 1,
           }),
+        ),
+      );
+
+      await manager.insert(
+        ServiceFee,
+        [wsX, wsY].flatMap((workspace) =>
+          DEFAULT_SERVICE_FEES.map((fee) => ({
+            workspaceId: workspace.id,
+            code: fee.code,
+            name: fee.name,
+            chargeType: fee.chargeType,
+            unit: fee.unit,
+            price: 0,
+            isSystem: true,
+            isActive: true,
+          })),
         ),
       );
 

@@ -7,6 +7,10 @@ Always begin each response with the heading: ## 🤖 AI TRẢ LỜI:
 End each response with a horizontal divider: ---
 Do not place the entire response inside a code block
 Use headings and clear spacing between sections
+Always make references to existing code clickable using Markdown links with the `file://` scheme (absolute path, forward slashes):
+- Files: `[file.ts](file:///absolute/path/to/file.ts)`
+- Functions, methods, classes, variables, constants, types, etc.: `[symbolName](file:///absolute/path/to/file.ts#L42)` or `[symbolName](file:///absolute/path/to/file.ts#L42-L55)`
+- Verify the actual path and line number in the codebase before linking (never guess line numbers). For symbols/packages outside the workspace or not yet created, keep them as plain inline code instead of broken links.
 
 ## IMPORTANT RULE
 

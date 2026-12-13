@@ -27,6 +27,8 @@ import 'package:roomee/features/role/presentation/screens/role_form_screen.dart'
 import 'package:roomee/features/room/presentation/bloc/room_bloc.dart';
 import 'package:roomee/features/room/presentation/screens/detail_room_screen.dart';
 import 'package:roomee/features/room/presentation/screens/room_form_screen.dart';
+import 'package:roomee/features/service_fee/presentation/bloc/service_fee_bloc.dart';
+import 'package:roomee/features/service_fee/presentation/screens/service_fee_screen.dart';
 import 'package:roomee/features/staff/presentation/bloc/staff_bloc.dart';
 import 'package:roomee/features/staff/presentation/screens/detail_staff_screen.dart';
 import 'package:roomee/features/staff/presentation/screens/list_staff_screen.dart';
@@ -57,6 +59,7 @@ class AppRoutes {
   static const String editRoom = '/room/edit';
   static const String roomDetail = '/room/detail';
   static const String staff = '/staff';
+  static const String serviceFee = '/service-fee';
   static const String createStaff = '/staff/create';
   static const String editStaff = '/staff/edit';
   static const String staffDetail = '/staff/detail';
@@ -276,6 +279,24 @@ GoRouter createAppRouter({
               create: (context) =>
                   StaffBloc(realtimeClient: realtimeClientOf(context)),
               child: ListStaffScreen(workspaceId: workspaceId),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.serviceFee,
+        name: 'serviceFee',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          final workspaceId = extra['workspaceId'] as String? ?? '';
+          return _buildSlidePage(
+            state,
+            BlocProvider<ServiceFeeBloc>(
+              create: (context) =>
+                  ServiceFeeBloc(realtimeClient: realtimeClientOf(context)),
+              child: ServiceFeeScreen(workspaceId: workspaceId),
             ),
           );
         },

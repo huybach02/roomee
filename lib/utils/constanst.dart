@@ -67,6 +67,32 @@ enum RoomStatus {
       values.firstWhere((e) => e.value == value, orElse: () => available);
 }
 
+/// Kiểu tính tiền của phí dịch vụ (khớp enum `ServiceFeeChargeType` của backend).
+enum ServiceFeeChargeType {
+  byMeter('by_meter'),
+  byQuantity('by_quantity'),
+  perPerson('per_person'),
+  perRoom('per_room');
+
+  final String value;
+  const ServiceFeeChargeType(this.value);
+
+  String get labelKey => switch (this) {
+        ServiceFeeChargeType.byMeter => 'serviceFee.chargeType.byMeter',
+        ServiceFeeChargeType.byQuantity => 'serviceFee.chargeType.byQuantity',
+        ServiceFeeChargeType.perPerson => 'serviceFee.chargeType.perPerson',
+        ServiceFeeChargeType.perRoom => 'serviceFee.chargeType.perRoom',
+      };
+
+  /// Khớp `serviceFeeRequiresUnit()` bên backend: chỉ 2 kiểu đầu cần đơn vị.
+  bool get requiresUnit =>
+      this == ServiceFeeChargeType.byMeter ||
+      this == ServiceFeeChargeType.byQuantity;
+
+  static ServiceFeeChargeType fromValue(String? value) =>
+      values.firstWhere((e) => e.value == value, orElse: () => perRoom);
+}
+
 enum StaffEmploymentStatus {
   probation('probation'),
   active('active'),

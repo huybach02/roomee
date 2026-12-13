@@ -6,8 +6,14 @@ import { ProvinceRepository } from "../../repositories/provinceRepository.js";
 import { WardRepository } from "../../repositories/wardRepository.js";
 import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
 import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
+import { ServiceFee } from "../../entities/serviceFee.js";
+import { AppDataSource } from "../../config/data-source.js";
 import { PermissionService } from "../../services/permissionService.js";
-import { ImageEntityType, UserRole } from "../../utils/constanst.js";
+import {
+  ImageEntityType,
+  UserRole,
+  DEFAULT_SERVICE_FEES,
+} from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
 import { QueryHelper, FilterSchema } from "../../utils/queryHelper.js";
@@ -226,7 +232,24 @@ export class WorkspaceService {
       status: dto.status ?? 1,
     });
 
-    const savedWorkspace = await this.workspaceRepository.save(workspace);
+    const savedWorkspace = await AppDataSource.transaction(async (manager) => {
+      const saved = await manager.save(workspace);
+      // Workspace mới luôn có đủ 4 phí mặc định (cùng transaction, không có trạng thái nửa vời).
+      await manager.insert(
+        ServiceFee,
+        DEFAULT_SERVICE_FEES.map((fee) => ({
+          workspaceId: saved.id,
+          code: fee.code,
+          name: fee.name,
+          chargeType: fee.chargeType,
+          unit: fee.unit,
+          price: 0,
+          isSystem: true,
+          isActive: true,
+        })),
+      );
+      return saved;
+    });
     const images = dto.images?.length
       ? await this.imageService.syncImages({
           entityType: ImageEntityType.WORKSPACE,

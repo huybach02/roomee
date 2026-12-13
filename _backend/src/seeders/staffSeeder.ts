@@ -13,6 +13,8 @@ import type { ISeeder } from "./index.js";
 const STAFF_PER_WORKSPACE = 10;
 const ACTIVATED_STAFF_COUNT = 5;
 const SEEDED_STAFF_EMAIL_PATTERN = "staff.%@roomee.local";
+/** Email nhân sự mẫu hiện tại: `{mãWorkspace}.{tênKhôngDấu}@gmail.com`. */
+const SEEDED_STAFF_GMAIL_REGEX = "^[a-z0-9]+\\.[a-z0-9]+@gmail\\.com$";
 const SEEDED_STAFF_NOTE_PREFIX = "[SEED] Nhân sự mẫu";
 const DEFAULT_STAFF_PASSWORD = "Staff@123456";
 
@@ -113,8 +115,18 @@ export class StaffSeeder implements ISeeder {
         ? await userRepository.delete({ id: In(seededUserIds) })
         : { affected: 0 };
 
+    // WorkspaceSeeder xoá cascade `workspace_staffs` trước, nên bước trên không còn dấu vết
+    // để nhận diện user cũ → dọn thêm theo đúng định dạng email mà seeder này sinh ra.
+    const currentFormatDeleteResult = await userRepository
+      .createQueryBuilder()
+      .delete()
+      .from(User)
+      .where("role = :role", { role: UserRole.STAFF })
+      .andWhere("email ~ :pattern", { pattern: SEEDED_STAFF_GMAIL_REGEX })
+      .execute();
+
     console.log(
-      `[StaffSeeder] ✅ Đã xóa ${(legacyDeleteResult.affected ?? 0) + (noteDeleteResult.affected ?? 0)} tài khoản nhân sự mẫu cũ.`,
+      `[StaffSeeder] ✅ Đã xóa ${(legacyDeleteResult.affected ?? 0) + (noteDeleteResult.affected ?? 0) + (currentFormatDeleteResult.affected ?? 0)} tài khoản nhân sự mẫu cũ.`,
     );
 
     const hashedPassword = await argon2.hash(DEFAULT_STAFF_PASSWORD);
