@@ -12,6 +12,7 @@ import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_color_picker.dart';
+import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_icon_picker.dart';
 import 'package:roomee/core/widgets/app_sidebar.dart';
@@ -83,6 +84,30 @@ class _LandlordScreenState extends State<LandlordScreen> {
   int _selectedIndex = 0;
   String _activeModuleKey = _statisticsModuleKey;
 
+  /// Tab Phí dịch vụ đang sửa và có thay đổi chưa lưu (để chặn điều hướng).
+  final ValueNotifier<bool> _serviceFeeDirty = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _serviceFeeDirty.dispose();
+    super.dispose();
+  }
+
+  /// Đang sửa phí dịch vụ mà rời tab → hỏi có bỏ thay đổi không.
+  Future<bool> _confirmLeaveServiceFee() async {
+    if (!_serviceFeeDirty.value) return true;
+
+    final discard = await AppConfirmDialog.show(
+      context,
+      title: t('serviceFeeDiscardTitle'),
+      message: t('serviceFeeDiscardDesc'),
+      confirmText: t('serviceFeeDiscardConfirm'),
+      cancelText: t('cancel'),
+      isDanger: true,
+    );
+    return discard == true;
+  }
+
   /// Lọc theo quyền tại workspace đang chọn. Thống kê luôn hiện.
   /// Chưa chọn workspace → giữ đủ mục (mỗi mục tự hiện "Chọn khu trọ").
   List<AppSidebarItem> get _visibleSidebarItems {
@@ -128,6 +153,8 @@ class _LandlordScreenState extends State<LandlordScreen> {
   }
 
   Future<void> _openWorkspaceSwitcher() async {
+    if (!await _confirmLeaveServiceFee() || !mounted) return;
+
     final result = await WorkspaceSwitcherSheet.show(context);
     if (!mounted || result == null) return;
 
@@ -152,8 +179,9 @@ class _LandlordScreenState extends State<LandlordScreen> {
     }
   }
 
-  void _onSidebarItemSelected(AppSidebarItem item) {
+  Future<void> _onSidebarItemSelected(AppSidebarItem item) async {
     _scaffoldKey.currentState?.closeDrawer();
+    if (!await _confirmLeaveServiceFee() || !mounted) return;
     setState(() {
       _selectedIndex = 2;
       _activeModuleKey = item.key;
@@ -272,7 +300,13 @@ class _LandlordScreenState extends State<LandlordScreen> {
       key: ValueKey('service-fee-${activeWs.id}'),
       create: (context) =>
           ServiceFeeBloc(realtimeClient: realtimeClientOf(context)),
-      child: ServiceFeeScreen(workspaceId: activeWs.id, embedded: true),
+      child: BlocListener<ServiceFeeBloc, ServiceFeeState>(
+        listener: (context, state) {
+          final dirty = state is ServiceFeeLoaded && state.isDirty;
+          if (_serviceFeeDirty.value != dirty) _serviceFeeDirty.value = dirty;
+        },
+        child: ServiceFeeScreen(workspaceId: activeWs.id, embedded: true),
+      ),
     );
   }
 
@@ -562,11 +596,12 @@ class _LandlordScreenState extends State<LandlordScreen> {
       ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _selectedIndex,
-        onTap: (index) {
+        onTap: (index) async {
           if (index == 1) {
-            _openWorkspaceSwitcher();
+            await _openWorkspaceSwitcher();
             return;
           }
+          if (!await _confirmLeaveServiceFee() || !mounted) return;
           setState(() {
             _selectedIndex = index;
             if (index == 2) {

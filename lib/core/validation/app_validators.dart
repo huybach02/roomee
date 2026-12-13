@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/utils/function_helper.dart';
 
 class ValidationConfig {
   ValidationConfig._();
@@ -18,6 +19,10 @@ class ValidationConfig {
   static const int workspaceCodeMax = 6;
   static const int roomCodeMax = 20;
   static const int roleNameMax = 100;
+  static const int serviceFeeNameMax = 100;
+  static const int serviceFeeUnitMax = 20;
+  static const int serviceFeeNoteMax = 500;
+  static const int serviceFeePriceMax = 1000000000;
 }
 
 /// Tầng 1 — rule nguyên tử, mỗi rule chỉ kiểm tra MỘT điều.
@@ -177,4 +182,35 @@ class FieldRules {
     Validators.required(),
     Validators.maxLength(ValidationConfig.roleNameMax),
   ]);
+
+  /// Tên phí dịch vụ: bắt buộc, ≤ 100 ký tự (khớp `serviceFee.nameInvalid` của BE).
+  static FormFieldValidator<String> serviceFeeName() => Validators.compose([
+    Validators.required(),
+    Validators.maxLength(ValidationConfig.serviceFeeNameMax),
+  ]);
+
+  /// Đơn vị: bắt buộc với `by_meter` / `by_quantity`, ≤ 20 ký tự.
+  static FormFieldValidator<String> serviceFeeUnit({bool required = false}) =>
+      Validators.compose([
+        if (required)
+          Validators.required(messageKey: 'validateErrors.unitRequired'),
+        Validators.maxLength(
+          ValidationConfig.serviceFeeUnitMax,
+          messageKey: 'validateErrors.unitRequired',
+        ),
+      ]);
+
+  /// Đơn giá nhập dạng đã format hàng nghìn (`1.500.000`): bắt buộc + trong khoảng 0..1e9.
+  static FormFieldValidator<String> serviceFeePrice() => (value) {
+    if (value == null || value.trim().isEmpty) {
+      return t('validateErrors.priceRequired');
+    }
+    final price = FunctionHelper.parseGroupedInt(value);
+    if (price == null ||
+        price < 0 ||
+        price > ValidationConfig.serviceFeePriceMax) {
+      return t('validateErrors.priceOutOfRange');
+    }
+    return null;
+  };
 }

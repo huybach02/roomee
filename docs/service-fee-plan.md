@@ -2,7 +2,7 @@
 
 > Phạm vi: chủ trọ quản lý danh sách phí dịch vụ của từng workspace (khu trọ) — 4 phí hệ thống mặc định (Điện, Nước, Wifi, Đổ rác) + phí tự tạo; 4 kiểu tính tiền; sửa trực tiếp trên màn hình theo cơ chế khoá/mở; lưu 1 lần theo batch; lịch sử thay đổi giá; phân quyền & realtime.
 >
-> Trạng thái: 🚧 **Đang triển khai** — Phase 1 ✅ (BE + Mobile + migration + seed), Phase 2–3 📝 chưa làm.
+> Trạng thái: 🚧 **Đang triển khai** — Phase 1 ✅, Phase 2 ✅ (BE + Mobile + test tự động), Phase 3 📝 chưa làm.
 >
 > 👉 **Làm việc theo mục 6** (lộ trình từng Phase, mỗi Phase gồm cả BE + Mobile, test và review được ngay). Mục 1–5 là đặc tả kỹ thuật để tra cứu.
 
@@ -215,10 +215,10 @@ Hóa đơn **bắt buộc snapshot** `name, chargeType, unit, price` vào dòng 
 |---|---|
 | `name` | bắt buộc, 1–100 ký tự, trim; **unique trong workspace** (chỉ tính bản ghi chưa xoá) |
 | `chargeType` | `z.nativeEnum(ServiceFeeChargeType)` |
-| `price` | int, `0 ≤ price ≤ 1_000_000_000` (VND) |
-| `unit` | bắt buộc 1–20 ký tự khi `serviceFeeRequiresUnit()`; **ép `null`** với `per_person`/`per_room` |
+| `price` | int, `0 ≤ price ≤ 1_000_000_000` (VND); **bắt buộc khi `isActive = true`**, không bắt buộc khi phí “Không áp dụng” |
+| `unit` | bắt buộc 1–20 ký tự khi `serviceFeeRequiresUnit()` **và `isActive = true`**; **ép `null`** với `per_person`/`per_room` |
 | `note` | optional, ≤ 500 ký tự |
-| `isActive` | boolean, default `true` |
+| `isActive` | boolean, default `true`. `false` = khu trọ không thu phí này → bỏ qua validate `price`/`unit`; gửi thiếu `price` thì **giữ nguyên giá cũ** trên server |
 | `code`, `isSystem` | **không nhận từ client** |
 | `fees` (mảng) | 1–50 item / lần lưu |
 
@@ -252,7 +252,7 @@ Trong cùng 1 lần lưu: sửa giá rồi sửa về giá trị cũ → so vớ
 |---|---|
 | Item `deleted: true` với phí `isSystem = true` | Lỗi `400` tại item đó (`serviceFee.cannotDeleteSystem`) → không item nào được lưu |
 | Item `deleted: true` với phí tự tạo | Xoá mềm (`deletedAt`); history giữ nguyên |
-| Ngưng dùng 1 phí hệ thống | `isActive = false` — card vẫn hiện (mờ + badge "Tạm ngưng") |
+| Ngưng dùng 1 phí hệ thống | `isActive = false` — card vẫn hiện (mờ + badge "Không áp dụng", ẩn dòng preview vì phí không được tính) |
 | Thêm card rồi xoá trước khi Xác nhận | Không gửi gì lên server (card chưa có `id`) |
 
 ### 4.4 Lưu batch & chống ghi đè
@@ -487,7 +487,7 @@ Nhóm `validateErrors`: `unitRequired`, `unitRequiredWhenMeter`, `serviceFeeName
 | Phase | Cụm chức năng | Sau Phase này test được gì | Phụ thuộc | Trạng thái |
 |---|---|---|---|---|
 | 1 | Nền dữ liệu + Màn xem | Mọi workspace có đủ 4 phí; mở màn hình thấy 4 card chỉ đọc + preview | — | ✅ Hoàn thành (còn test UI thủ công bước 3–8) |
-| 2 | Khoá/mở chỉnh sửa + Lưu batch | Bấm Chỉnh sửa → thêm/sửa/xoá card → Xác nhận lưu 1 lần; Huỷ; chống ghi đè; realtime | 1 | 📝 Chưa làm |
+| 2 | Khoá/mở chỉnh sửa + Lưu batch | Bấm Chỉnh sửa → thêm/sửa/xoá card → Xác nhận lưu 1 lần; Huỷ; chống ghi đè; realtime | 1 | ✅ Hoàn thành (còn test UI thủ công bước 1–12) |
 | 3 | Lịch sử giá | Đổi giá → icon 🕘 xuất hiện → mở bottom sheet xem lịch sử | 2 | 📝 Chưa làm |
 
 ```
@@ -606,7 +606,7 @@ Phase 1 ──► Phase 2 ──► Phase 3
 9. Đang sửa, bấm back → dialog "Bỏ thay đổi chưa lưu?".
 10. Mở 2 thiết bị: máy A đang sửa, máy B sửa + Xác nhận → máy A hiện banner cảnh báo; bấm Xác nhận trên máy A → `409` + dialog "Tải lại".
 11. Máy A đang **xem** (không sửa), máy B lưu → máy A tự cập nhật danh sách.
-12. Tắt `isActive` của Wifi → lưu → card mờ + badge "Tạm ngưng".
+12. Tắt `isActive` của Wifi → lưu → card mờ + badge "Không áp dụng", dòng preview bị ẩn.
 
 **Verify:** `npm run typecheck` · `flutter analyze` · `flutter test`.
 

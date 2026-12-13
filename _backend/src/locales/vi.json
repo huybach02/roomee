@@ -98,7 +98,19 @@
     "cannotModifySelf": "Bạn không thể sửa hoặc xóa chính mình."
   },
   "serviceFee": {
-    "fetchSuccess": "Lấy danh sách phí dịch vụ thành công."
+    "fetchSuccess": "Lấy danh sách phí dịch vụ thành công.",
+    "updatedSuccess": "Cập nhật phí dịch vụ thành công.",
+    "invalidData": "Dữ liệu phí dịch vụ không hợp lệ.",
+    "notFound": "Không tìm thấy phí dịch vụ yêu cầu.",
+    "nameInvalid": "Tên phí dịch vụ phải từ 1 đến {max} ký tự.",
+    "nameAlreadyExists": "Tên phí dịch vụ đã tồn tại trong khu trọ này.",
+    "chargeTypeRequired": "Vui lòng chọn kiểu tính tiền.",
+    "unitRequired": "Vui lòng nhập đơn vị (tối đa 20 ký tự).",
+    "priceRequired": "Vui lòng nhập đơn giá.",
+    "priceOutOfRange": "Đơn giá phải trong khoảng 0 - 1.000.000.000.",
+    "noteInvalid": "Ghi chú tối đa {max} ký tự.",
+    "cannotDeleteSystem": "Không thể xoá phí dịch vụ hệ thống.",
+    "staleData": "Dữ liệu vừa được thay đổi ở thiết bị khác."
   },
   "role": {
     "created": "Tạo vai trò thành công.",

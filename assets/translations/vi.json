@@ -94,7 +94,10 @@
     "serviceFeeChargeType": "Kiểu tính",
     "serviceFeeUnit": "Đơn vị",
     "serviceFeeUnitHint": "kWh, m³, xe...",
-    "serviceFeePrice": "Đơn giá"
+    "serviceFeePrice": "Đơn giá",
+    "serviceFeeName": "Tên phí",
+    "serviceFeeNameHint": "VD: Gửi xe, Giặt sấy...",
+    "serviceFeeIsActive": "Đang áp dụng"
   },
   "validateErrors": {
     "fieldRequired": "Vui lòng nhập trường này",
@@ -109,7 +112,11 @@
     "invalidWorkspaceCode": "Chỉ gồm chữ in hoa (A-Z) và số (0-9)",
     "invalidRoomCode": "Chỉ gồm chữ, số, dấu gạch ngang hoặc gạch dưới",
     "invalidNumber": "Giá trị số không hợp lệ",
-    "invalidPeriod": "Thời gian kết thúc phải sau thời gian bắt đầu"
+    "invalidPeriod": "Thời gian kết thúc phải sau thời gian bắt đầu",
+    "unitRequired": "Vui lòng nhập đơn vị",
+    "serviceFeeNameExists": "Tên phí này đã tồn tại",
+    "priceRequired": "Vui lòng nhập đơn giá",
+    "priceOutOfRange": "Đơn giá phải trong khoảng 0 - 1.000.000.000"
   },
   "errors": {
     "noInternet": "Không có kết nối Internet. Vui lòng kiểm tra lại mạng.",
@@ -350,10 +357,21 @@
   "serviceFeeEmptyTitle": "Chưa có phí dịch vụ",
   "serviceFeeEmptySubtitle": "Khu trọ chưa được thiết lập phí dịch vụ nào.",
   "serviceFeeSystemBadge": "Hệ thống",
-  "serviceFeeInactiveBadge": "Tạm ngưng",
+  "serviceFeeInactiveBadge": "Không áp dụng",
   "serviceFeeNoPrice": "Chưa thiết lập giá",
   "serviceFeePersonUnit": "người/tháng",
   "serviceFeeRoomUnit": "phòng/tháng",
+  "serviceFeeEdit": "Chỉnh sửa",
+  "serviceFeeCancel": "Huỷ",
+  "serviceFeeConfirm": "Xác nhận",
+  "serviceFeeAdd": "Thêm phí dịch vụ",
+  "serviceFeeSaved": "Cập nhật phí dịch vụ thành công.",
+  "serviceFeeStaleTitle": "Dữ liệu đã thay đổi",
+  "serviceFeeStaleDesc": "Dữ liệu vừa được thay đổi ở thiết bị khác.",
+  "serviceFeeReload": "Tải lại",
+  "serviceFeeDiscardTitle": "Bỏ thay đổi?",
+  "serviceFeeDiscardDesc": "Các thay đổi chưa lưu sẽ bị mất.",
+  "serviceFeeDiscardConfirm": "Bỏ thay đổi",
   "staffStatusProbation": "Thử việc",
   "staffStatusOnLeave": "Tạm nghỉ",
   "staffLastLoginNever": "Chưa đăng nhập",

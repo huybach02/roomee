@@ -313,6 +313,7 @@ lib/
     widgets/                     # UI components chuẩn hóa của Design System
       app_avatar.dart            # AppAvatar (ảnh imageProvider/imageUrl, icon từ AppIconCatalog, initials, auto fallback)
       app_badge.dart             # AppBadge (mã ký hiệu, trạng thái, tag phân loại)
+      app_banner.dart            # AppBanner (banner inline: info/warning/danger/success, title + message + nút hành động)
       app_button.dart            # AppButton (primary, secondary, outline, isLoading)
       app_text_field.dart        # AppTextField (label, hint, error, prefix/suffix, obscure toggle)
       app_card_select.dart       # AppCardSelect (thẻ chọn vai trò/loại có icon và radio check)
@@ -366,6 +367,7 @@ test/
   - Chọn danh mục/dropdown: `AppDropdownField`
   - Lựa chọn phân đoạn/segmented: `AppSegmentedSelect`
   - Thông báo nổi: `AppNotification` (`.showSuccess`, `.showError`, `.showWarning`, `.showInfo`)
+  - Banner thông báo **inline** (tồn tại tới khi người dùng xử lý, khác SnackBar): `AppBanner(type: info|warning|danger|success, title, message?, actionText?, onAction?)`. Màu cảnh báo dùng `DefaultColors.warning` (tông vàng nâu trầm, hợp cho cả khối diện tích lớn).
   - Loading Overlay: `LoadingScreen` (imperative qua `.show(context)` / `context.showLoading()`, `.hide(context)`) và `LoadingOverlay(isLoading: ..., child: ...)` (declarative wrapper).
 - **Bottom Navigation Bar & Workspace Switcher:**
   - Định nghĩa model item: `AppNavItem` (`lib/core/types/app_nav_item.dart`).

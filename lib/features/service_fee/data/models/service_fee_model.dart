@@ -51,13 +51,19 @@ class ServiceFeeModel {
   }
 
   /// `4.000 đ/kWh` · `100.000 đ/phòng/tháng`; chưa nhập giá → "Chưa thiết lập giá".
-  String get pricePreview {
+  String get pricePreview =>
+      formatPricePreview(chargeType: chargeType, unit: unit, price: price);
+
+  static String formatPricePreview({
+    required ServiceFeeChargeType chargeType,
+    required String? unit,
+    required int price,
+  }) {
     if (price <= 0) return t('serviceFeeNoPrice');
 
     final amount = FunctionHelper.formatCurrency(price);
     final suffix = switch (chargeType) {
-      ServiceFeeChargeType.byMeter ||
-      ServiceFeeChargeType.byQuantity => unit,
+      ServiceFeeChargeType.byMeter || ServiceFeeChargeType.byQuantity => unit,
       ServiceFeeChargeType.perPerson => t('serviceFeePersonUnit'),
       ServiceFeeChargeType.perRoom => t('serviceFeeRoomUnit'),
     };

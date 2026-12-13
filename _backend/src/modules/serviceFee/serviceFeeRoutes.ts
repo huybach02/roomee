@@ -1,7 +1,9 @@
 import { Router } from "express";
 import { injectable } from "tsyringe";
 import { ServiceFeeController } from "./serviceFeeController.js";
+import { validate } from "../../middlewares/validateMiddleware.js";
 import { requirePermission } from "../../middlewares/permissionMiddleware.js";
+import { batchServiceFeesSchema } from "./serviceFeeSchema.js";
 
 @injectable()
 export class ServiceFeeRoutes {
@@ -17,6 +19,12 @@ export class ServiceFeeRoutes {
       "/",
       requirePermission("serviceFee.view"),
       this.serviceFeeController.getServiceFees,
+    );
+    this.router.put(
+      "/batch",
+      requirePermission("serviceFee.edit"),
+      validate(batchServiceFeesSchema),
+      this.serviceFeeController.batchSave,
     );
   }
 }

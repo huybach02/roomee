@@ -94,7 +94,10 @@
     "serviceFeeChargeType": "Charge type",
     "serviceFeeUnit": "Unit",
     "serviceFeeUnitHint": "kWh, m³, vehicle...",
-    "serviceFeePrice": "Unit price"
+    "serviceFeePrice": "Unit price",
+    "serviceFeeName": "Fee name",
+    "serviceFeeNameHint": "E.g. Parking, Laundry...",
+    "serviceFeeIsActive": "Active"
   },
   "validateErrors": {
     "fieldRequired": "This field is required",
@@ -109,7 +112,11 @@
     "invalidWorkspaceCode": "Only uppercase letters (A-Z) and numbers (0-9)",
     "invalidRoomCode": "Only letters, numbers, hyphens or underscores",
     "invalidNumber": "Invalid numeric value",
-    "invalidPeriod": "The end date must be after the start date"
+    "invalidPeriod": "The end date must be after the start date",
+    "unitRequired": "Please enter a unit",
+    "serviceFeeNameExists": "This fee name already exists",
+    "priceRequired": "Please enter the unit price",
+    "priceOutOfRange": "Unit price must be between 0 and 1,000,000,000"
   },
   "errors": {
     "noInternet": "No internet connection. Please check your network.",
@@ -350,10 +357,21 @@
   "serviceFeeEmptyTitle": "No service fees yet",
   "serviceFeeEmptySubtitle": "This workspace has no service fees configured.",
   "serviceFeeSystemBadge": "System",
-  "serviceFeeInactiveBadge": "Paused",
+  "serviceFeeInactiveBadge": "Not applied",
   "serviceFeeNoPrice": "Price not set",
   "serviceFeePersonUnit": "person/month",
   "serviceFeeRoomUnit": "room/month",
+  "serviceFeeEdit": "Edit",
+  "serviceFeeCancel": "Cancel",
+  "serviceFeeConfirm": "Confirm",
+  "serviceFeeAdd": "Add service fee",
+  "serviceFeeSaved": "Service fees updated successfully.",
+  "serviceFeeStaleTitle": "Data changed",
+  "serviceFeeStaleDesc": "Data was just changed on another device.",
+  "serviceFeeReload": "Reload",
+  "serviceFeeDiscardTitle": "Discard changes?",
+  "serviceFeeDiscardDesc": "Unsaved changes will be lost.",
+  "serviceFeeDiscardConfirm": "Discard",
   "staffStatusProbation": "Probation",
   "staffStatusOnLeave": "On leave",
   "staffLastLoginNever": "Never logged in",

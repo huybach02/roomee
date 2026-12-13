@@ -98,7 +98,19 @@
     "cannotModifySelf": "You cannot edit or delete yourself."
   },
   "serviceFee": {
-    "fetchSuccess": "Service fees fetched successfully."
+    "fetchSuccess": "Service fees fetched successfully.",
+    "updatedSuccess": "Service fees updated successfully.",
+    "invalidData": "Service fee data is invalid.",
+    "notFound": "Requested service fee not found.",
+    "nameInvalid": "Service fee name must be 1 to {max} characters.",
+    "nameAlreadyExists": "Service fee name already exists in this workspace.",
+    "chargeTypeRequired": "Please select a charge type.",
+    "unitRequired": "Please enter a unit (max 20 characters).",
+    "priceRequired": "Please enter the unit price.",
+    "priceOutOfRange": "Unit price must be between 0 and 1,000,000,000.",
+    "noteInvalid": "Note must be at most {max} characters.",
+    "cannotDeleteSystem": "System service fees cannot be deleted.",
+    "staleData": "Data was just changed on another device."
   },
   "role": {
     "created": "Role created successfully.",

@@ -96,6 +96,16 @@ export const DEFAULT_SERVICE_FEES = [
   },
 ] as const;
 
+/** Giới hạn dữ liệu phí dịch vụ — đồng bộ với `ValidationConfig` phía mobile. */
+export const SERVICE_FEE_NAME_MAX_LENGTH = 100;
+export const SERVICE_FEE_UNIT_MAX_LENGTH = 20;
+export const SERVICE_FEE_NOTE_MAX_LENGTH = 500;
+export const SERVICE_FEE_PRICE_MAX = 1_000_000_000;
+/** Số phí tối đa của 1 workspace trong 1 lần lưu batch. */
+export const SERVICE_FEE_BATCH_MAX_ITEMS = 50;
+/** Dung sai so khớp `updatedAt` khi chống ghi đè (timestamptz ↔ ISO ms). */
+export const SERVICE_FEE_UPDATED_AT_TOLERANCE_MS = 1000;
+
 export enum Gender {
   MALE = "male",
   FEMALE = "female",
