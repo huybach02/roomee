@@ -1,6 +1,12 @@
 import { injectable } from "tsyringe";
 import { Room } from "../../entities/room.js";
+import { RoomAmenity } from "../../entities/roomAmenity.js";
 import { RoomRepository } from "../../repositories/roomRepository.js";
+import {
+  RoomAmenityInput,
+  RoomAmenityRepository,
+} from "../../repositories/roomAmenityRepository.js";
+import { AmenityRepository } from "../../repositories/amenityRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import {
   ImageEntityType,
@@ -11,6 +17,7 @@ import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
 import { QueryHelper, FilterSchema } from "../../utils/queryHelper.js";
 import { ImageDto, ImageService } from "../../services/imageService.js";
+import { AmenityDto, AmenityService } from "../amenity/amenityService.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
 import { Rooms } from "../../realtime/realtimeRooms.js";
 import {
@@ -24,6 +31,21 @@ import {
 } from "./roomSchema.js";
 
 export type RoomWithImages = Room & { images: ImageDto[] };
+
+export type RoomDetail = RoomWithImages & {
+  amenities: AmenityDto[];
+  customAmenities: string[];
+};
+
+export interface AmenitySourceRoomDto {
+  id: string;
+  code: string;
+  name: string | null;
+  floor: number | null;
+  status: RoomStatus;
+  amenityCount: number;
+  images: ImageDto[];
+}
 
 const ROOM_SEARCH_FIELDS = ["room.code", "room.name", "room.description"];
 
@@ -52,10 +74,68 @@ const ROOM_SORT_MAP: Record<string, string> = {
 export class RoomService {
   constructor(
     private roomRepository: RoomRepository,
+    private roomAmenityRepository: RoomAmenityRepository,
+    private amenityRepository: AmenityRepository,
+    private amenityService: AmenityService,
     private workspaceRepository: WorkspaceRepository,
     private imageService: ImageService,
     private realtimeService: RealtimeService,
   ) {}
+
+  private buildAmenityPayload(rows: RoomAmenity[]): {
+    amenities: AmenityDto[];
+    customAmenities: string[];
+  } {
+    const amenities: AmenityDto[] = [];
+    const customAmenities: string[] = [];
+
+    for (const row of rows) {
+      if (row.customName) {
+        customAmenities.push(row.customName);
+        continue;
+      }
+
+      if (row.amenity) amenities.push(this.amenityService.toDto(row.amenity));
+    }
+
+    return { amenities, customAmenities };
+  }
+
+  private async getRoomAmenityPayload(roomId: string): Promise<{
+    amenities: AmenityDto[];
+    customAmenities: string[];
+  }> {
+    const rows = await this.roomAmenityRepository.findByRoomIds([roomId]);
+    return this.buildAmenityPayload(rows);
+  }
+
+  private async buildAmenityItems(dto: {
+    amenityIds?: string[];
+    customAmenities?: string[];
+  }): Promise<RoomAmenityInput[]> {
+    const amenityIds = dto.amenityIds ?? [];
+
+    if (amenityIds.length > 0) {
+      const validIds = await this.amenityRepository.findActiveIds(amenityIds);
+
+      if (validIds.length !== amenityIds.length) {
+        throw AppError.badRequest(t("room.amenityInvalid"));
+      }
+    }
+
+    return [
+      ...amenityIds.map((amenityId, index) => ({
+        amenityId,
+        customName: null,
+        sortOrder: index,
+      })),
+      ...(dto.customAmenities ?? []).map((customName, index) => ({
+        amenityId: null,
+        customName,
+        sortOrder: amenityIds.length + index,
+      })),
+    ];
+  }
 
   private async getRoomOrFail(
     workspaceId: string,
@@ -194,18 +274,44 @@ export class RoomService {
     id: string,
     userId: string,
     userRole: string,
-  ): Promise<RoomWithImages> {
+  ): Promise<RoomDetail> {
     const room = await this.getRoomOrFail(workspaceId, id);
 
-    const images = await this.imageService.getImagesByEntity(
-      ImageEntityType.ROOM,
-      room.id,
-    );
+    const [images, amenityPayload] = await Promise.all([
+      this.imageService.getImagesByEntity(ImageEntityType.ROOM, room.id),
+      this.getRoomAmenityPayload(room.id),
+    ]);
 
     return {
       ...room,
       images,
+      ...amenityPayload,
     };
+  }
+
+  public async getAmenitySourceRooms(
+    workspaceId: string,
+  ): Promise<AmenitySourceRoomDto[]> {
+    const rooms =
+      await this.roomRepository.findByWorkspaceWithAmenities(workspaceId);
+
+    if (rooms.length === 0) return [];
+
+    const roomIds = rooms.map((room) => room.id);
+    const [counts, imagesMap] = await Promise.all([
+      this.roomAmenityRepository.countByRoomIds(roomIds),
+      this.imageService.getImagesMap(ImageEntityType.ROOM, roomIds),
+    ]);
+
+    return rooms.map((room) => ({
+      id: room.id,
+      code: room.code,
+      name: room.name,
+      floor: room.floor,
+      status: room.status,
+      amenityCount: counts.get(room.id) ?? 0,
+      images: imagesMap.get(room.id) ?? [],
+    }));
   }
 
   public async createRoom(
@@ -213,7 +319,7 @@ export class RoomService {
     userId: string,
     userRole: string,
     dto: CreateRoomDto,
-  ): Promise<RoomWithImages> {
+  ): Promise<RoomDetail> {
     await this.ensureUniqueCode(workspaceId, dto.code);
 
     if (dto.images && dto.images.length > 0) {
@@ -222,6 +328,9 @@ export class RoomService {
         userId,
       });
     }
+
+    // Validate tiện nghi trước khi ghi phòng để không tạo phòng mồ côi khi payload sai.
+    const amenityItems = await this.buildAmenityItems(dto);
 
     const room = this.roomRepository.create({
       workspaceId,
@@ -247,9 +356,13 @@ export class RoomService {
         })
       : [];
 
-    const result: RoomWithImages = {
+    await this.roomAmenityRepository.replaceForRoom(savedRoom.id, amenityItems);
+    const amenityPayload = await this.getRoomAmenityPayload(savedRoom.id);
+
+    const result: RoomDetail = {
       ...savedRoom,
       images,
+      ...amenityPayload,
     };
 
     await this.syncWorkspaceRoomCount(workspaceId);
@@ -270,7 +383,7 @@ export class RoomService {
     id: string,
     userId: string,
     userRole: string,
-  ): Promise<RoomWithImages> {
+  ): Promise<RoomDetail> {
     const sourceRoom = await this.getRoomOrFail(workspaceId, id);
     const code = await this.generateDuplicateCode(workspaceId, sourceRoom.code);
 
@@ -298,14 +411,18 @@ export class RoomService {
         targetEntityId: savedRoom.id,
         userId,
       });
+      await this.roomAmenityRepository.copyByRoom(sourceRoom.id, savedRoom.id);
     } catch (error) {
       await this.roomRepository.remove(savedRoom);
       throw error;
     }
 
-    const result: RoomWithImages = {
+    const amenityPayload = await this.getRoomAmenityPayload(savedRoom.id);
+
+    const result: RoomDetail = {
       ...savedRoom,
       images,
+      ...amenityPayload,
     };
 
     await this.syncWorkspaceRoomCount(workspaceId);
@@ -327,14 +444,19 @@ export class RoomService {
     userId: string,
     userRole: string,
     dto: UpdateRoomDto,
-  ): Promise<RoomWithImages> {
+  ): Promise<RoomDetail> {
     const room = await this.getRoomOrFail(workspaceId, id);
 
     if (dto.code && dto.code !== room.code) {
       await this.ensureUniqueCode(workspaceId, dto.code, room.id);
     }
 
-    const { images, ...roomData } = dto;
+    const { images, amenityIds, customAmenities, ...roomData } = dto;
+    const amenityTouched =
+      amenityIds !== undefined || customAmenities !== undefined;
+    const amenityItems = amenityTouched
+      ? await this.buildAmenityItems({ amenityIds, customAmenities })
+      : null;
 
     if (images !== undefined) {
       await this.imageService.validatePaths({
@@ -356,6 +478,10 @@ export class RoomService {
         userId,
         workspaceId,
       });
+    }
+
+    if (amenityItems) {
+      await this.roomAmenityRepository.replaceForRoom(room.id, amenityItems);
     }
 
     const updatedRoom = await this.getRoomById(

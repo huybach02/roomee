@@ -1,5 +1,6 @@
 import { DataSource } from "typeorm";
 import { DataUnitsSeeder } from "./dataUnitsSeeder.js";
+import { AmenitySeeder } from "./amenitySeeder.js";
 import { UserSeeder } from "./userSeeder.js";
 import { WorkspaceSeeder } from "./workspaceSeeder.js";
 import { RoomSeeder } from "./roomSeeder.js";
@@ -13,6 +14,7 @@ export interface ISeeder {
 
 export const seeders: ISeeder[] = [
   new DataUnitsSeeder(),
+  new AmenitySeeder(),
   new UserSeeder(),
   new WorkspaceSeeder(),
   new RoomSeeder(),
@@ -22,6 +24,7 @@ export const seeders: ISeeder[] = [
 
 export {
   DataUnitsSeeder,
+  AmenitySeeder,
   UserSeeder,
   WorkspaceSeeder,
   RoomSeeder,

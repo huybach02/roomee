@@ -53,6 +53,20 @@ export class RoomController {
     }
   };
 
+  public getAmenitySourceRooms = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId } = roomWorkspaceParamSchema.parse(req.params);
+      const rooms = await this.roomService.getAmenitySourceRooms(workspaceId);
+      CustomResponse.success(res, rooms, t("room.amenitySourceFetchSuccess"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   public createRoom = async (
     req: Request,
     res: Response,

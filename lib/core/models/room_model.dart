@@ -1,3 +1,4 @@
+import 'package:roomee/core/models/amenity_model.dart';
 import 'package:roomee/core/models/image_model.dart';
 import 'package:roomee/utils/constanst.dart';
 
@@ -14,6 +15,10 @@ class RoomModel {
   final RoomStatus status;
   final String? description;
   final List<ImageModel> images;
+
+  final List<AmenityModel> amenities;
+
+  final List<String> customAmenities;
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final String? createdBy;
@@ -34,6 +39,8 @@ class RoomModel {
     this.status = RoomStatus.available,
     this.description,
     this.images = const [],
+    this.amenities = const [],
+    this.customAmenities = const [],
     this.createdAt,
     this.updatedAt,
     this.createdBy,
@@ -63,6 +70,16 @@ class RoomModel {
       images:
           (json['images'] as List<dynamic>?)
               ?.map((e) => ImageModel.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+      amenities:
+          (json['amenities'] as List<dynamic>?)
+              ?.map((e) => AmenityModel.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+      customAmenities:
+          (json['customAmenities'] as List<dynamic>?)
+              ?.map((e) => e.toString())
               .toList() ??
           const [],
       createdAt: json['createdAt'] != null
@@ -95,6 +112,9 @@ class RoomModel {
       if (description != null) 'description': description,
       if (images.isNotEmpty)
         'images': images.map((img) => img.toJson()).toList(),
+      if (amenities.isNotEmpty)
+        'amenityIds': amenities.map((amenity) => amenity.id).toList(),
+      if (customAmenities.isNotEmpty) 'customAmenities': customAmenities,
       if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
       if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
       if (createdBy != null) 'createdBy': createdBy,
@@ -117,6 +137,8 @@ class RoomModel {
     RoomStatus? status,
     String? description,
     List<ImageModel>? images,
+    List<AmenityModel>? amenities,
+    List<String>? customAmenities,
     DateTime? createdAt,
     DateTime? updatedAt,
     String? createdBy,
@@ -137,6 +159,8 @@ class RoomModel {
       status: status ?? this.status,
       description: description ?? this.description,
       images: images ?? this.images,
+      amenities: amenities ?? this.amenities,
+      customAmenities: customAmenities ?? this.customAmenities,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       createdBy: createdBy ?? this.createdBy,

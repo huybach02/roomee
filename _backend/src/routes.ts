@@ -2,6 +2,7 @@ import { Application, Router } from "express";
 import { injectable } from "tsyringe";
 import AuthRoutes from "./modules/auth/authRoutes.js";
 import GeneralRoutes from "./modules/general/generalRoutes.js";
+import AmenityRoutes from "./modules/amenity/amenityRoutes.js";
 import WorkspaceRoutes from "./modules/workspace/workspaceRoutes.js";
 import { API_PREFIX } from "./utils/constanst.js";
 
@@ -10,6 +11,7 @@ export class Routes {
   constructor(
     private authRoutes: AuthRoutes,
     private generalRoutes: GeneralRoutes,
+    private amenityRoutes: AmenityRoutes,
     private workspaceRoutes: WorkspaceRoutes,
   ) {}
 
@@ -19,6 +21,7 @@ export class Routes {
 
     apiRouter.use("/auth", this.authRoutes.router);
     apiRouter.use("/general", this.generalRoutes.router);
+    apiRouter.use("/amenities", this.amenityRoutes.router);
     apiRouter.use("/workspaces", this.workspaceRoutes.router);
   }
 }

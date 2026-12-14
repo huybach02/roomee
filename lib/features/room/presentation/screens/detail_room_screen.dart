@@ -11,8 +11,10 @@ import 'package:roomee/core/screens/loading_screen.dart';
 import 'package:roomee/core/widgets/app_avatar.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_confirm_dialog.dart';
+import 'package:roomee/core/widgets/app_icon_picker.dart';
 import 'package:roomee/core/widgets/app_image_picker.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
+import 'package:roomee/features/room/data/room_repository.dart';
 import 'package:roomee/features/room/presentation/bloc/room_bloc.dart';
 import 'package:roomee/utils/constanst.dart';
 import 'package:roomee/utils/function_helper.dart';
@@ -20,11 +22,13 @@ import 'package:roomee/utils/function_helper.dart';
 class DetailRoomScreen extends StatefulWidget {
   final String workspaceId;
   final RoomModel room;
+  final IRoomRepository? roomRepository;
 
   const DetailRoomScreen({
     super.key,
     required this.workspaceId,
     required this.room,
+    this.roomRepository,
   });
 
   @override
@@ -32,6 +36,9 @@ class DetailRoomScreen extends StatefulWidget {
 }
 
 class _DetailRoomScreenState extends State<DetailRoomScreen> {
+  late final IRoomRepository _roomRepository =
+      widget.roomRepository ?? RoomRepository();
+
   late RoomModel _room;
   bool _isLoading = false;
 
@@ -39,6 +46,72 @@ class _DetailRoomScreenState extends State<DetailRoomScreen> {
   void initState() {
     super.initState();
     _room = widget.room;
+    _loadDetail();
+  }
+
+  Future<void> _loadDetail() async {
+    try {
+      final room = await _roomRepository.getRoomById(
+        widget.workspaceId,
+        widget.room.id,
+      );
+      if (!mounted) return;
+      setState(() => _room = room);
+    } catch (_) {}
+  }
+
+  Widget _buildAmenitySection() {
+    final languageCode = Localizations.localeOf(context).languageCode;
+    final hasAmenities =
+        _room.amenities.isNotEmpty || _room.customAmenities.isNotEmpty;
+
+    return _buildSection(
+      title: t('roomAmenitiesTitle'),
+      children: [
+        if (!hasAmenities)
+          Text(
+            t('roomAmenityEmpty'),
+            style: const TextStyle(
+              fontSize: FontSizes.standard,
+              color: DefaultColors.textHint,
+            ),
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final amenity in _room.amenities)
+                AppBadge(
+                  text: amenity.localizedName(languageCode),
+                  icon:
+                      AppIconCatalog.findByKey(amenity.icon) ??
+                      Icons.check_circle_outline_rounded,
+                  textColor: DefaultColors.textPrimary,
+                  fontSize: FontSizes.small,
+                  borderRadius: 20,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                ),
+              for (final name in _room.customAmenities)
+                AppBadge(
+                  text: name,
+                  icon: Icons.add_circle_outline_rounded,
+                  color: DefaultColors.secondary,
+                  textColor: DefaultColors.textPrimary,
+                  fontSize: FontSizes.small,
+                  borderRadius: 20,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
   }
 
   Color _statusColor(RoomStatus status) {
@@ -153,7 +226,15 @@ class _DetailRoomScreenState extends State<DetailRoomScreen> {
               .where((item) => item.id == _room.id)
               .firstOrNull;
           if (fresh != null) {
-            _room = fresh;
+            // Bản ghi trong danh sách không có tiện nghi: giữ tiện nghi đã tải từ chi tiết.
+            _room = fresh.copyWith(
+              amenities: fresh.amenities.isEmpty
+                  ? _room.amenities
+                  : fresh.amenities,
+              customAmenities: fresh.customAmenities.isEmpty
+                  ? _room.customAmenities
+                  : fresh.customAmenities,
+            );
           }
         }
 
@@ -339,6 +420,9 @@ class _DetailRoomScreenState extends State<DetailRoomScreen> {
                       ),
                       const SizedBox(height: 16),
                     ],
+
+                    _buildAmenitySection(),
+                    const SizedBox(height: 16),
 
                     _buildSection(
                       title: t('basicInfo'),

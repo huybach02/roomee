@@ -9,6 +9,7 @@ abstract class IRoomRepository {
     Map<String, dynamic>? queryParameters,
   });
   Future<RoomModel> getRoomById(String workspaceId, String id);
+  Future<List<RoomAmenitySourceModel>> getAmenitySourceRooms(String workspaceId);
   Future<RoomModel> createRoom(String workspaceId, Map<String, dynamic> data);
   Future<RoomModel> updateRoom(
     String workspaceId,
@@ -44,6 +45,18 @@ class RoomRepository implements IRoomRepository {
   @override
   Future<RoomModel> getRoomById(String workspaceId, String id) async {
     final response = await _remoteDataSource.getRoomById(workspaceId, id);
+    final data = response.data;
+    if (data == null) {
+      throw ServerException(message: t('errors.invalidServerResponse'));
+    }
+    return data;
+  }
+
+  @override
+  Future<List<RoomAmenitySourceModel>> getAmenitySourceRooms(
+    String workspaceId,
+  ) async {
+    final response = await _remoteDataSource.getAmenitySourceRooms(workspaceId);
     final data = response.data;
     if (data == null) {
       throw ServerException(message: t('errors.invalidServerResponse'));

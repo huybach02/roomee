@@ -27,7 +27,37 @@ class _FakeRoomRepo implements IRoomRepository {
 
   @override
   Future<RoomModel> getRoomById(String workspaceId, String id) async {
-    throw UnimplementedError();
+    // Chi tiết phòng trả kèm tiện nghi (API danh sách không có).
+    return RoomModel(
+      id: id,
+      workspaceId: workspaceId,
+      code: 'P-101',
+      name: 'Phòng test',
+      floor: 1,
+      area: 20,
+      rentPrice: 2500000,
+      deposit: 2500000,
+      maxOccupants: 2,
+      status: RoomStatus.available,
+      description: 'Mô tả phòng test',
+      amenities: const [
+        AmenityModel(id: 'a-1', code: 'wifi', name: 'WiFi miễn phí', icon: 'wifi'),
+        AmenityModel(
+          id: 'a-2',
+          code: 'air_conditioner',
+          name: 'Điều hòa',
+          icon: 'snowflake',
+        ),
+      ],
+      customAmenities: const ['Máy sấy quần áo'],
+    );
+  }
+
+  @override
+  Future<List<RoomAmenitySourceModel>> getAmenitySourceRooms(
+    String workspaceId,
+  ) async {
+    return const [];
   }
 
   @override
@@ -72,7 +102,11 @@ Widget _buildTestApp(RoomModel room) {
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: const [Locale('vi'), Locale('en')],
-      home: DetailRoomScreen(workspaceId: 'ws-1', room: room),
+      home: DetailRoomScreen(
+        workspaceId: 'ws-1',
+        room: room,
+        roomRepository: _FakeRoomRepo(),
+      ),
     ),
   );
 }
@@ -110,5 +144,9 @@ void main() {
     expect(find.text(t('roomFloorValue', {'floor': '1'})), findsOneWidget);
     expect(find.text(t('roomAreaValue', {'area': '20'})), findsOneWidget);
     expect(find.text(t('roomOccupantsValue', {'count': '2'})), findsOneWidget);
+    expect(find.text(t('roomAmenitiesTitle')), findsOneWidget);
+    expect(find.text('WiFi miễn phí'), findsOneWidget);
+    expect(find.text('Điều hòa'), findsOneWidget);
+    expect(find.text('Máy sấy quần áo'), findsOneWidget);
   });
 }

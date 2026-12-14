@@ -172,6 +172,13 @@ class _FakeRoomRepo implements IRoomRepository {
   }
 
   @override
+  Future<List<RoomAmenitySourceModel>> getAmenitySourceRooms(
+    String workspaceId,
+  ) async {
+    return const [];
+  }
+
+  @override
   Future<RoomModel> createRoom(
     String workspaceId,
     Map<String, dynamic> data,

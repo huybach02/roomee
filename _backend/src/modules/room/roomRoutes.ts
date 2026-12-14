@@ -21,6 +21,11 @@ export class RoomRoutes {
       this.roomController.getRooms,
     );
     this.router.get(
+      "/amenity-sources",
+      requirePermission("room.view"),
+      this.roomController.getAmenitySourceRooms,
+    );
+    this.router.get(
       "/:id",
       requirePermission("room.view"),
       this.roomController.getRoomById,

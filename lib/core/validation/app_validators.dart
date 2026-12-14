@@ -23,6 +23,8 @@ class ValidationConfig {
   static const int serviceFeeUnitMax = 20;
   static const int serviceFeeNoteMax = 500;
   static const int serviceFeePriceMax = 1000000000;
+  static const int amenityCustomNameMax = 100;
+  static const int amenityCustomMax = 10;
 }
 
 /// Tầng 1 — rule nguyên tử, mỗi rule chỉ kiểm tra MỘT điều.

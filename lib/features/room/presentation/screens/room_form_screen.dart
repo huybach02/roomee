@@ -12,6 +12,8 @@ import 'package:roomee/core/widgets/app_dropdown_field.dart';
 import 'package:roomee/core/widgets/app_image_picker.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/core/widgets/app_text_field.dart';
+import 'package:roomee/features/amenity/presentation/widgets/room_amenity_section.dart';
+import 'package:roomee/features/room/data/room_repository.dart';
 import 'package:roomee/features/room/presentation/bloc/room_bloc.dart';
 import 'package:roomee/utils/constanst.dart';
 import 'package:roomee/utils/function_helper.dart';
@@ -19,8 +21,14 @@ import 'package:roomee/utils/function_helper.dart';
 class RoomFormScreen extends StatefulWidget {
   final String workspaceId;
   final RoomModel? room;
+  final IRoomRepository? roomRepository;
 
-  const RoomFormScreen({super.key, required this.workspaceId, this.room});
+  const RoomFormScreen({
+    super.key,
+    required this.workspaceId,
+    this.room,
+    this.roomRepository,
+  });
 
   bool get isEditMode => room != null;
 
@@ -42,6 +50,11 @@ class _RoomFormScreenState extends State<RoomFormScreen> {
 
   late RoomStatus _selectedStatus;
   late List<String> _imagePaths;
+  late List<AmenityModel> _amenities;
+  late List<String> _customAmenities;
+
+  bool _amenitiesLoaded = true;
+  bool _isFetchingDetail = false;
   bool _isUploadingImages = false;
   bool _isLoading = false;
   AutovalidateMode _autovalidateMode = AutovalidateMode.disabled;
@@ -71,6 +84,35 @@ class _RoomFormScreenState extends State<RoomFormScreen> {
     );
     _selectedStatus = room?.status ?? RoomStatus.available;
     _imagePaths = room?.images.map((img) => img.path).toList() ?? [];
+    _amenities = [...?room?.amenities];
+    _customAmenities = [...?room?.customAmenities];
+
+    if (widget.isEditMode) {
+      _amenitiesLoaded = false;
+      _loadRoomDetail();
+    }
+  }
+
+  Future<void> _loadRoomDetail() async {
+    setState(() => _isFetchingDetail = true);
+
+    try {
+      final room = await (widget.roomRepository ?? RoomRepository())
+          .getRoomById(
+        widget.workspaceId,
+        widget.room!.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _amenities = room.amenities;
+        _customAmenities = room.customAmenities;
+        _amenitiesLoaded = true;
+        _isFetchingDetail = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isFetchingDetail = false);
+    }
   }
 
   @override
@@ -87,6 +129,8 @@ class _RoomFormScreenState extends State<RoomFormScreen> {
   }
 
   void _submitForm() {
+    if (_isFetchingDetail) return;
+
     if (_isUploadingImages) {
       AppNotification.showWarning(context, t('imagePickerWaitingUpload'));
       return;
@@ -121,6 +165,10 @@ class _RoomFormScreenState extends State<RoomFormScreen> {
       'maxOccupants': maxOccupants,
       'status': _selectedStatus.value,
       'description': description.isEmpty ? null : description,
+      if (_amenitiesLoaded) ...{
+        'amenityIds': _amenities.map((amenity) => amenity.id).toList(),
+        'customAmenities': _customAmenities,
+      },
       if (_imagePaths.isNotEmpty || widget.isEditMode) 'images': _imagePaths,
     };
 
@@ -169,7 +217,7 @@ class _RoomFormScreenState extends State<RoomFormScreen> {
       },
       builder: (context, state) {
         return LoadingOverlay(
-          isLoading: _isLoading,
+          isLoading: _isLoading || _isFetchingDetail,
           child: Scaffold(
             backgroundColor: DefaultColors.white,
             appBar: AppBar(
@@ -385,6 +433,24 @@ class _RoomFormScreenState extends State<RoomFormScreen> {
                           color: DefaultColors.textSecondary,
                         ),
                         validator: Validators.maxLength(500),
+                      ),
+                      const SizedBox(height: 20),
+
+                      RoomAmenitySection(
+                        workspaceId: widget.workspaceId,
+                        roomId: widget.room?.id,
+                        amenities: _amenities,
+                        customAmenities: _customAmenities,
+                        onAmenitiesChanged: (amenities) {
+                          setState(() {
+                            _amenities = amenities;
+                          });
+                        },
+                        onCustomAmenitiesChanged: (customAmenities) {
+                          setState(() {
+                            _customAmenities = customAmenities;
+                          });
+                        },
                       ),
                       const SizedBox(height: 20),
 

@@ -42,6 +42,17 @@ class RoomRemoteDataSource extends BaseService {
     );
   }
 
+  Future<ApiResponse<List<RoomAmenitySourceModel>>> getAmenitySourceRooms(
+    String workspaceId,
+  ) {
+    return getDataAll<List<RoomAmenitySourceModel>>(
+      '/workspaces/$workspaceId/rooms/amenity-sources',
+      fromJsonT: (json) => (json as List)
+          .map((e) => RoomAmenitySourceModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
   Future<ApiResponse<RoomModel>> getRoomById(String workspaceId, String id) {
     return getDataById<RoomModel>(
       '/workspaces/$workspaceId/rooms',

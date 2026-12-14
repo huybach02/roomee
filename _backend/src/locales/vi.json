@@ -77,7 +77,14 @@
     "notFound": "Không tìm thấy phòng yêu cầu.",
     "codeAlreadyExists": "Mã phòng \"{code}\" đã tồn tại trong khu trọ này.",
     "codeMaxLength": "Mã phòng chỉ được tối đa {max} ký tự.",
-    "invalidCode": "Mã phòng chỉ gồm chữ cái, số, dấu gạch ngang hoặc gạch dưới."
+    "invalidCode": "Mã phòng chỉ gồm chữ cái, số, dấu gạch ngang hoặc gạch dưới.",
+    "amenityInvalid": "Tiện nghi không hợp lệ hoặc đã bị ẩn.",
+    "customAmenityDuplicated": "Tiện nghi khác \"{name}\" đã được thêm cho phòng này.",
+    "customAmenityLimit": "Chỉ được thêm tối đa {max} tiện nghi khác cho mỗi phòng.",
+    "amenitySourceFetchSuccess": "Lấy danh sách phòng có tiện nghi thành công."
+  },
+  "amenity": {
+    "fetchSuccess": "Lấy danh sách tiện nghi thành công."
   },
   "upload": {
     "success": "Tải ảnh lên thành công.",

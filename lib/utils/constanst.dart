@@ -94,6 +94,24 @@ enum ServiceFeeChargeType {
       values.firstWhere((e) => e.value == value, orElse: () => perRoom);
 }
 
+enum AmenityCategory {
+  inRoom('in_room'),
+  building('building'),
+  surrounding('surrounding');
+
+  final String value;
+  const AmenityCategory(this.value);
+
+  String get labelKey => switch (this) {
+    AmenityCategory.inRoom => 'amenityCategoryInRoom',
+    AmenityCategory.building => 'amenityCategoryBuilding',
+    AmenityCategory.surrounding => 'amenityCategorySurrounding',
+  };
+
+  static AmenityCategory fromValue(String? value) =>
+      values.firstWhere((e) => e.value == value, orElse: () => inRoom);
+}
+
 enum StaffEmploymentStatus {
   probation('probation'),
   active('active'),

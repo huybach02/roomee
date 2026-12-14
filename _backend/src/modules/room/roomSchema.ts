@@ -1,5 +1,8 @@
 import { z } from "zod";
 import {
+  AMENITY_CUSTOM_MAX_ITEMS,
+  AMENITY_CUSTOM_NAME_MAX_LENGTH,
+  DEFAULT_AMENITIES,
   ROOM_CODE_MAX_LENGTH,
   ROOM_CODE_REGEX,
   RoomStatus,
@@ -20,6 +23,37 @@ export const roomParamSchema = roomWorkspaceParamSchema.extend({
 });
 
 export type RoomParam = z.infer<typeof roomParamSchema>;
+
+const amenityIdsSchema = z
+  .array(ruleValidates.uuidRule())
+  .max(DEFAULT_AMENITIES.length)
+  .transform((ids) => [...new Set(ids)]);
+
+const customAmenitiesSchema = z
+  .array(ruleValidates.requiredString({ max: AMENITY_CUSTOM_NAME_MAX_LENGTH }))
+  .max(AMENITY_CUSTOM_MAX_ITEMS, {
+    error: () =>
+      t("room.customAmenityLimit", { max: AMENITY_CUSTOM_MAX_ITEMS }),
+  })
+  .transform((names) => names.map((name) => name.replace(/\s+/g, " ")))
+  .superRefine((names, ctx) => {
+    const seen = new Set<string>();
+
+    names.forEach((name, index) => {
+      const key = name.toLowerCase();
+
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [index],
+          message: t("room.customAmenityDuplicated", { name }),
+        });
+        return;
+      }
+
+      seen.add(key);
+    });
+  });
 
 const roomBaseSchema = z.object({
   code: z
@@ -47,6 +81,8 @@ const roomBaseSchema = z.object({
     .array(ruleValidates.requiredString({ max: 500 }))
     .max(UPLOAD_MAX_FILES)
     .optional(),
+  amenityIds: amenityIdsSchema.optional(),
+  customAmenities: customAmenitiesSchema.optional(),
 });
 
 export const createRoomSchema = roomBaseSchema.extend({

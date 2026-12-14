@@ -53,6 +53,12 @@ export enum ServiceFeeChargeType {
   PER_ROOM = "per_room", // Theo phòng (phòng/tháng)
 }
 
+export enum AmenityCategory {
+  IN_ROOM = "in_room", // Trong phòng
+  BUILDING = "building", // Tòa nhà / khu trọ
+  SURROUNDING = "surrounding", // Xung quanh
+}
+
 /**
  * Nguồn sự thật duy nhất: kiểu tính nào cần đơn vị.
  * Hợp đồng dữ liệu với module hóa đơn (số lượng lấy từ đâu):
@@ -105,6 +111,256 @@ export const SERVICE_FEE_PRICE_MAX = 1_000_000_000;
 export const SERVICE_FEE_BATCH_MAX_ITEMS = 50;
 /** Dung sai so khớp `updatedAt` khi chống ghi đè (timestamptz ↔ ISO ms). */
 export const SERVICE_FEE_UPDATED_AT_TOLERANCE_MS = 1000;
+
+/** Giới hạn "Tiện nghi khác" của 1 phòng — đồng bộ với `ValidationConfig` phía mobile. */
+export const AMENITY_CUSTOM_NAME_MAX_LENGTH = 100;
+export const AMENITY_CUSTOM_MAX_ITEMS = 10;
+
+export const DEFAULT_AMENITIES = [
+  // Trong phòng
+  {
+    code: "wifi",
+    name: "WiFi miễn phí",
+    nameEn: "Free Wi-Fi",
+    icon: "wifi",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 1,
+  },
+  {
+    code: "air_conditioner",
+    name: "Điều hòa",
+    nameEn: "Air conditioner",
+    icon: "snowflake",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 2,
+  },
+  {
+    code: "water_heater",
+    name: "Bình nóng lạnh",
+    nameEn: "Water heater",
+    icon: "fire",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 3,
+  },
+  {
+    code: "washing_machine",
+    name: "Máy giặt",
+    nameEn: "Washing machine",
+    icon: "waves",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 4,
+  },
+  {
+    code: "refrigerator",
+    name: "Tủ lạnh",
+    nameEn: "Refrigerator",
+    icon: "kitchen",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 5,
+  },
+  {
+    code: "cooking_area",
+    name: "Khu bếp nấu ăn",
+    nameEn: "Cooking area",
+    icon: "restaurant",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 6,
+  },
+  {
+    code: "private_toilet",
+    name: "Nhà vệ sinh riêng",
+    nameEn: "Private bathroom",
+    icon: "bathtub",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 7,
+  },
+  {
+    code: "bed",
+    name: "Giường nệm",
+    nameEn: "Bed & mattress",
+    icon: "bed",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 8,
+  },
+  {
+    code: "wardrobe",
+    name: "Tủ quần áo",
+    nameEn: "Wardrobe",
+    icon: "bookmark",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 9,
+  },
+  {
+    code: "table_chairs",
+    name: "Bàn ghế",
+    nameEn: "Table & chairs",
+    icon: "chair",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 10,
+  },
+  {
+    code: "sofa",
+    name: "Sofa",
+    nameEn: "Sofa",
+    icon: "weekend",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 11,
+  },
+  {
+    code: "work_desk",
+    name: "Góc làm việc",
+    nameEn: "Work desk",
+    icon: "work",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 12,
+  },
+  {
+    code: "balcony",
+    name: "Ban công",
+    nameEn: "Balcony",
+    icon: "balcony",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 13,
+  },
+  {
+    code: "window_light",
+    name: "Cửa sổ thoáng",
+    nameEn: "Natural light",
+    icon: "sunny",
+    category: AmenityCategory.IN_ROOM,
+    sortOrder: 14,
+  },
+  // Tòa nhà / khu trọ
+  {
+    code: "elevator",
+    name: "Thang máy",
+    nameEn: "Elevator",
+    icon: "elevator",
+    category: AmenityCategory.BUILDING,
+    sortOrder: 15,
+  },
+  {
+    code: "motorbike_parking",
+    name: "Chỗ để xe máy",
+    nameEn: "Motorbike parking",
+    icon: "motorbike",
+    category: AmenityCategory.BUILDING,
+    sortOrder: 16,
+  },
+  {
+    code: "car_parking",
+    name: "Chỗ đậu ô tô",
+    nameEn: "Car parking",
+    icon: "car",
+    category: AmenityCategory.BUILDING,
+    sortOrder: 17,
+  },
+  {
+    code: "security_camera",
+    name: "Camera an ninh",
+    nameEn: "Security camera",
+    icon: "camera",
+    category: AmenityCategory.BUILDING,
+    sortOrder: 18,
+  },
+  {
+    code: "security_guard",
+    name: "Bảo vệ 24/7",
+    nameEn: "24/7 security",
+    icon: "shield",
+    category: AmenityCategory.BUILDING,
+    sortOrder: 19,
+  },
+  {
+    code: "smart_lock",
+    name: "Khóa vân tay",
+    nameEn: "Smart lock",
+    icon: "lock",
+    category: AmenityCategory.BUILDING,
+    sortOrder: 20,
+  },
+  {
+    code: "flexible_hours",
+    name: "Giờ giấc tự do",
+    nameEn: "Flexible access hours",
+    icon: "key",
+    category: AmenityCategory.BUILDING,
+    sortOrder: 21,
+  },
+  {
+    code: "housekeeping",
+    name: "Dịch vụ dọn phòng",
+    nameEn: "Housekeeping",
+    icon: "hotel",
+    category: AmenityCategory.BUILDING,
+    sortOrder: 22,
+  },
+  {
+    code: "clean_water",
+    name: "Nước sạch",
+    nameEn: "Clean water supply",
+    icon: "water",
+    category: AmenityCategory.BUILDING,
+    sortOrder: 23,
+  },
+  {
+    code: "shared_space",
+    name: "Không gian sinh hoạt chung",
+    nameEn: "Shared living space",
+    icon: "groups",
+    category: AmenityCategory.BUILDING,
+    sortOrder: 24,
+  },
+  // Xung quanh
+  {
+    code: "pet_allowed",
+    name: "Cho nuôi thú cưng",
+    nameEn: "Pet-friendly",
+    icon: "pets",
+    category: AmenityCategory.SURROUNDING,
+    sortOrder: 25,
+  },
+  {
+    code: "near_market",
+    name: "Gần chợ / siêu thị",
+    nameEn: "Near market",
+    icon: "shopping",
+    category: AmenityCategory.SURROUNDING,
+    sortOrder: 26,
+  },
+  {
+    code: "near_school",
+    name: "Gần trường học",
+    nameEn: "Near school",
+    icon: "school",
+    category: AmenityCategory.SURROUNDING,
+    sortOrder: 27,
+  },
+  {
+    code: "near_park",
+    name: "Gần công viên",
+    nameEn: "Near park",
+    icon: "park",
+    category: AmenityCategory.SURROUNDING,
+    sortOrder: 28,
+  },
+  {
+    code: "green_space",
+    name: "Không gian xanh",
+    nameEn: "Green space",
+    icon: "eco",
+    category: AmenityCategory.SURROUNDING,
+    sortOrder: 29,
+  },
+  {
+    code: "soundproof",
+    name: "Cách âm tốt",
+    nameEn: "Soundproof",
+    icon: "headphones",
+    category: AmenityCategory.SURROUNDING,
+    sortOrder: 30,
+  },
+] as const;
 
 export enum Gender {
   MALE = "male",
