@@ -505,12 +505,15 @@ export class StaffService {
     }
     this.assertNotSelf(staff, userId);
 
-    // Xoá mềm nhân sự + thu hồi (xoá mềm) mọi vai trò của user trong cùng transaction.
+    // Xoá mềm nhân sự + thu hồi (xoá mềm) mọi vai trò của user trong workspace cùng transaction.
     const revokedIds = await AppDataSource.transaction(async (manager) => {
       await manager.softRemove(WorkspaceStaff, staff);
-      const assignments = await manager.findBy(RoleAssignment, {
-        userId: staff.userId,
-      });
+      const assignments = await manager
+        .createQueryBuilder(RoleAssignment, "assignment")
+        .innerJoin("assignment.role", "role")
+        .where("assignment.userId = :userId", { userId: staff.userId })
+        .andWhere("role.workspaceId = :workspaceId", { workspaceId })
+        .getMany();
       if (assignments.length > 0) {
         await manager.softRemove(RoleAssignment, assignments);
       }

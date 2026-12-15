@@ -84,7 +84,8 @@ export class PermissionService {
     ]);
 
     // Nhân sự không còn đang làm việc (vd. tạm nghỉ) → bỏ qua mọi vai trò (chính + tạm).
-    const assignments = memberIds.length > 0 ? rows : [];
+    const activeIds = new Set(memberIds);
+    const assignments = rows.filter((a) => activeIds.has(a.role.workspaceId));
 
     const now = Date.now();
     const keys: Record<string, Set<PermissionKey>> = {};

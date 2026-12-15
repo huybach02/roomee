@@ -242,12 +242,13 @@ export class RoleService {
     dto: UpdateRoleDto,
   ): Promise<RoleItem> {
     const role = await this.getRoleOrFail(workspaceId, id);
+    const { force, ...roleData } = dto;
 
     const isActiveChanged =
       dto.isActive !== undefined && dto.isActive !== role.isActive;
     const isDeactivating = isActiveChanged && dto.isActive === false;
 
-    if (isDeactivating && !dto.force) {
+    if (isDeactivating && !force) {
       const holders = await this.roleAssignmentRepository.listByWorkspace(
         workspaceId,
         { roleId: role.id },
@@ -262,17 +263,9 @@ export class RoleService {
 
     if (dto.name !== undefined && dto.name !== role.name) {
       await this.ensureUniqueName(workspaceId, dto.name, role.id);
-      role.name = dto.name;
     }
-    if (dto.description !== undefined) {
-      role.description = dto.description ?? null;
-    }
-    if (dto.permissions !== undefined) {
-      role.permissions = dto.permissions;
-    }
-    if (dto.isActive !== undefined) {
-      role.isActive = dto.isActive;
-    }
+
+    this.roleRepository.merge(role, roleData);
 
     const affectedUserIds: string[] = [];
     const savedRole = await AppDataSource.transaction(async (manager) => {
