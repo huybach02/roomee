@@ -160,17 +160,18 @@ class ServiceFeeBloc extends Bloc<ServiceFeeEvent, ServiceFeeState> {
     final current = state;
     if (current is! ServiceFeeLoaded || !current.isEditing) return;
 
-    final target = current.drafts.where((draft) => draft.key == event.key);
-    if (target.isEmpty || target.first.isSystem) return;
+    final index = current.drafts.indexWhere((draft) => draft.key == event.key);
+    if (index < 0 || current.drafts[index].isSystem) return;
 
-    emit(
-      current.copyWith(
-        drafts: current.drafts
-            .where((draft) => draft.key != event.key)
-            .toList(growable: false),
-        isDirty: true,
-      ),
-    );
+    final drafts = List<ServiceFeeDraft>.from(current.drafts);
+    if (drafts[index].id == null) {
+      drafts.removeAt(index);
+    } else {
+      // Phí đã lưu: giữ lại trong danh sách và đánh dấu xoá để gửi lên server.
+      drafts[index] = drafts[index].copyWith(deleted: true);
+    }
+
+    emit(current.copyWith(drafts: drafts, isDirty: true));
   }
 
   void _onDraftChanged(
@@ -302,8 +303,10 @@ class ServiceFeeBloc extends Bloc<ServiceFeeEvent, ServiceFeeState> {
         }
       }
 
-      if (draft.chargeType.requiresUnit && draft.isActive) {
-        final unitError = FieldRules.serviceFeeUnit(required: true)(draft.unit);
+      if (draft.chargeType.requiresUnit) {
+        final unitError = FieldRules.serviceFeeUnit(required: draft.isActive)(
+          draft.unit,
+        );
         if (unitError != null) errors.putIfAbsent(index, () => unitError);
       }
 

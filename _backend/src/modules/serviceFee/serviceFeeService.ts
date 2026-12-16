@@ -7,10 +7,6 @@ import {
 } from "../../repositories/serviceFeeRepository.js";
 import { ServiceFeePriceHistoryRepository } from "../../repositories/serviceFeePriceHistoryRepository.js";
 import {
-  SERVICE_FEE_NAME_MAX_LENGTH,
-  SERVICE_FEE_NOTE_MAX_LENGTH,
-  SERVICE_FEE_PRICE_MAX,
-  SERVICE_FEE_UNIT_MAX_LENGTH,
   SERVICE_FEE_UPDATED_AT_TOLERANCE_MS,
   ServiceFeeChargeType,
   serviceFeeRequiresUnit,
@@ -141,6 +137,12 @@ export class ServiceFeeService {
       const writes = this.buildWrites(dto, current, currentById);
       const histories = this.buildPriceHistories(writes);
 
+      // Xoá trước để giải phóng tên: phí khác trong cùng batch có thể dùng lại tên này.
+      for (const write of writes) {
+        if (!write.deleted) continue;
+        await repository.softRemove(write.entity as ServiceFee);
+      }
+
       // Đổi tên chéo (A → B, B → A) sẽ đụng unique index: đưa các dòng cần đổi tên về tên tạm trước.
       for (const write of writes) {
         const entity = write.entity;
@@ -151,10 +153,7 @@ export class ServiceFeeService {
       }
 
       for (const write of writes) {
-        if (write.deleted) {
-          await repository.softRemove(write.entity as ServiceFee);
-          continue;
-        }
+        if (write.deleted) continue;
 
         const entity =
           write.entity ??
@@ -242,6 +241,10 @@ export class ServiceFeeService {
     }
   }
 
+  /**
+   * Field đã được validate ở `batchServiceFeesSchema`; ở đây chỉ kiểm tra phần cần DB:
+   * phí có thuộc workspace không, phí hệ thống, trùng tên.
+   */
   private buildWrites(
     dto: BatchServiceFeesDto,
     current: ServiceFee[],
@@ -284,87 +287,19 @@ export class ServiceFeeService {
         return;
       }
 
-      const name = (item.name ?? "").trim();
-      if (name.length === 0 || name.length > SERVICE_FEE_NAME_MAX_LENGTH) {
-        errors.push({
-          index,
-          field: "name",
-          message: t("serviceFee.nameInvalid", {
-            max: String(SERVICE_FEE_NAME_MAX_LENGTH),
-          }),
-        });
-      }
-
-      const isActive = item.isActive ?? currentFee?.isActive ?? true;
-
-      const price = item.price;
-      if (price === undefined || price === null) {
-        // Phí “Không áp dụng” không bắt buộc đơn giá (giữ nguyên giá cũ nếu có).
-        if (isActive) {
-          errors.push({
-            index,
-            field: "price",
-            message: t("serviceFee.priceRequired"),
-          });
-        }
-      } else if (
-        !Number.isInteger(price) ||
-        price < 0 ||
-        price > SERVICE_FEE_PRICE_MAX
-      ) {
-        errors.push({
-          index,
-          field: "price",
-          message: t("serviceFee.priceOutOfRange"),
-        });
-      }
-
-      const note = (item.note ?? "").trim();
-      if (note.length > SERVICE_FEE_NOTE_MAX_LENGTH) {
-        errors.push({
-          index,
-          field: "note",
-          message: t("serviceFee.noteInvalid", {
-            max: String(SERVICE_FEE_NOTE_MAX_LENGTH),
-          }),
-        });
-      }
-
-      const chargeType = item.chargeType;
-      if (!chargeType) {
-        errors.push({
-          index,
-          field: "chargeType",
-          message: t("serviceFee.chargeTypeRequired"),
-        });
-      }
-
-      const requiresUnit = chargeType
-        ? serviceFeeRequiresUnit(chargeType)
-        : false;
-      // Ép `unit = null` im lặng với kiểu không cần đơn vị (D2).
-      const rawUnit = (item.unit ?? "").trim();
-      const unit = requiresUnit && rawUnit.length > 0 ? rawUnit : null;
-      if (isActive && requiresUnit) {
-        if (unit === null || unit.length > SERVICE_FEE_UNIT_MAX_LENGTH) {
-          errors.push({
-            index,
-            field: "unit",
-            message: t("serviceFee.unitRequired"),
-          });
-        }
-      }
+      const chargeType = item.chargeType!;
 
       writes.push({
         index,
         deleted: false,
         entity: currentFee ?? null,
-        name,
-        chargeType: chargeType ?? ServiceFeeChargeType.PER_ROOM,
-        unit,
-        price: price ?? currentFee?.price ?? 0,
-        note: note || null,
-        isActive,
+        name: item.name!,
+        chargeType,
+        // Ép `unit = null` im lặng với kiểu không cần đơn vị (D2).
+        unit: serviceFeeRequiresUnit(chargeType) ? item.unit || null : null,
+        price: item.price ?? currentFee?.price ?? 0,
+        note: item.note || null,
+        isActive: item.isActive ?? currentFee?.isActive ?? true,
       });
     });
 
@@ -379,7 +314,6 @@ export class ServiceFeeService {
     ];
     const seen = new Set<string>();
     for (const entry of finalNames) {
-      if (entry.name.length === 0) continue;
       if (!seen.has(entry.name)) {
         seen.add(entry.name);
         continue;

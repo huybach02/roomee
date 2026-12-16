@@ -179,7 +179,9 @@ class _ServiceFeeScreenState extends State<ServiceFeeScreen> {
     final isEditing = loaded?.isEditing ?? false;
     final count = loaded == null
         ? 0
-        : (isEditing ? loaded.drafts.length : loaded.fees.length);
+        : (isEditing
+              ? loaded.drafts.where((draft) => !draft.deleted).length
+              : loaded.fees.length);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
@@ -326,6 +328,9 @@ class _ServiceFeeScreenState extends State<ServiceFeeScreen> {
         }
 
         final draft = drafts[index];
+        // Vẫn giữ chỗ trong danh sách để index khớp với `fees[index]` server trả lỗi.
+        if (draft.deleted) return const SizedBox.shrink();
+
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: ServiceFeeCard(

@@ -367,4 +367,78 @@ void main() {
     expect(find.text('Vui lòng nhập đơn vị'), findsOneWidget);
     expect(repository.batchCalls, 0);
   });
+
+  testWidgets('xoá phí đã lưu: card biến mất và payload có deleted: true', (
+    tester,
+  ) async {
+    final repository = _FakeServiceFeeRepository([
+      _fee(id: 'fee-1', name: 'Wifi', price: 100000),
+      _fee(id: 'fee-2', name: 'Gửi xe', price: 50000, isSystem: false),
+    ]);
+    final bloc = ServiceFeeBloc(repository: repository);
+
+    await tester.pumpWidget(_buildTestApp(repository, bloc: bloc));
+    await tester.pumpAndSettle();
+
+    bloc.add(const ServiceFeeEnterEditEvent());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Gửi xe'), findsNothing);
+    expect(find.text(t('serviceFeeCount', {'count': '1'})), findsOneWidget);
+
+    bloc.add(const ServiceFeeConfirmEvent());
+    await tester.pumpAndSettle();
+
+    expect(repository.batchCalls, 1);
+    expect(repository.lastPayload!.last.toPayload(), {
+      'id': 'fee-2',
+      'deleted': true,
+    });
+  });
+
+  testWidgets('xoá card mới tạo: bỏ hẳn, không gửi lên server', (tester) async {
+    final repository = _FakeServiceFeeRepository([
+      _fee(id: 'fee-1', name: 'Wifi', price: 100000),
+    ]);
+    final bloc = ServiceFeeBloc(repository: repository);
+
+    await tester.pumpWidget(_buildTestApp(repository, bloc: bloc));
+    await tester.pumpAndSettle();
+
+    bloc.add(const ServiceFeeEnterEditEvent());
+    bloc.add(const ServiceFeeAddCardEvent());
+    await tester.pumpAndSettle();
+
+    bloc.add(const ServiceFeeRemoveCardEvent('new-1'));
+    bloc.add(const ServiceFeeConfirmEvent());
+    await tester.pumpAndSettle();
+
+    expect(repository.lastPayload, hasLength(1));
+  });
+
+  testWidgets('phí không áp dụng: đơn vị quá 20 ký tự vẫn báo lỗi', (
+    tester,
+  ) async {
+    final repository = _FakeServiceFeeRepository([
+      _fee(
+        id: 'fee-1',
+        name: 'Tiền điện',
+        chargeType: ServiceFeeChargeType.byMeter,
+        unit: 'x' * 21,
+        isActive: false,
+      ),
+    ]);
+    final bloc = ServiceFeeBloc(repository: repository);
+
+    await tester.pumpWidget(_buildTestApp(repository, bloc: bloc));
+    await tester.pumpAndSettle();
+
+    bloc.add(const ServiceFeeEnterEditEvent());
+    bloc.add(const ServiceFeeConfirmEvent());
+    await tester.pumpAndSettle();
+
+    expect(repository.batchCalls, 0);
+  });
 }
