@@ -147,7 +147,8 @@
     "modules": {
       "room": "Phòng trọ",
       "staff": "Nhân sự",
-      "serviceFee": "Phí dịch vụ"
+      "serviceFee": "Phí dịch vụ",
+      "listing": "Đăng tin"
     },
     "actions": {
       "view": "Xem",

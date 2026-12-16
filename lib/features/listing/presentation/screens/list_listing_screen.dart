@@ -1,0 +1,237 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:roomee/core/configs/app_theme.dart';
+import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/widgets/app_button.dart';
+import 'package:roomee/core/widgets/app_empty_state.dart';
+import 'package:roomee/core/widgets/app_notification.dart';
+import 'package:roomee/core/widgets/app_text_field.dart';
+import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
+import 'package:roomee/features/listing/presentation/widgets/listing_card.dart';
+
+class ListListingScreen extends StatefulWidget {
+  final String workspaceId;
+
+  const ListListingScreen({super.key, required this.workspaceId});
+
+  @override
+  State<ListListingScreen> createState() => _ListListingScreenState();
+}
+
+class _ListListingScreenState extends State<ListListingScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  Timer? _searchDebounce;
+  String _search = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadListings();
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (position.maxScrollExtent - position.pixels <= 200) {
+      context.read<ListingBloc>().add(
+        ListingLoadMoreEvent(
+          workspaceId: widget.workspaceId,
+          queryParameters: _buildQueryParams(),
+        ),
+      );
+    }
+  }
+
+  Map<String, dynamic> _buildQueryParams() {
+    return {if (_search.isNotEmpty) 'search': _search};
+  }
+
+  void _loadListings() {
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
+    context.read<ListingBloc>().add(
+      ListingLoadEvent(
+        workspaceId: widget.workspaceId,
+        queryParameters: _buildQueryParams(),
+      ),
+    );
+  }
+
+  void _onSearchChanged(String value) {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      _search = value.trim();
+      _loadListings();
+    });
+  }
+
+  void _clearSearch() {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    _search = '';
+    setState(() {});
+    _loadListings();
+  }
+
+  Widget _buildHeader(ListingLoaded? loaded) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            t('listingListTitle'),
+            style: const TextStyle(
+              fontSize: FontSizes.medium,
+              fontWeight: FontWeight.bold,
+              color: DefaultColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            t('listingTotal', {'count': (loaded?.total ?? 0).toString()}),
+            style: const TextStyle(
+              fontSize: FontSizes.small,
+              color: DefaultColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          AppTextField(
+            controller: _searchController,
+            hintText: t('listingSearchHint'),
+            textInputAction: TextInputAction.search,
+            onChanged: _onSearchChanged,
+            prefixIcon: const Icon(
+              Icons.search,
+              color: DefaultColors.textSecondary,
+            ),
+            suffixIcon: _searchController.text.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: DefaultColors.textSecondary,
+                      size: 20,
+                    ),
+                    onPressed: _clearSearch,
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    if (_search.isNotEmpty) {
+      return AppEmptyState(
+        icon: Icons.search_off_rounded,
+        title: t('listingSearchEmptyTitle'),
+      );
+    }
+    return AppEmptyState(
+      icon: Icons.campaign_outlined,
+      title: t('listingEmptyTitle'),
+      subtitle: t('listingEmptySubtitle'),
+    );
+  }
+
+  Widget _buildErrorState(String message) {
+    return AppEmptyState(
+      icon: Icons.error_outline_rounded,
+      iconColor: DefaultColors.danger,
+      title: message,
+      action: SizedBox(
+        width: 140,
+        child: AppButton(
+          text: t('retry'),
+          type: AppButtonType.outline,
+          onPressed: _loadListings,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildList(ListingLoaded loaded) {
+    return RefreshIndicator(
+      onRefresh: () async => _loadListings(),
+      color: DefaultColors.primary,
+      child: ListView.separated(
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        itemCount: loaded.listings.length + (loaded.isLoadingMore ? 1 : 0),
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          if (index >= loaded.listings.length) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: DefaultColors.primary,
+                  ),
+                ),
+              ),
+            );
+          }
+          return ListingCard(listing: loaded.listings[index]);
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocConsumer<ListingBloc, ListingState>(
+      listener: (context, state) {
+        if (state is ListingFailure) {
+          AppNotification.showError(context, state.message);
+        }
+      },
+      builder: (context, state) {
+        final loaded = state is ListingLoaded ? state : null;
+
+        final Widget body;
+        if (state is ListingFailure) {
+          body = _buildErrorState(state.message);
+        } else if (loaded == null) {
+          body = const Center(
+            child: CircularProgressIndicator(color: DefaultColors.primary),
+          );
+        } else if (loaded.listings.isEmpty) {
+          body = _buildEmptyState();
+        } else {
+          body = _buildList(loaded);
+        }
+
+        return Column(
+          children: [
+            _buildHeader(loaded),
+            Expanded(child: body),
+          ],
+        );
+      },
+    );
+  }
+}

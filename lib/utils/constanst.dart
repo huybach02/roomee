@@ -94,6 +94,39 @@ enum ServiceFeeChargeType {
       values.firstWhere((e) => e.value == value, orElse: () => perRoom);
 }
 
+enum ListingStatus {
+  draft('draft'),
+  published('published'),
+  hidden('hidden');
+
+  final String value;
+  const ListingStatus(this.value);
+
+  String get labelKey => switch (this) {
+        ListingStatus.draft => 'listingStatusDraft',
+        ListingStatus.published => 'listingStatusPublished',
+        ListingStatus.hidden => 'listingStatusHidden',
+      };
+
+  static ListingStatus fromValue(String? value) =>
+      values.firstWhere((e) => e.value == value, orElse: () => draft);
+}
+
+enum ListingDisplayState {
+  visible('visible'),
+  draft('draft'),
+  hidden('hidden'),
+  roomUnavailable('room_unavailable'),
+  roomInactive('room_inactive'),
+  workspaceInactive('workspace_inactive');
+
+  final String value;
+  const ListingDisplayState(this.value);
+
+  static ListingDisplayState fromValue(String? value) =>
+      values.firstWhere((e) => e.value == value, orElse: () => draft);
+}
+
 enum AmenityCategory {
   inRoom('in_room'),
   building('building'),

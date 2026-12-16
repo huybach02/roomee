@@ -5,6 +5,7 @@ export const RealtimeEntity = {
   ROOM: "room",
   STAFF: "staff",
   SERVICE_FEE: "service_fee",
+  LISTING: "listing",
   ROLE: "role",
   PERMISSION: "permission",
 } as const;

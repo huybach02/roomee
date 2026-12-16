@@ -54,16 +54,19 @@ const ROLE_QL: RolePermissions = {
   room: { view: true, create: true, edit: true, delete: true },
   staff: { view: true, create: true, edit: true, delete: false },
   serviceFee: { view: true, edit: true },
+  listing: { view: true, create: true, edit: true, delete: true },
 };
 const ROLE_TN: RolePermissions = {
   room: { view: true, create: false, edit: true, delete: false },
   staff: { view: false, create: false, edit: false, delete: false },
   serviceFee: { view: true, edit: false },
+  listing: { view: true, create: false, edit: false, delete: false },
 };
 const ROLE_NS: RolePermissions = {
   room: { view: true, create: false, edit: false, delete: false },
   staff: { view: true, create: true, edit: true, delete: true },
   serviceFee: { view: true, edit: false },
+  listing: { view: false, create: false, edit: false, delete: false },
 };
 
 /** Mốc ngày theo giờ Việt Nam, lệch `offsetDays` so với hôm nay. */

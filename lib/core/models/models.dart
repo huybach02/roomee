@@ -1,5 +1,6 @@
 export 'amenity_model.dart';
 export 'image_model.dart';
+export 'listing_model.dart';
 export 'pagination_model.dart';
 export 'province_model.dart';
 export 'room_amenity_source_model.dart';

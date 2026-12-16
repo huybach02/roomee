@@ -14,4 +14,9 @@ class Perm {
 
   static const String serviceFeeView = 'serviceFee.view';
   static const String serviceFeeEdit = 'serviceFee.edit';
+
+  static const String listingView = 'listing.view';
+  static const String listingCreate = 'listing.create';
+  static const String listingEdit = 'listing.edit';
+  static const String listingDelete = 'listing.delete';
 }

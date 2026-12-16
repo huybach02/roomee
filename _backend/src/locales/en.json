@@ -147,7 +147,8 @@
     "modules": {
       "room": "Rooms",
       "staff": "Staff",
-      "serviceFee": "Service fees"
+      "serviceFee": "Service fees",
+      "listing": "Listings"
     },
     "actions": {
       "view": "View",
