@@ -67,6 +67,7 @@ class AppRoutes {
   static const String editStaff = '/staff/edit';
   static const String staffDetail = '/staff/detail';
   static const String createListing = '/listing/create';
+  static const String editListing = '/listing/edit';
   static const String previewListing = '/listing/preview';
   static const String roleForm = '/role/form';
   static const String roleDetail = '/role/detail';
@@ -319,6 +320,25 @@ GoRouter createAppRouter({
             BlocProvider<ListingBloc>(
               create: (_) => ListingBloc(),
               child: ListingFormScreen(workspaceId: workspaceId),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.editListing,
+        name: 'editListing',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          return _buildSlidePage(
+            state,
+            BlocProvider<ListingBloc>(
+              create: (_) => ListingBloc(),
+              child: ListingFormScreen(
+                workspaceId: extra['workspaceId'] as String? ?? '',
+                listingId: extra['listingId'] as String? ?? '',
+              ),
             ),
           );
         },

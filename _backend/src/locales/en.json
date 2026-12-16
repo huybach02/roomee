@@ -123,6 +123,9 @@
   "listing": {
     "notFound": "Listing not found.",
     "createSuccess": "Listing created successfully.",
+    "updateSuccess": "Listing updated successfully.",
+    "deleteSuccess": "Listing deleted successfully.",
+    "invalidStatusTransition": "This listing status change is not allowed.",
     "roomAlreadyListed": "Room \"{code}\" already has a listing.",
     "titleRequired": "Please enter the listing title.",
     "descriptionRequired": "Please enter the listing description.",

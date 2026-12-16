@@ -3,7 +3,11 @@ import { injectable } from "tsyringe";
 import { ListingController } from "./listingController.js";
 import { requirePermission } from "../../middlewares/permissionMiddleware.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
-import { createListingSchema } from "./listingSchema.js";
+import {
+  createListingSchema,
+  updateListingSchema,
+  updateListingStatusSchema,
+} from "./listingSchema.js";
 
 @injectable()
 export class ListingRoutes {
@@ -40,6 +44,23 @@ export class ListingRoutes {
       requirePermission("listing.create"),
       validate(createListingSchema),
       this.listingController.createListing,
+    );
+    this.router.put(
+      "/:id",
+      requirePermission("listing.edit"),
+      validate(updateListingSchema),
+      this.listingController.updateListing,
+    );
+    this.router.patch(
+      "/:id/status",
+      requirePermission("listing.edit"),
+      validate(updateListingStatusSchema),
+      this.listingController.updateListingStatus,
+    );
+    this.router.delete(
+      "/:id",
+      requirePermission("listing.delete"),
+      this.listingController.deleteListing,
     );
   }
 }

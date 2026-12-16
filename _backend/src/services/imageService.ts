@@ -454,17 +454,19 @@ export class ImageService {
   }
 
   /**
-   * Chuẩn bị ảnh cho tin đăng: ảnh của phòng (và ảnh temp nằm ngoài thư mục tin đăng) được copy
+   * Chuẩn bị ảnh cho tin đăng (truyền `listingId` khi sửa để giữ ảnh sẵn có): ảnh của phòng (và ảnh temp nằm ngoài thư mục tin đăng) được copy
    * sang `listings/<workspaceId>` thành ảnh `temp` mới. Trả về path theo đúng thứ tự đầu vào.
    */
   public async prepareListingImages({
     paths,
     roomId,
+    listingId,
     workspaceId,
     userId,
   }: {
     paths: string[];
     roomId: string;
+    listingId?: string;
     workspaceId: string;
     userId: string;
   }): Promise<string[]> {
@@ -482,7 +484,13 @@ export class ImageService {
         image.entityType === ImageEntityType.ROOM &&
         image.entityId === roomId;
 
-      if (!image || (!isOwnTemp && !isRoomImage)) {
+      const isListingImage =
+        listingId !== undefined &&
+        image?.status === ImageStatus.ACTIVE &&
+        image.entityType === ImageEntityType.LISTING &&
+        image.entityId === listingId;
+
+      if (!image || (!isOwnTemp && !isRoomImage && !isListingImage)) {
         throw AppError.badRequest(t("upload.invalidImagePath"));
       }
       return image;

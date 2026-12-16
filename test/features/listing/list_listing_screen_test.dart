@@ -7,8 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
+import 'package:roomee/core/bloc/active_workspace/active_workspace_cubit.dart';
+import 'package:roomee/core/permission/permission_cubit.dart';
+import 'package:roomee/core/permission/permission_keys.dart';
+import 'package:roomee/core/permission/workspace_permission.dart';
 import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/realtime/realtime_event.dart';
+import 'package:roomee/core/widgets/app_popup_menu.dart';
 import 'package:roomee/features/listing/data/listing_repository.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
 import 'package:roomee/features/listing/presentation/screens/list_listing_screen.dart';
@@ -51,6 +56,8 @@ class _FakeListingRepo implements IListingRepository {
   final List<Map<String, dynamic>> queryHistory = [];
   List<ListingModel> items = [];
   ApiException? error;
+  ApiException? actionError;
+  final List<String> actions = [];
 
   @override
   Future<PaginationModel<ListingModel>> getListings(
@@ -87,7 +94,49 @@ class _FakeListingRepo implements IListingRepository {
     String workspaceId,
     Map<String, dynamic> data,
   ) => throw UnimplementedError();
+
+  @override
+  Future<ListingModel> updateListing(
+    String workspaceId,
+    String id,
+    Map<String, dynamic> data,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<ListingModel> updateListingStatus(
+    String workspaceId,
+    String id,
+    String status,
+  ) async {
+    actions.add('$id:$status');
+    if (actionError != null) throw actionError!;
+    return ListingModel(
+      id: id,
+      workspaceId: workspaceId,
+      room: const ListingRoomModel(id: 'r-2', code: 'P102'),
+      status: ListingStatus.fromValue(status),
+    );
+  }
+
+  @override
+  Future<void> deleteListing(String workspaceId, String id) async {
+    actions.add('$id:delete');
+    items = items.where((item) => item.id != id).toList();
+  }
 }
+
+const _ws = WorkspaceModel(
+  id: 'ws-1',
+  userId: 'owner',
+  name: 'Nhà trọ Hoa Sen',
+  code: 'HSEN01',
+  area: 100,
+  provinceId: 1,
+  wardId: 1,
+  address: '123 Test',
+  contactName: 'Lan',
+  contactPhone: '0901234567',
+);
 
 const _draft = ListingModel(
   id: 'l-1',
@@ -105,13 +154,41 @@ const _published = ListingModel(
   displayState: ListingDisplayState.visible,
 );
 
-Widget _buildApp(IListingRepository repo, {IRealtimeClient? realtimeClient}) {
-  return BlocProvider<ListingBloc>(
-    create: (_) => ListingBloc(
-      repository: repo,
-      realtimeClient: realtimeClient,
-      coalescerWindow: const Duration(milliseconds: 20),
-    ),
+const _allPermissions = {
+  Perm.listingView,
+  Perm.listingCreate,
+  Perm.listingEdit,
+  Perm.listingDelete,
+};
+
+Widget _buildApp(
+  IListingRepository repo, {
+  IRealtimeClient? realtimeClient,
+  Set<String> permissions = _allPermissions,
+}) {
+  return MultiBlocProvider(
+    providers: [
+      BlocProvider<ActiveWorkspaceCubit>(
+        create: (_) => ActiveWorkspaceCubit()
+          ..emit(
+            const ActiveWorkspaceState(activeWorkspace: _ws, workspaces: [_ws]),
+          ),
+      ),
+      BlocProvider<PermissionCubit>(
+        create: (_) => PermissionCubit(
+          initialState: PermissionState.fromList([
+            WorkspacePermission(workspaceId: 'ws-1', permissions: permissions),
+          ]),
+        ),
+      ),
+      BlocProvider<ListingBloc>(
+        create: (_) => ListingBloc(
+          repository: repo,
+          realtimeClient: realtimeClient,
+          coalescerWindow: const Duration(milliseconds: 20),
+        ),
+      ),
+    ],
     child: const MaterialApp(
       locale: Locale('vi'),
       localizationsDelegates: [
@@ -182,9 +259,10 @@ void main() {
 
     expect(find.text(t('listingTotal', {'count': '2'})), findsOneWidget);
     expect(find.text(t('listingUntitled')), findsOneWidget);
-    expect(find.text(t('listingStatusDraft')), findsOneWidget);
+    // Mỗi nhãn trạng thái xuất hiện ở chip lọc và ở card.
+    expect(find.text(t('listingStatusDraft')), findsNWidgets(2));
     expect(find.text('Phòng trọ 25m²'), findsOneWidget);
-    expect(find.text(t('listingStatusPublished')), findsOneWidget);
+    expect(find.text(t('listingStatusPublished')), findsNWidgets(2));
     // Tin nháp chưa có giá thì không hiện dòng giá.
     expect(find.textContaining('/tháng'), findsOneWidget);
     expect(find.textContaining('2.800.000'), findsOneWidget);
@@ -211,6 +289,141 @@ void main() {
 
     expect(repo.queryHistory.last.containsKey('search'), isFalse);
     expect(find.text('Phòng trọ 25m²'), findsOneWidget);
+  });
+
+  testWidgets('lọc theo trạng thái', (tester) async {
+    final repo = _FakeListingRepo();
+    await tester.pumpWidget(_buildApp(repo));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text(t('listingStatusHidden')));
+    await tester.pumpAndSettle();
+    expect(repo.queryHistory.last['status'], 'hidden');
+    expect(find.text(t('listingSearchEmptyTitle')), findsOneWidget);
+
+    await tester.tap(find.text(t('filterAll')));
+    await tester.pumpAndSettle();
+    expect(repo.queryHistory.last.containsKey('status'), isFalse);
+  });
+
+  testWidgets('dòng lý do không hiển thị', (tester) async {
+    ListingModel listing(
+      String id,
+      ListingDisplayState state,
+      RoomStatus room,
+    ) => ListingModel(
+      id: id,
+      workspaceId: 'ws-1',
+      room: ListingRoomModel(id: id, code: id, status: room),
+      status: ListingStatus.published,
+      displayState: state,
+    );
+    final repo = _FakeListingRepo()
+      ..items = [
+        listing('A', ListingDisplayState.visible, RoomStatus.available),
+        listing('B', ListingDisplayState.roomUnavailable, RoomStatus.occupied),
+        listing(
+          'C',
+          ListingDisplayState.roomUnavailable,
+          RoomStatus.maintenance,
+        ),
+        listing('D', ListingDisplayState.roomInactive, RoomStatus.inactive),
+      ];
+    await tester.pumpWidget(_buildApp(repo));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.warning_amber_rounded), findsNWidgets(3));
+    for (final key in [
+      'listingNotVisibleOccupied',
+      'listingNotVisibleMaintenance',
+      'listingNotVisibleInactive',
+    ]) {
+      expect(find.text(t(key)), findsOneWidget, reason: key);
+    }
+  });
+
+  testWidgets('menu theo quyền và trạng thái', (tester) async {
+    Future<void> openMenu(ListingModel item, Set<String> permissions) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        _buildApp(_FakeListingRepo()..items = [item], permissions: permissions),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(AppPopupMenu<String>));
+      await tester.pumpAndSettle();
+      expect(find.text(t('listingPreview')), findsOneWidget);
+    }
+
+    await openMenu(_published, const {Perm.listingView});
+    for (final key in ['actionEdit', 'listingHide', 'actionDelete']) {
+      expect(find.text(t(key)), findsNothing, reason: key);
+    }
+
+    await openMenu(_draft, _allPermissions);
+    expect(find.text(t('actionEdit')), findsOneWidget);
+    expect(find.text(t('actionDelete')), findsOneWidget);
+    expect(find.text(t('listingHide')), findsNothing);
+    expect(find.text(t('listingRepublish')), findsNothing);
+  });
+
+  testWidgets('ẩn tin; đăng lại lỗi thì báo lỗi và giữ danh sách', (
+    tester,
+  ) async {
+    final repo = _FakeListingRepo()..items = [_published];
+    await tester.pumpWidget(_buildApp(repo));
+    await tester.pumpAndSettle();
+
+    repo.items = [
+      const ListingModel(
+        id: 'l-2',
+        workspaceId: 'ws-1',
+        room: ListingRoomModel(id: 'r-2', code: 'P102'),
+        title: 'Phòng trọ 25m²',
+        status: ListingStatus.hidden,
+        displayState: ListingDisplayState.hidden,
+      ),
+    ];
+    await tester.tap(find.byType(AppPopupMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('listingHide')));
+    await tester.pumpAndSettle();
+    expect(repo.actions, ['l-2:hidden']);
+    expect(repo.queryHistory.length, 2);
+
+    repo.actionError = ServerException(message: 'Thiếu ngày vào');
+    await tester.tap(find.byType(AppPopupMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('listingRepublish')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(repo.actions.last, 'l-2:published');
+    expect(find.text('Phòng trọ 25m²'), findsOneWidget);
+    expect(find.text(t('retry')), findsNothing);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
+
+  testWidgets('xoá tin phải xác nhận', (tester) async {
+    final repo = _FakeListingRepo()..items = [_published];
+    await tester.pumpWidget(_buildApp(repo));
+    await tester.pumpAndSettle();
+
+    Future<void> tapDelete() async {
+      await tester.tap(find.byType(AppPopupMenu<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('actionDelete')));
+      await tester.pumpAndSettle();
+    }
+
+    await tapDelete();
+    await tester.tap(find.text(t('cancel')));
+    await tester.pumpAndSettle();
+    expect(repo.actions, isEmpty);
+
+    await tapDelete();
+    await tester.tap(find.text(t('actionDelete')));
+    await tester.pumpAndSettle();
+    expect(repo.actions, ['l-2:delete']);
+    expect(find.text(t('listingEmptyTitle')), findsOneWidget);
   });
 
   testWidgets('lỗi tải → hiện Thử lại và tải lại được', (tester) async {

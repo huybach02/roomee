@@ -26,6 +26,9 @@ class ListingBloc extends Bloc<ListingEvent, ListingState> {
     on<ListingLoadEvent>(_onListingLoadRequested);
     on<ListingLoadMoreEvent>(_onListingLoadMoreRequested);
     on<ListingCreateEvent>(_onListingCreateRequested);
+    on<ListingUpdateEvent>(_onListingUpdateRequested);
+    on<ListingStatusEvent>(_onListingStatusRequested);
+    on<ListingDeleteEvent>(_onListingDeleteRequested);
     on<ListingRealtimePatchedEvent>(_onListingRealtimePatched);
 
     _realtimeSync = RealtimeListSync<ListingModel>(
@@ -142,19 +145,74 @@ class ListingBloc extends Bloc<ListingEvent, ListingState> {
     ListingCreateEvent event,
     Emitter<ListingState> emit,
   ) async {
-    emit(const ListingLoading());
-    try {
+    await _runAction(emit, () async {
       final created = await _listingRepository.createListing(
         event.workspaceId,
         event.data,
       );
-      emit(
-        ListingCreateSuccess(workspaceId: event.workspaceId, listing: created),
+      return ListingCreateSuccess(
+        workspaceId: event.workspaceId,
+        listing: created,
       );
-    } on ApiException catch (e) {
-      emit(ListingFailure(e.message));
+    });
+  }
+
+  Future<void> _onListingUpdateRequested(
+    ListingUpdateEvent event,
+    Emitter<ListingState> emit,
+  ) async {
+    await _runAction(emit, () async {
+      final updated = await _listingRepository.updateListing(
+        event.workspaceId,
+        event.id,
+        event.data,
+      );
+      return ListingUpdateSuccess(
+        workspaceId: event.workspaceId,
+        listing: updated,
+      );
+    });
+  }
+
+  Future<void> _onListingStatusRequested(
+    ListingStatusEvent event,
+    Emitter<ListingState> emit,
+  ) async {
+    await _runAction(emit, () async {
+      final updated = await _listingRepository.updateListingStatus(
+        event.workspaceId,
+        event.id,
+        event.status.value,
+      );
+      return ListingUpdateSuccess(
+        workspaceId: event.workspaceId,
+        listing: updated,
+      );
+    });
+  }
+
+  Future<void> _onListingDeleteRequested(
+    ListingDeleteEvent event,
+    Emitter<ListingState> emit,
+  ) async {
+    await _runAction(emit, () async {
+      await _listingRepository.deleteListing(event.workspaceId, event.id);
+      return ListingDeleteSuccess(workspaceId: event.workspaceId, id: event.id);
+    });
+  }
+
+  /// Thao tác lỗi thì báo lỗi rồi trả lại danh sách đang hiển thị (nếu có).
+  Future<void> _runAction(
+    Emitter<ListingState> emit,
+    Future<ListingState> Function() action,
+  ) async {
+    final previous = state;
+    emit(const ListingLoading());
+    try {
+      emit(await action());
     } catch (e) {
-      emit(ListingFailure(e.toString()));
+      emit(ListingFailure(e is ApiException ? e.message : e.toString()));
+      if (previous is ListingLoaded) emit(previous);
     }
   }
 

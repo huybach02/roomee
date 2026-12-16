@@ -33,6 +33,8 @@ import 'package:roomee/utils/function_helper.dart';
 
 class ListingFormScreen extends StatefulWidget {
   final String workspaceId;
+
+  final String? listingId;
   final IListingRepository? listingRepository;
   final IRoomRepository? roomRepository;
   final IImageUploadRepository? imageUploadRepository;
@@ -40,6 +42,7 @@ class ListingFormScreen extends StatefulWidget {
   const ListingFormScreen({
     super.key,
     required this.workspaceId,
+    this.listingId,
     this.listingRepository,
     this.roomRepository,
     this.imageUploadRepository,
@@ -75,6 +78,7 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
 
   /// Null: chưa chọn phòng hoặc chưa tải xong → chỉ hiện ô chọn phòng.
   ListingRoomSourceModel? _source;
+  ListingStatus _status = ListingStatus.draft;
 
   bool _isFetching = false;
   bool _roomsFailed = false;
@@ -86,8 +90,11 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
   @override
   void initState() {
     super.initState();
-    _loadRooms();
+    _isEditing ? _loadSource() : _loadRooms();
   }
+
+  bool get _isEditing => widget.listingId != null;
+  bool get _isDraft => _status == ListingStatus.draft;
 
   @override
   void dispose() {
@@ -138,20 +145,44 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
     }
 
     _selectedRoomId = roomId;
-    await _loadRoomSource();
+    await _loadSource();
   }
 
-  Future<void> _loadRoomSource() async {
+  Future<ListingRoomSourceModel> _fetchSource() async {
+    final listingId = widget.listingId;
+    if (listingId == null) {
+      return _listingRepository.getRoomSource(
+        widget.workspaceId,
+        _selectedRoomId!,
+      );
+    }
+
+    final listing = await _listingRepository.getListingById(
+      widget.workspaceId,
+      listingId,
+    );
+    final room = listing.room;
+    _status = listing.status;
+    _selectedRoomId = room.id;
+    _rooms = [
+      ListingRoomOptionModel(
+        id: room.id,
+        code: room.code,
+        name: room.name,
+        floor: listing.detail!.room.floor,
+      ),
+    ];
+    return ListingRoomSourceModel(room: room, detail: listing.detail!);
+  }
+
+  Future<void> _loadSource() async {
     setState(() {
       _source = null;
       _sourceFailed = false;
       _isFetching = true;
     });
     try {
-      final source = await _listingRepository.getRoomSource(
-        widget.workspaceId,
-        _selectedRoomId!,
-      );
+      final source = await _fetchSource();
       if (!mounted) return;
       final detail = source.detail;
       _titleController.text = detail.title ?? '';
@@ -199,10 +230,10 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
       if (updated != true || !mounted) return;
 
       setState(() => _isFetching = true);
-      final (rooms, source) = await (
-        _listingRepository.getRoomOptions(widget.workspaceId),
-        _listingRepository.getRoomSource(widget.workspaceId, roomId),
-      ).wait;
+      final source = await _fetchSource();
+      final rooms = _isEditing
+          ? _rooms
+          : await _listingRepository.getRoomOptions(widget.workspaceId);
       if (!mounted) return;
       final currentPaths = source.detail.images.map((i) => i.path).toSet();
       final removedPaths = _source!.detail.images
@@ -287,28 +318,58 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
     }
 
     final detail = _currentDetail();
+    final data = {
+      if (!_isEditing) 'roomId': _selectedRoomId,
+      'title': detail.title,
+      'description': detail.description,
+      'rentPrice': detail.rentPrice,
+      'deposit': detail.deposit,
+      'availableFrom': detail.availableFrom == null
+          ? null
+          : FunctionHelper.formatDate(
+              detail.availableFrom,
+              pattern: 'yyyy-MM-dd',
+            ),
+      'minLeaseMonths': detail.minLeaseMonths,
+      'genderPreference': detail.genderPreference.value,
+      'images': detail.images.map((image) => image.path).toList(),
+      if (_isDraft) 'status': status.value,
+    };
     context.read<ListingBloc>().add(
-      ListingCreateEvent(
-        workspaceId: widget.workspaceId,
-        data: {
-          'roomId': _selectedRoomId,
-          'title': detail.title,
-          'description': detail.description,
-          'rentPrice': detail.rentPrice,
-          'deposit': detail.deposit,
-          'availableFrom': detail.availableFrom == null
-              ? null
-              : FunctionHelper.formatDate(
-                  detail.availableFrom,
-                  pattern: 'yyyy-MM-dd',
-                ),
-          'minLeaseMonths': detail.minLeaseMonths,
-          'genderPreference': detail.genderPreference.value,
-          'images': detail.images.map((image) => image.path).toList(),
-          'status': status.value,
-        },
-      ),
+      _isEditing
+          ? ListingUpdateEvent(
+              workspaceId: widget.workspaceId,
+              id: widget.listingId!,
+              data: data,
+            )
+          : ListingCreateEvent(workspaceId: widget.workspaceId, data: data),
     );
+  }
+
+  void _onSaved(ListingStatus status) {
+    final String messageKey;
+    if (!_isDraft) {
+      messageKey = 'listingUpdated';
+    } else if (status == ListingStatus.published) {
+      messageKey = 'listingPublished';
+    } else {
+      messageKey = 'listingDraftSaved';
+    }
+    AppNotification.showSuccess(context, t(messageKey));
+    context.pop(true);
+  }
+
+  String? _validateAvailableFrom(String? value) {
+    final status = _source!.room.status;
+    final isRoomNotVacant =
+        status == RoomStatus.occupied || status == RoomStatus.maintenance;
+    if (!_isPublishing || !isRoomNotVacant) return null;
+
+    final isPast =
+        _availableFrom?.isBefore(DateUtils.dateOnly(DateTime.now())) ?? false;
+    return isPast
+        ? t('validateErrors.availableFromPast')
+        : Validators.required()(value);
   }
 
   String _roomLabel(ListingRoomOptionModel room) {
@@ -343,6 +404,7 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
   Widget _buildRoomPicker() {
     return AppDropdownField<String>(
       value: _selectedRoomId,
+      enabled: !_isEditing,
       options: _rooms.map(_buildRoomOption).toList(),
       labelText: t('fields.listingRoom'),
       hintText: t('fields.listingRoomHint'),
@@ -529,9 +591,7 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                 onPressed: () => setState(() => _availableFrom = null),
               ),
         onDateSelected: (date) => setState(() => _availableFrom = date),
-        validator: (value) => _isPublishing && isRoomNotVacant
-            ? Validators.required()(value)
-            : null,
+        validator: _validateAvailableFrom,
       ),
       const SizedBox(height: 20),
       AppTextField(
@@ -813,18 +873,22 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                 actionText: t('retry'),
                 onAction: _loadRooms,
               )
-            else
+            else if (!_isEditing || source != null)
               _buildRoomPicker(),
             if (_sourceFailed) ...[
               const SizedBox(height: 16),
               AppBanner(
                 type: AppBannerType.danger,
-                title: t('listingLoadRoomSourceError'),
+                title: t(
+                  _isEditing
+                      ? 'listingLoadError'
+                      : 'listingLoadRoomSourceError',
+                ),
                 actionText: t('retry'),
-                onAction: _loadRoomSource,
+                onAction: _loadSource,
               ),
             ],
-            if (_selectedRoomId == null && !_roomsFailed) ...[
+            if (!_isEditing && _selectedRoomId == null && !_roomsFailed) ...[
               const SizedBox(height: 12),
               _buildMutedText(t('listingPickRoomGuide')),
             ],
@@ -850,15 +914,9 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
     return BlocConsumer<ListingBloc, ListingState>(
       listener: (context, state) {
         if (state is ListingCreateSuccess) {
-          AppNotification.showSuccess(
-            context,
-            t(
-              state.listing.status == ListingStatus.published
-                  ? 'listingPublished'
-                  : 'listingDraftSaved',
-            ),
-          );
-          context.pop(true);
+          _onSaved(state.listing.status);
+        } else if (state is ListingUpdateSuccess) {
+          _onSaved(state.listing.status);
         } else if (state is ListingFailure) {
           AppNotification.showError(context, state.message);
         }
@@ -879,7 +937,7 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                 onPressed: () => context.pop(),
               ),
               title: Text(
-                t('listingCreateTitle'),
+                t(_isEditing ? 'listingEditTitle' : 'listingCreateTitle'),
                 style: const TextStyle(
                   color: DefaultColors.primary,
                   fontSize: FontSizes.medium,
@@ -887,7 +945,7 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                 ),
               ),
               actions: [
-                if (_source != null)
+                if (_source != null && _isDraft)
                   TextButton(
                     onPressed: () => _submit(ListingStatus.draft),
                     child: Text(
@@ -919,8 +977,12 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: AppButton(
-                              text: t('listingPublish'),
-                              onPressed: () => _submit(ListingStatus.published),
+                              text: t(
+                                _isDraft ? 'listingPublish' : 'saveChanges',
+                              ),
+                              onPressed: () => _submit(
+                                _isDraft ? ListingStatus.published : _status,
+                              ),
                             ),
                           ),
                         ],

@@ -66,4 +66,33 @@ class ListingRemoteDataSource extends BaseService {
       fromJsonT: (json) => ListingModel.fromJson(json as Map<String, dynamic>),
     );
   }
+
+  Future<ApiResponse<ListingModel>> updateListing(
+    String workspaceId,
+    String id,
+    Map<String, dynamic> data,
+  ) {
+    return putData<ListingModel>(
+      '/workspaces/$workspaceId/listings',
+      id: id,
+      data: data,
+      fromJsonT: (json) => ListingModel.fromJson(json as Map<String, dynamic>),
+    );
+  }
+
+  Future<ApiResponse<ListingModel>> updateListingStatus(
+    String workspaceId,
+    String id,
+    String status,
+  ) {
+    return patchData<ListingModel>(
+      '/workspaces/$workspaceId/listings/$id/status',
+      data: {'status': status},
+      fromJsonT: (json) => ListingModel.fromJson(json as Map<String, dynamic>),
+    );
+  }
+
+  Future<ApiResponse<void>> deleteListing(String workspaceId, String id) {
+    return deleteData('/workspaces/$workspaceId/listings', id: id);
+  }
 }

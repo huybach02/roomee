@@ -29,12 +29,12 @@ export const listingIdParamSchema = listingWorkspaceParamSchema.extend({
 
 export type ListingIdParam = z.infer<typeof listingIdParamSchema>;
 
-const listingPriceRule = ruleValidates
-  .nonNegativeNumber({ int: true, max: LISTING_PRICE_MAX })
-  .default(0);
+const listingPriceRule = ruleValidates.nonNegativeNumber({
+  int: true,
+  max: LISTING_PRICE_MAX,
+});
 
-export const createListingSchema = z.object({
-  roomId: ruleValidates.uuidRule(),
+const listingContentSchema = z.object({
   title: ruleValidates.optionalString({ max: LISTING_TITLE_MAX_LENGTH }),
   description: ruleValidates.optionalString({
     max: LISTING_DESCRIPTION_MAX_LENGTH,
@@ -45,19 +45,37 @@ export const createListingSchema = z.object({
   minLeaseMonths: ruleValidates
     .numberRule({ int: true, min: 1, max: LISTING_MIN_LEASE_MONTHS_MAX })
     .nullish(),
-  genderPreference: z
-    .nativeEnum(ListingGenderPreference)
-    .default(ListingGenderPreference.ANY),
+  genderPreference: z.nativeEnum(ListingGenderPreference),
   images: z
     .array(ruleValidates.requiredString({ max: 500 }))
-    .max(UPLOAD_MAX_FILES)
-    .default([]),
-  status: z
-    .enum([ListingStatus.DRAFT, ListingStatus.PUBLISHED])
-    .default(ListingStatus.DRAFT),
+    .max(UPLOAD_MAX_FILES),
+  status: z.enum([ListingStatus.DRAFT, ListingStatus.PUBLISHED]),
+});
+
+const listingContentShape = listingContentSchema.shape;
+
+export const createListingSchema = listingContentSchema.extend({
+  roomId: ruleValidates.uuidRule(),
+  rentPrice: listingContentShape.rentPrice.default(0),
+  deposit: listingContentShape.deposit.default(0),
+  genderPreference: listingContentShape.genderPreference.default(
+    ListingGenderPreference.ANY,
+  ),
+  images: listingContentShape.images.default([]),
+  status: listingContentShape.status.default(ListingStatus.DRAFT),
 });
 
 export type CreateListingDto = z.infer<typeof createListingSchema>;
+
+export const updateListingSchema = listingContentSchema.partial();
+
+export type UpdateListingDto = z.infer<typeof updateListingSchema>;
+
+export const updateListingStatusSchema = z.object({
+  status: z.enum([ListingStatus.PUBLISHED, ListingStatus.HIDDEN]),
+});
+
+export type UpdateListingStatusDto = z.infer<typeof updateListingStatusSchema>;
 
 export const listingQuerySchema = baseQuerySchema.extend({
   status: z.nativeEnum(ListingStatus).optional(),

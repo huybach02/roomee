@@ -7,6 +7,7 @@ import {
   RoomAmenityRepository,
 } from "../../repositories/roomAmenityRepository.js";
 import { AmenityRepository } from "../../repositories/amenityRepository.js";
+import { ListingRepository } from "../../repositories/listingRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import {
   ImageEntityType,
@@ -78,6 +79,7 @@ export class RoomService {
     private amenityRepository: AmenityRepository,
     private amenityService: AmenityService,
     private workspaceRepository: WorkspaceRepository,
+    private listingRepository: ListingRepository,
     private imageService: ImageService,
     private realtimeService: RealtimeService,
   ) {}
@@ -499,6 +501,15 @@ export class RoomService {
       version: updatedRoom.updatedAt,
     });
 
+    if (await this.listingRepository.existsBy({ roomId: room.id })) {
+      this.realtimeService.emit(Rooms.workspace(workspaceId), {
+        entity: RealtimeEntity.LISTING,
+        action: RealtimeAction.BULK_CHANGED,
+        workspaceId,
+        version: updatedRoom.updatedAt,
+      });
+    }
+
     return updatedRoom;
   }
 
@@ -513,6 +524,15 @@ export class RoomService {
     await this.roomRepository.softRemove(room);
     await this.imageService.removeByEntity(ImageEntityType.ROOM, room.id);
 
+    const listing = await this.listingRepository.findOneBy({ roomId: room.id });
+    if (listing) {
+      await this.listingRepository.softRemove(listing);
+      await this.imageService.removeByEntity(
+        ImageEntityType.LISTING,
+        listing.id,
+      );
+    }
+
     await this.syncWorkspaceRoomCount(workspaceId);
 
     this.realtimeService.emit(Rooms.workspace(workspaceId), {
@@ -521,6 +541,14 @@ export class RoomService {
       id: room.id,
       workspaceId,
     });
+    if (listing) {
+      this.realtimeService.emit(Rooms.workspace(workspaceId), {
+        entity: RealtimeEntity.LISTING,
+        action: RealtimeAction.DELETED,
+        id: listing.id,
+        workspaceId,
+      });
+    }
 
     return true;
   }

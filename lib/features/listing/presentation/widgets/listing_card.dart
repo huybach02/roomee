@@ -4,14 +4,36 @@ import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/widgets/app_avatar.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
+import 'package:roomee/core/widgets/app_popup_menu.dart';
 import 'package:roomee/utils/constanst.dart';
 import 'package:roomee/utils/function_helper.dart';
 
 class ListingCard extends StatelessWidget {
   final ListingModel listing;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
+  final VoidCallback? onEdit;
 
-  const ListingCard({super.key, required this.listing, this.onTap});
+  final VoidCallback? onToggleStatus;
+  final VoidCallback? onDelete;
+
+  const ListingCard({
+    super.key,
+    required this.listing,
+    required this.onTap,
+    this.onEdit,
+    this.onToggleStatus,
+    this.onDelete,
+  });
+
+  String? get _notVisibleReason => switch (listing.displayState) {
+    ListingDisplayState.roomUnavailable =>
+      listing.room.status == RoomStatus.maintenance
+          ? t('listingNotVisibleMaintenance')
+          : t('listingNotVisibleOccupied'),
+    ListingDisplayState.roomInactive => t('listingNotVisibleInactive'),
+    ListingDisplayState.workspaceInactive => t('listingNotVisibleWorkspace'),
+    _ => null,
+  };
 
   Color _statusColor(ListingStatus status) {
     return switch (status) {
@@ -24,6 +46,8 @@ class ListingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = listing.title?.trim() ?? '';
+    final notVisibleReason = _notVisibleReason;
+    final isPublished = listing.status == ListingStatus.published;
 
     return Container(
       decoration: BoxDecoration(
@@ -44,7 +68,7 @@ class ListingCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -103,8 +127,71 @@ class ListingCard extends StatelessWidget {
                           ),
                         ),
                       ],
+                      if (notVisibleReason != null) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 16,
+                              color: DefaultColors.warning,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                notVisibleReason,
+                                style: const TextStyle(
+                                  fontSize: FontSizes.small,
+                                  color: DefaultColors.warning,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
+                ),
+                AppPopupMenu<String>(
+                  items: [
+                    AppMenuItem(
+                      value: 'preview',
+                      title: t('listingPreview'),
+                      icon: Icons.visibility_outlined,
+                      iconColor: DefaultColors.primary,
+                      onTap: onTap,
+                    ),
+                    if (onEdit != null)
+                      AppMenuItem(
+                        value: 'edit',
+                        title: t('actionEdit'),
+                        icon: Icons.edit_outlined,
+                        iconColor: DefaultColors.secondary,
+                        onTap: onEdit,
+                      ),
+                    if (onToggleStatus != null &&
+                        listing.status != ListingStatus.draft)
+                      AppMenuItem(
+                        value: 'status',
+                        title: t(
+                          isPublished ? 'listingHide' : 'listingRepublish',
+                        ),
+                        icon: isPublished
+                            ? Icons.visibility_off_outlined
+                            : Icons.campaign_outlined,
+                        iconColor: DefaultColors.primary,
+                        onTap: onToggleStatus,
+                      ),
+                    if (onDelete != null)
+                      AppMenuItem(
+                        value: 'delete',
+                        title: t('actionDelete'),
+                        icon: Icons.delete_outline_rounded,
+                        isDanger: true,
+                        onTap: onDelete,
+                      ),
+                  ],
                 ),
               ],
             ),

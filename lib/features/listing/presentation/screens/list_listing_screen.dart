@@ -5,15 +5,19 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/permission/permission_extension.dart';
 import 'package:roomee/core/permission/permission_gate.dart';
 import 'package:roomee/core/permission/permission_keys.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_button.dart';
+import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/core/widgets/app_text_field.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
 import 'package:roomee/features/listing/presentation/widgets/listing_card.dart';
+import 'package:roomee/utils/constanst.dart';
 
 class ListListingScreen extends StatefulWidget {
   final String workspaceId;
@@ -29,6 +33,7 @@ class _ListListingScreenState extends State<ListListingScreen> {
   final ScrollController _scrollController = ScrollController();
   Timer? _searchDebounce;
   String _search = '';
+  ListingStatus? _status;
 
   @override
   void initState() {
@@ -62,7 +67,10 @@ class _ListListingScreenState extends State<ListListingScreen> {
   }
 
   Map<String, dynamic> _buildQueryParams() {
-    return {if (_search.isNotEmpty) 'search': _search};
+    return {
+      if (_search.isNotEmpty) 'search': _search,
+      if (_status != null) 'status': _status!.value,
+    };
   }
 
   void _loadListings() {
@@ -93,6 +101,49 @@ class _ListListingScreenState extends State<ListListingScreen> {
     _search = '';
     setState(() {});
     _loadListings();
+  }
+
+  void _onStatusFilterChanged(ListingStatus? status) {
+    if (status == _status) return;
+    setState(() => _status = status);
+    _loadListings();
+  }
+
+  Future<void> _openEdit(String listingId) async {
+    final result = await context.push<bool>(
+      AppRoutes.editListing,
+      extra: {'workspaceId': widget.workspaceId, 'listingId': listingId},
+    );
+    if (result == true && mounted) {
+      _loadListings();
+    }
+  }
+
+  void _toggleStatus(ListingModel listing) {
+    context.read<ListingBloc>().add(
+      ListingStatusEvent(
+        workspaceId: widget.workspaceId,
+        id: listing.id,
+        status: listing.status == ListingStatus.published
+            ? ListingStatus.hidden
+            : ListingStatus.published,
+      ),
+    );
+  }
+
+  void _confirmDelete(ListingModel listing) {
+    AppConfirmDialog.show(
+      context,
+      title: t('deleteConfirmTitle'),
+      message: t('listingDeleteConfirm', {'code': listing.room.code}),
+      confirmText: t('actionDelete'),
+      isDanger: true,
+      onConfirm: () {
+        context.read<ListingBloc>().add(
+          ListingDeleteEvent(workspaceId: widget.workspaceId, id: listing.id),
+        );
+      },
+    );
   }
 
   Future<void> _openCreate() async {
@@ -183,13 +234,54 @@ class _ListListingScreenState extends State<ListListingScreen> {
                     onPressed: _clearSearch,
                   ),
           ),
+          const SizedBox(height: 10),
+          _buildStatusFilter(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusFilter() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        spacing: 8,
+        children: [
+          for (final status in const [
+            null,
+            ListingStatus.published,
+            ListingStatus.draft,
+            ListingStatus.hidden,
+          ])
+            ChoiceChip(
+              label: Text(
+                t(status?.labelKey ?? 'filterAll'),
+                style: TextStyle(
+                  fontSize: FontSizes.small,
+                  fontWeight: FontWeight.w600,
+                  color: status == _status
+                      ? DefaultColors.white
+                      : DefaultColors.textPrimary,
+                ),
+              ),
+              selected: status == _status,
+              showCheckmark: false,
+              selectedColor: DefaultColors.primary,
+              backgroundColor: DefaultColors.background,
+              side: BorderSide(
+                color: status == _status
+                    ? DefaultColors.primary
+                    : DefaultColors.border,
+              ),
+              onSelected: (_) => _onStatusFilterChanged(status),
+            ),
         ],
       ),
     );
   }
 
   Widget _buildEmptyState() {
-    if (_search.isNotEmpty) {
+    if (_search.isNotEmpty || _status != null) {
       return AppEmptyState(
         icon: Icons.search_off_rounded,
         title: t('listingSearchEmptyTitle'),
@@ -255,6 +347,15 @@ class _ListListingScreenState extends State<ListListingScreen> {
           return ListingCard(
             listing: listing,
             onTap: () => _openPreview(listing.id),
+            onEdit: context.can(Perm.listingEdit)
+                ? () => _openEdit(listing.id)
+                : null,
+            onToggleStatus: context.can(Perm.listingEdit)
+                ? () => _toggleStatus(listing)
+                : null,
+            onDelete: context.can(Perm.listingDelete)
+                ? () => _confirmDelete(listing)
+                : null,
           );
         },
       ),
@@ -267,6 +368,19 @@ class _ListListingScreenState extends State<ListListingScreen> {
       listener: (context, state) {
         if (state is ListingFailure) {
           AppNotification.showError(context, state.message);
+        } else if (state is ListingUpdateSuccess) {
+          AppNotification.showSuccess(
+            context,
+            t(
+              state.listing.status == ListingStatus.hidden
+                  ? 'listingHidden'
+                  : 'listingPublished',
+            ),
+          );
+          _loadListings();
+        } else if (state is ListingDeleteSuccess) {
+          AppNotification.showSuccess(context, t('listingDeleted'));
+          _loadListings();
         }
       },
       builder: (context, state) {

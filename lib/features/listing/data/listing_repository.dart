@@ -18,6 +18,17 @@ abstract class IListingRepository {
     String workspaceId,
     Map<String, dynamic> data,
   );
+  Future<ListingModel> updateListing(
+    String workspaceId,
+    String id,
+    Map<String, dynamic> data,
+  );
+  Future<ListingModel> updateListingStatus(
+    String workspaceId,
+    String id,
+    String status,
+  );
+  Future<void> deleteListing(String workspaceId, String id);
 }
 
 class ListingRepository implements IListingRepository {
@@ -88,5 +99,46 @@ class ListingRepository implements IListingRepository {
       throw ServerException(message: t('errors.invalidServerResponse'));
     }
     return responseData;
+  }
+
+  @override
+  Future<ListingModel> updateListing(
+    String workspaceId,
+    String id,
+    Map<String, dynamic> data,
+  ) async {
+    final response = await _remoteDataSource.updateListing(
+      workspaceId,
+      id,
+      data,
+    );
+    final responseData = response.data;
+    if (responseData == null) {
+      throw ServerException(message: t('errors.invalidServerResponse'));
+    }
+    return responseData;
+  }
+
+  @override
+  Future<ListingModel> updateListingStatus(
+    String workspaceId,
+    String id,
+    String status,
+  ) async {
+    final response = await _remoteDataSource.updateListingStatus(
+      workspaceId,
+      id,
+      status,
+    );
+    final responseData = response.data;
+    if (responseData == null) {
+      throw ServerException(message: t('errors.invalidServerResponse'));
+    }
+    return responseData;
+  }
+
+  @override
+  Future<void> deleteListing(String workspaceId, String id) async {
+    await _remoteDataSource.deleteListing(workspaceId, id);
   }
 }

@@ -7,6 +7,8 @@ import {
   listingQuerySchema,
   listingRoomParamSchema,
   listingWorkspaceParamSchema,
+  UpdateListingDto,
+  UpdateListingStatusDto,
 } from "./listingSchema.js";
 import { CustomResponse } from "../../utils/customResponse.js";
 import { t } from "../../utils/i18n.js";
@@ -95,6 +97,58 @@ export class ListingController {
         req.body as CreateListingDto,
       );
       CustomResponse.success(res, listing, t("listing.createSuccess"), 201);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public updateListing = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = listingIdParamSchema.parse(req.params);
+      const listing = await this.listingService.updateListing(
+        workspaceId,
+        id,
+        req.user?.sub as string,
+        req.body as UpdateListingDto,
+      );
+      CustomResponse.success(res, listing, t("listing.updateSuccess"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public updateListingStatus = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = listingIdParamSchema.parse(req.params);
+      const { status } = req.body as UpdateListingStatusDto;
+      const listing = await this.listingService.updateListingStatus(
+        workspaceId,
+        id,
+        status,
+      );
+      CustomResponse.success(res, listing, t("listing.updateSuccess"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public deleteListing = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = listingIdParamSchema.parse(req.params);
+      await this.listingService.deleteListing(workspaceId, id);
+      CustomResponse.success(res, null, t("listing.deleteSuccess"));
     } catch (error) {
       next(error);
     }

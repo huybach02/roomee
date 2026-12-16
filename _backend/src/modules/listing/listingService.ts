@@ -33,7 +33,12 @@ import { t } from "../../utils/i18n.js";
 import { FilterSchema, QueryHelper } from "../../utils/queryHelper.js";
 import { AmenityDto } from "../amenity/amenityService.js";
 import { RoomDetail, RoomService } from "../room/roomService.js";
-import { CreateListingDto, ListingQueryDto } from "./listingSchema.js";
+import {
+  CreateListingDto,
+  ListingQueryDto,
+  UpdateListingDto,
+  UpdateListingStatusDto,
+} from "./listingSchema.js";
 
 export interface ListingRoomDto {
   id: string;
@@ -391,6 +396,20 @@ export class ListingService {
     return { room: this.toRoomDto(room), detail };
   }
 
+  private async getListingOrFail(
+    workspaceId: string,
+    id: string,
+  ): Promise<Listing> {
+    const listing = await this.listingRepository
+      .queryByWorkspace(workspaceId)
+      .andWhere("listing.id = :id", { id })
+      .getOne();
+    if (!listing) {
+      throw AppError.notFound(t("listing.notFound"));
+    }
+    return listing;
+  }
+
   public async getListingById(
     workspaceId: string,
     id: string,
@@ -398,17 +417,11 @@ export class ListingService {
     userRole: string,
   ): Promise<ListingWithDetailDto> {
     const [listing, workspace] = await Promise.all([
-      this.listingRepository
-        .queryByWorkspace(workspaceId)
-        .andWhere("listing.id = :id", { id })
-        .getOne(),
+      this.getListingOrFail(workspaceId, id),
       this.workspaceRepository.findByIdWithRelations(workspaceId),
     ]);
     if (!workspace) {
       throw AppError.notFound(t("workspace.notFound"));
-    }
-    if (!listing) {
-      throw AppError.notFound(t("listing.notFound"));
     }
 
     const [images, room] = await Promise.all([
@@ -540,5 +553,124 @@ export class ListingService {
 
     listing.room = room;
     return this.toItemDto(listing, workspace, images);
+  }
+
+  public async updateListing(
+    workspaceId: string,
+    id: string,
+    userId: string,
+    dto: UpdateListingDto,
+  ): Promise<ListingItemDto> {
+    const [listing, workspace, currentImages] = await Promise.all([
+      this.getListingOrFail(workspaceId, id),
+      this.workspaceRepository.findOneBy({ id: workspaceId }),
+      this.imageService.getImagesByEntity(ImageEntityType.LISTING, id),
+    ]);
+    if (!workspace) {
+      throw AppError.notFound(t("workspace.notFound"));
+    }
+
+    const { images: imagePaths, status = listing.status, ...content } = dto;
+    const isPublishing =
+      listing.status === ListingStatus.DRAFT &&
+      status === ListingStatus.PUBLISHED;
+    if (status !== listing.status && !isPublishing) {
+      throw AppError.badRequest(t("listing.invalidStatusTransition"));
+    }
+
+    this.listingRepository.merge(listing, content);
+    listing.status = status;
+    if (status === ListingStatus.PUBLISHED) {
+      this.ensurePublishable(
+        listing,
+        (imagePaths ?? currentImages).length,
+        listing.room,
+      );
+    }
+    if (isPublishing) {
+      listing.publishedAt = listing.pushedAt = new Date();
+    }
+
+    let images = currentImages;
+    if (imagePaths) {
+      const paths = await this.imageService.prepareListingImages({
+        paths: imagePaths,
+        roomId: listing.roomId,
+        listingId: listing.id,
+        workspaceId,
+        userId,
+      });
+      images = await this.imageService.syncImages({
+        entityType: ImageEntityType.LISTING,
+        entityId: listing.id,
+        paths,
+        userId,
+        workspaceId,
+      });
+    }
+
+    listing.updatedAt = new Date();
+    await this.listingRepository.save(listing);
+
+    this.emitChanged(
+      listing,
+      isPublishing ? RealtimeAction.BULK_CHANGED : RealtimeAction.UPDATED,
+    );
+    return this.toItemDto(listing, workspace, images);
+  }
+
+  public async updateListingStatus(
+    workspaceId: string,
+    id: string,
+    status: UpdateListingStatusDto["status"],
+  ): Promise<ListingItemDto> {
+    const [listing, workspace, images] = await Promise.all([
+      this.getListingOrFail(workspaceId, id),
+      this.workspaceRepository.findOneBy({ id: workspaceId }),
+      this.imageService.getImagesByEntity(ImageEntityType.LISTING, id),
+    ]);
+    if (!workspace) {
+      throw AppError.notFound(t("workspace.notFound"));
+    }
+
+    if (listing.status === ListingStatus.DRAFT || listing.status === status) {
+      throw AppError.badRequest(t("listing.invalidStatusTransition"));
+    }
+    if (status === ListingStatus.PUBLISHED) {
+      this.ensurePublishable(listing, images.length, listing.room);
+    }
+
+    listing.status = status;
+    await this.listingRepository.save(listing);
+
+    this.emitChanged(listing, RealtimeAction.BULK_CHANGED);
+    return this.toItemDto(listing, workspace, images);
+  }
+
+  public async deleteListing(workspaceId: string, id: string): Promise<void> {
+    const listing = await this.getListingOrFail(workspaceId, id);
+
+    await this.listingRepository.softRemove(listing);
+    await this.imageService.removeByEntity(ImageEntityType.LISTING, id);
+
+    this.realtimeService.emit(Rooms.workspace(workspaceId), {
+      entity: RealtimeEntity.LISTING,
+      action: RealtimeAction.DELETED,
+      id,
+      workspaceId,
+    });
+  }
+
+  private emitChanged(
+    listing: Listing,
+    action: typeof RealtimeAction.UPDATED | typeof RealtimeAction.BULK_CHANGED,
+  ): void {
+    this.realtimeService.emit(Rooms.workspace(listing.workspaceId), {
+      entity: RealtimeEntity.LISTING,
+      action,
+      id: listing.id,
+      workspaceId: listing.workspaceId,
+      version: listing.updatedAt,
+    });
   }
 }

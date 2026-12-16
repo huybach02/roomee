@@ -2,7 +2,7 @@
 
 > Phạm vi: chủ trọ / nhân sự quản lý tin đăng cho thuê phòng trong từng workspace (khu trọ): tạo từ dữ liệu phòng có sẵn, xem trước, đăng, sửa, ẩn, đẩy tin, xoá. Chưa hiển thị tin ở Trang chủ, nhưng dữ liệu và màn chi tiết phải sẵn sàng để Trang chủ dùng lại.
 >
-> Trạng thái: 🚧 **Đã duyệt. Cụm 1–4 code xong, chờ review / test.** Cụm 5–6 chưa làm.
+> Trạng thái: 🚧 **Đã duyệt. Cụm 1–5 code xong, chờ review / test.** Cụm 6 chưa làm.
 >
 > 👉 **Làm việc theo mục 6**: 6 cụm, mỗi cụm gồm cả Backend + Mobile, chạy và test được ngay trên app. Mục 1–5 là đặc tả để tra cứu.
 
@@ -520,17 +520,17 @@ FORM                              XEM TRƯỚC
 
 **Backend**
 
-- [ ] `PUT /:id`, `PATCH /:id/status`, `DELETE /:id` theo mục 4.1, 4.2, 4.6.
-- [ ] `RoomService.deleteRoom`: xoá tin và ảnh của tin, emit `deleted`.
-- [ ] `RoomService.updateRoom`: phòng đang có tin thì emit `bulk_changed` cho `listing`.
-- [ ] `RoomService` chỉ inject `ListingRepository`, không inject `ListingService`, để tránh phụ thuộc vòng.
+- [x] `PUT /:id`, `PATCH /:id/status`, `DELETE /:id` theo mục 4.1, 4.2, 4.6.
+- [x] `RoomService.deleteRoom`: xoá tin và ảnh của tin, emit `deleted`.
+- [x] `RoomService.updateRoom`: phòng đang có tin thì emit `bulk_changed` cho `listing`.
+- [x] `RoomService` chỉ inject `ListingRepository`, không inject `ListingService`, để tránh phụ thuộc vòng.
 
 **Mobile**
 
-- [ ] Route `/listing/edit`; form sửa khoá ô chọn phòng và có dòng so sánh giá.
-- [ ] Menu thao tác trên card theo quyền, hộp thoại xác nhận xoá.
-- [ ] Bộ lọc trạng thái; dòng lý do không hiển thị.
-- [ ] `roomDeleteConfirm`: thêm câu "Tin đăng của phòng (nếu có) cũng sẽ bị xoá."
+- [x] Route `/listing/edit`; form sửa khoá ô chọn phòng và có dòng so sánh giá.
+- [x] Menu thao tác trên card theo quyền, hộp thoại xác nhận xoá.
+- [x] Bộ lọc trạng thái; dòng lý do không hiển thị.
+- [x] `roomDeleteConfirm`: thêm câu "Tin đăng của phòng (nếu có) cũng sẽ bị xoá."
 
 **Nghiệm thu**
 

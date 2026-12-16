@@ -17,6 +17,7 @@ import 'package:roomee/core/permission/permission_route_guard.dart';
 import 'package:roomee/core/permission/workspace_permission.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_image_picker.dart';
+import 'package:roomee/core/widgets/app_popup_menu.dart';
 import 'package:roomee/features/general/data/general_repository.dart';
 import 'package:roomee/features/listing/data/listing_repository.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
@@ -128,6 +129,9 @@ class _FakeListingRepo implements IListingRepository {
     'r-P102': _sourceJson(code: 'P102', status: 'occupied', rentPrice: 5000000),
   };
   final List<Map<String, dynamic>> created = [];
+  final List<Map<String, dynamic>> updated = [];
+  ListingStatus detailStatus = ListingStatus.draft;
+  String detailRoomKey = 'r-P101';
   List<ListingModel> listings = const [];
   bool failRooms = false;
   bool failSource = false;
@@ -196,11 +200,42 @@ class _FakeListingRepo implements IListingRepository {
       ListingModel(
         id: id,
         workspaceId: workspaceId,
-        room: const ListingRoomModel(id: 'r-P101', code: 'P101'),
+        room: ListingRoomModel.fromJson(
+          sources[detailRoomKey]!['room'] as Map<String, dynamic>,
+        ),
+        status: detailStatus,
         detail: ListingDetailModel.fromJson(
-          sources['r-P101']!['detail'] as Map<String, dynamic>,
+          sources[detailRoomKey]!['detail'] as Map<String, dynamic>,
         ),
       );
+
+  @override
+  Future<ListingModel> updateListing(
+    String workspaceId,
+    String id,
+    Map<String, dynamic> data,
+  ) async {
+    updated.add(data);
+    return ListingModel(
+      id: id,
+      workspaceId: workspaceId,
+      room: const ListingRoomModel(id: 'r-P101', code: 'P101'),
+      status: data['status'] == null
+          ? detailStatus
+          : ListingStatus.fromValue(data['status'] as String),
+    );
+  }
+
+  @override
+  Future<ListingModel> updateListingStatus(
+    String workspaceId,
+    String id,
+    String status,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteListing(String workspaceId, String id) =>
+      throw UnimplementedError();
 }
 
 class _FakeRoomRepo implements IRoomRepository {
@@ -233,6 +268,7 @@ Widget _buildApp(
   Set<String> permissions = const {
     Perm.listingView,
     Perm.listingCreate,
+    Perm.listingEdit,
     Perm.roomView,
     Perm.roomEdit,
   },
@@ -264,6 +300,20 @@ Widget _buildApp(
             listingRepository: repo,
             roomRepository: _FakeRoomRepo(),
             imageUploadRepository: uploadRepo ?? _FakeUploadRepo(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.editListing,
+        builder: (_, state) => BlocProvider<ListingBloc>(
+          create: (_) => ListingBloc(repository: repo),
+          child: ListingFormScreen(
+            workspaceId: 'ws-1',
+            listingId:
+                (state.extra as Map<String, dynamic>)['listingId'] as String,
+            listingRepository: repo,
+            roomRepository: _FakeRoomRepo(),
+            imageUploadRepository: _FakeUploadRepo(),
           ),
         ),
       ),
@@ -338,6 +388,26 @@ Future<void> _openForm(WidgetTester tester, Widget app) async {
   await tester.pumpWidget(app);
   await tester.pumpAndSettle();
   await tester.tap(find.text(t('listingAdd')).first);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openEdit(WidgetTester tester, _FakeListingRepo repo) async {
+  tester.view.physicalSize = const Size(800, 2400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+
+  repo.listings = const [
+    ListingModel(
+      id: 'l-1',
+      workspaceId: 'ws-1',
+      room: ListingRoomModel(id: 'r-P101', code: 'P101'),
+    ),
+  ];
+  await tester.pumpWidget(_buildApp(repo));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byType(AppPopupMenu<String>));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(t('actionEdit')));
   await tester.pumpAndSettle();
 }
 
@@ -783,6 +853,95 @@ void main() {
     await tester.tap(find.text(t('listingSaveDraft')));
     await tester.pumpAndSettle();
     expect(repo.created, hasLength(1));
+  });
+
+  testWidgets('sửa nháp: khoá ô phòng, lưu nháp và đăng được', (tester) async {
+    final repo = _FakeListingRepo();
+    await _openEdit(tester, repo);
+
+    expect(find.text(t('listingEditTitle')), findsOneWidget);
+    expect(_textOf(tester, 'fields.listingRoom'), 'P101 - Tầng 1');
+    expect(
+      tester.widget<TextFormField>(_field('fields.listingRoom')).enabled,
+      isFalse,
+    );
+    expect(find.text(t('listingSaveDraft')), findsOneWidget);
+
+    await tester.enterText(_field('fields.listingTitle'), 'Tin sửa');
+    await tester.enterText(_field('fields.rentPrice'), '2800000');
+    await tester.pumpAndSettle();
+    expect(find.text(t('listingUseRoomPrice')), findsOneWidget);
+
+    await tester.tap(find.text(t('listingPublish')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(t('listingPublished')), findsOneWidget);
+    await tester.pumpAndSettle();
+
+    final data = repo.updated.single;
+    expect(data.containsKey('roomId'), isFalse);
+    expect(data['title'], 'Tin sửa');
+    expect(data['status'], 'published');
+    expect(repo.created, isEmpty);
+    expect(find.byType(ListingFormScreen), findsNothing);
+  });
+
+  testWidgets('sửa tin đang đăng: chỉ có Lưu thay đổi, vẫn phải đủ điều kiện', (
+    tester,
+  ) async {
+    final repo = _FakeListingRepo()..detailStatus = ListingStatus.published;
+    await _openEdit(tester, repo);
+    expect(find.text(t('listingSaveDraft')), findsNothing);
+    expect(find.text(t('listingPublish')), findsNothing);
+
+    await tester.enterText(_field('fields.listingTitle'), '');
+    await tester.tap(find.text(t('saveChanges')));
+    await tester.pumpAndSettle();
+    expect(repo.updated, isEmpty);
+
+    await tester.enterText(_field('fields.listingTitle'), 'Tin sửa');
+    await tester.tap(find.text(t('saveChanges')));
+    // Chờ cảnh báo trước đó trượt ra hết.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text(t('listingUpdated')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(repo.updated.single.containsKey('status'), isFalse);
+  });
+
+  testWidgets('sửa tin đã ẩn: không cần đủ điều kiện đăng', (tester) async {
+    final repo = _FakeListingRepo()..detailStatus = ListingStatus.hidden;
+    await _openEdit(tester, repo);
+    await tester.enterText(_field('fields.listingTitle'), '');
+    await tester.tap(find.text(t('saveChanges')));
+    await tester.pumpAndSettle();
+    expect(repo.updated.single['title'], isNull);
+  });
+
+  testWidgets('phòng có người thuê, ngày vào đã qua: phải chọn ngày mới', (
+    tester,
+  ) async {
+    final repo = _FakeListingRepo()
+      ..detailStatus = ListingStatus.published
+      ..detailRoomKey = 'r-P102';
+    (repo.sources['r-P102']!['detail']
+            as Map<String, dynamic>)['availableFrom'] =
+        '2020-01-01';
+    await _openEdit(tester, repo);
+
+    await tester.tap(find.text(t('saveChanges')));
+    await tester.pumpAndSettle();
+    expect(repo.updated, isEmpty);
+    expect(find.text(t('validateErrors.availableFromPast')), findsOneWidget);
+
+    await tester.tap(_field('fields.listingAvailableFrom'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('saveChanges')));
+    await tester.pumpAndSettle();
+    expect(repo.updated, hasLength(1));
   });
 
   testWidgets('không có listing.create: ẩn nút tạo và chặn route', (
