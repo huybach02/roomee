@@ -114,6 +114,10 @@ export interface ListingDetailDto extends ListingContent {
   };
 }
 
+export interface ListingWithDetailDto extends ListingItemDto {
+  detail: ListingDetailDto;
+}
+
 export interface ListingRoomSourceDto {
   room: ListingRoomDto;
   detail: ListingDetailDto;
@@ -385,6 +389,42 @@ export class ListingService {
     );
 
     return { room: this.toRoomDto(room), detail };
+  }
+
+  public async getListingById(
+    workspaceId: string,
+    id: string,
+    userId: string,
+    userRole: string,
+  ): Promise<ListingWithDetailDto> {
+    const [listing, workspace] = await Promise.all([
+      this.listingRepository
+        .queryByWorkspace(workspaceId)
+        .andWhere("listing.id = :id", { id })
+        .getOne(),
+      this.workspaceRepository.findByIdWithRelations(workspaceId),
+    ]);
+    if (!workspace) {
+      throw AppError.notFound(t("workspace.notFound"));
+    }
+    if (!listing) {
+      throw AppError.notFound(t("listing.notFound"));
+    }
+
+    const [images, room] = await Promise.all([
+      this.imageService.getImagesByEntity(ImageEntityType.LISTING, listing.id),
+      this.roomService.getRoomById(
+        workspaceId,
+        listing.roomId,
+        userId,
+        userRole,
+      ),
+    ]);
+
+    return {
+      ...this.toItemDto(listing, workspace, images),
+      detail: await this.buildDetailDto(listing, images, room, workspace),
+    };
   }
 
   /** Điều kiện bắt buộc để tin được đăng; tin nháp không cần. */

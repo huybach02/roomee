@@ -237,11 +237,44 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
     });
   }
 
-  void _submit(ListingStatus status) {
+  bool _warnIfUploading() {
     if (_isUploadingImages) {
       AppNotification.showWarning(context, t('imagePickerWaitingUpload'));
-      return;
     }
+    return _isUploadingImages;
+  }
+
+  ListingDetailModel _currentDetail() {
+    final title = _titleController.text.trim();
+    final description = _descriptionController.text.trim();
+    final detail = _source!.detail;
+
+    return ListingDetailModel(
+      title: title.isEmpty ? null : title,
+      description: description.isEmpty ? null : description,
+      rentPrice: FunctionHelper.parseGroupedInt(_rentPriceController.text) ?? 0,
+      deposit: FunctionHelper.parseGroupedInt(_depositController.text) ?? 0,
+      availableFrom: _availableFrom,
+      minLeaseMonths: int.tryParse(_minLeaseController.text.trim()),
+      genderPreference: _gender,
+      images: _images,
+      room: detail.room,
+      serviceFees: detail.serviceFees,
+      workspace: detail.workspace,
+    );
+  }
+
+  void _openPreview() {
+    if (_warnIfUploading()) return;
+
+    context.push(
+      AppRoutes.previewListing,
+      extra: {'workspaceId': widget.workspaceId, 'detail': _currentDetail()},
+    );
+  }
+
+  void _submit(ListingStatus status) {
+    if (_warnIfUploading()) return;
 
     setState(() => _isPublishing = status == ListingStatus.published);
     final isFormValid = _formKey.currentState?.validate() ?? false;
@@ -253,29 +286,25 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
       return;
     }
 
-    final title = _titleController.text.trim();
-    final description = _descriptionController.text.trim();
-
+    final detail = _currentDetail();
     context.read<ListingBloc>().add(
       ListingCreateEvent(
         workspaceId: widget.workspaceId,
         data: {
           'roomId': _selectedRoomId,
-          'title': title.isEmpty ? null : title,
-          'description': description.isEmpty ? null : description,
-          'rentPrice':
-              FunctionHelper.parseGroupedInt(_rentPriceController.text) ?? 0,
-          'deposit':
-              FunctionHelper.parseGroupedInt(_depositController.text) ?? 0,
-          'availableFrom': _availableFrom == null
+          'title': detail.title,
+          'description': detail.description,
+          'rentPrice': detail.rentPrice,
+          'deposit': detail.deposit,
+          'availableFrom': detail.availableFrom == null
               ? null
               : FunctionHelper.formatDate(
-                  _availableFrom,
+                  detail.availableFrom,
                   pattern: 'yyyy-MM-dd',
                 ),
-          'minLeaseMonths': int.tryParse(_minLeaseController.text.trim()),
-          'genderPreference': _gender.value,
-          'images': _images.map((image) => image.path).toList(),
+          'minLeaseMonths': detail.minLeaseMonths,
+          'genderPreference': detail.genderPreference.value,
+          'images': detail.images.map((image) => image.path).toList(),
           'status': status.value,
         },
       ),
@@ -878,9 +907,23 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                 : SafeArea(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-                      child: AppButton(
-                        text: t('listingPublish'),
-                        onPressed: () => _submit(ListingStatus.published),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: AppButton(
+                              text: t('listingPreview'),
+                              type: AppButtonType.outline,
+                              onPressed: _openPreview,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: AppButton(
+                              text: t('listingPublish'),
+                              onPressed: () => _submit(ListingStatus.published),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

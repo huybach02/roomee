@@ -51,6 +51,8 @@ class ListingModel {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
+  final ListingDetailModel? detail;
+
   const ListingModel({
     required this.id,
     required this.workspaceId,
@@ -66,6 +68,7 @@ class ListingModel {
     this.nextPushAt,
     this.createdAt,
     this.updatedAt,
+    this.detail,
   });
 
   factory ListingModel.fromJson(Map<String, dynamic> json) {
@@ -89,6 +92,9 @@ class ListingModel {
       nextPushAt: parseDate('nextPushAt'),
       createdAt: parseDate('createdAt'),
       updatedAt: parseDate('updatedAt'),
+      detail: json['detail'] == null
+          ? null
+          : ListingDetailModel.fromJson(json['detail'] as Map<String, dynamic>),
     );
   }
 }

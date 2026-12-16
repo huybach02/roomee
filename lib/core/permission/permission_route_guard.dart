@@ -18,6 +18,7 @@ const Map<String, String> _routePermissions = {
   AppRoutes.createStaff: Perm.staffCreate,
   AppRoutes.editStaff: Perm.staffEdit,
   AppRoutes.createListing: Perm.listingCreate,
+  AppRoutes.previewListing: Perm.listingView,
 };
 
 /// Route chỉ chủ trọ.

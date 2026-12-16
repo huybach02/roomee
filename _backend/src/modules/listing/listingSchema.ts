@@ -23,6 +23,12 @@ export const listingRoomParamSchema = listingWorkspaceParamSchema.extend({
 
 export type ListingRoomParam = z.infer<typeof listingRoomParamSchema>;
 
+export const listingIdParamSchema = listingWorkspaceParamSchema.extend({
+  id: ruleValidates.uuidRule(),
+});
+
+export type ListingIdParam = z.infer<typeof listingIdParamSchema>;
+
 const listingPriceRule = ruleValidates
   .nonNegativeNumber({ int: true, max: LISTING_PRICE_MAX })
   .default(0);

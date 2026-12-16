@@ -105,6 +105,13 @@ class _ListListingScreenState extends State<ListListingScreen> {
     }
   }
 
+  void _openPreview(String listingId) {
+    context.push(
+      AppRoutes.previewListing,
+      extra: {'workspaceId': widget.workspaceId, 'listingId': listingId},
+    );
+  }
+
   Widget _buildHeader(ListingLoaded? loaded) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
@@ -244,7 +251,11 @@ class _ListListingScreenState extends State<ListListingScreen> {
               ),
             );
           }
-          return ListingCard(listing: loaded.listings[index]);
+          final listing = loaded.listings[index];
+          return ListingCard(
+            listing: listing,
+            onTap: () => _openPreview(listing.id),
+          );
         },
       ),
     );

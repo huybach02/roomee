@@ -121,6 +121,7 @@
     "staleData": "Data was just changed on another device."
   },
   "listing": {
+    "notFound": "Listing not found.",
     "createSuccess": "Listing created successfully.",
     "roomAlreadyListed": "Room \"{code}\" already has a listing.",
     "titleRequired": "Please enter the listing title.",

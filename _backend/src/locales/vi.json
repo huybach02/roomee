@@ -121,6 +121,7 @@
     "staleData": "Dữ liệu vừa được thay đổi ở thiết bị khác."
   },
   "listing": {
+    "notFound": "Không tìm thấy tin đăng yêu cầu.",
     "createSuccess": "Tạo tin đăng thành công.",
     "roomAlreadyListed": "Phòng \"{code}\" đã có tin đăng.",
     "titleRequired": "Vui lòng nhập tiêu đề tin.",

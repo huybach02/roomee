@@ -30,6 +30,11 @@ export class ListingRoutes {
       requirePermission("listing.create"),
       this.listingController.getRoomSource,
     );
+    this.router.get(
+      "/:id",
+      requirePermission("listing.view"),
+      this.listingController.getListingById,
+    );
     this.router.post(
       "/",
       requirePermission("listing.create"),

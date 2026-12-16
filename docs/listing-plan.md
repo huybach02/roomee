@@ -2,7 +2,7 @@
 
 > Phạm vi: chủ trọ / nhân sự quản lý tin đăng cho thuê phòng trong từng workspace (khu trọ): tạo từ dữ liệu phòng có sẵn, xem trước, đăng, sửa, ẩn, đẩy tin, xoá. Chưa hiển thị tin ở Trang chủ, nhưng dữ liệu và màn chi tiết phải sẵn sàng để Trang chủ dùng lại.
 >
-> Trạng thái: 🚧 **Đã duyệt. Cụm 1–3 code xong, chờ review / test.** Cụm 4–6 chưa làm.
+> Trạng thái: 🚧 **Đã duyệt. Cụm 1–4 code xong, chờ review / test.** Cụm 5–6 chưa làm.
 >
 > 👉 **Làm việc theo mục 6**: 6 cụm, mỗi cụm gồm cả Backend + Mobile, chạy và test được ngay trên app. Mục 1–5 là đặc tả để tra cứu.
 
@@ -501,14 +501,14 @@ FORM                              XEM TRƯỚC
 
 **Backend**
 
-- [ ] `GET /listings/:id`.
+- [x] `GET /listings/:id`.
 
 **Mobile**
 
-- [ ] `ListingDetailView`: thư viện ảnh vuốt, giá, địa chỉ, thông số, tiện nghi, phí dịch vụ, mô tả, thẻ khu trọ, thanh liên hệ.
-- [ ] `ListingPreviewScreen` và route `/listing/preview`, mở được theo 2 cách: truyền sẵn `ListingDetailModel` từ form chưa lưu, hoặc truyền `id` từ danh sách.
-- [ ] Nút "Xem trước" trong form; chạm card để xem.
-- [ ] Widget test: field trống, phí 0đ, nhãn ngày vào, banner.
+- [x] `ListingDetailView`: thư viện ảnh vuốt, giá, địa chỉ, thông số, tiện nghi, phí dịch vụ, mô tả, thẻ khu trọ, thanh liên hệ.
+- [x] `ListingPreviewScreen` và route `/listing/preview`, mở được theo 2 cách: truyền sẵn `ListingDetailModel` từ form chưa lưu, hoặc truyền `id` từ danh sách.
+- [x] Nút "Xem trước" trong form; chạm card để xem.
+- [x] Widget test: field trống, phí 0đ, nhãn ngày vào, banner.
 
 **Nghiệm thu**
 

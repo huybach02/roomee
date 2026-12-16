@@ -3,6 +3,7 @@ import { injectable } from "tsyringe";
 import { ListingService } from "./listingService.js";
 import {
   CreateListingDto,
+  listingIdParamSchema,
   listingQuerySchema,
   listingRoomParamSchema,
   listingWorkspaceParamSchema,
@@ -57,6 +58,25 @@ export class ListingController {
         req.user?.role ?? "",
       );
       CustomResponse.success(res, source, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public getListingById = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = listingIdParamSchema.parse(req.params);
+      const listing = await this.listingService.getListingById(
+        workspaceId,
+        id,
+        req.user?.sub as string,
+        req.user?.role ?? "",
+      );
+      CustomResponse.success(res, listing, t("common.success"));
     } catch (error) {
       next(error);
     }
