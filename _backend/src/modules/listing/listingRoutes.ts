@@ -57,6 +57,11 @@ export class ListingRoutes {
       validate(updateListingStatusSchema),
       this.listingController.updateListingStatus,
     );
+    this.router.post(
+      "/:id/push",
+      requirePermission("listing.edit"),
+      this.listingController.pushListing,
+    );
     this.router.delete(
       "/:id",
       requirePermission("listing.delete"),

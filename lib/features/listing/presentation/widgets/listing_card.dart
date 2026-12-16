@@ -4,6 +4,7 @@ import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/widgets/app_avatar.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
+import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_popup_menu.dart';
 import 'package:roomee/utils/constanst.dart';
 import 'package:roomee/utils/function_helper.dart';
@@ -14,6 +15,7 @@ class ListingCard extends StatelessWidget {
   final VoidCallback? onEdit;
 
   final VoidCallback? onToggleStatus;
+  final VoidCallback? onPush;
   final VoidCallback? onDelete;
 
   const ListingCard({
@@ -22,6 +24,7 @@ class ListingCard extends StatelessWidget {
     required this.onTap,
     this.onEdit,
     this.onToggleStatus,
+    this.onPush,
     this.onDelete,
   });
 
@@ -34,6 +37,32 @@ class ListingCard extends StatelessWidget {
     ListingDisplayState.workspaceInactive => t('listingNotVisibleWorkspace'),
     _ => null,
   };
+
+  String _timeAgo(DateTime time) {
+    final elapsed = DateTime.now().difference(time);
+    if (elapsed.inHours < 1) return t('timeAgoRecent');
+    return elapsed.inDays < 1
+        ? t('timeAgoHours', {'count': '${elapsed.inHours}'})
+        : t('timeAgoDays', {'count': '${elapsed.inDays}'});
+  }
+
+  Widget _buildPushButton() {
+    final wait =
+        listing.nextPushAt?.difference(DateTime.now()) ?? Duration.zero;
+    final canPush = wait <= Duration.zero;
+
+    return AppButton(
+      text: canPush
+          ? t('listingPush')
+          : t('listingPushAgainIn', {
+              'count': '${(wait.inSeconds / 3600).ceil()}',
+            }),
+      type: AppButtonType.outline,
+      height: 36,
+      fontSize: FontSizes.small + 1,
+      onPressed: canPush ? onPush : null,
+    );
+  }
 
   Color _statusColor(ListingStatus status) {
     return switch (status) {
@@ -48,6 +77,7 @@ class ListingCard extends StatelessWidget {
     final title = listing.title?.trim() ?? '';
     final notVisibleReason = _notVisibleReason;
     final isPublished = listing.status == ListingStatus.published;
+    final isVisible = listing.displayState == ListingDisplayState.visible;
 
     return Container(
       decoration: BoxDecoration(
@@ -126,6 +156,22 @@ class ListingCard extends StatelessWidget {
                             color: DefaultColors.secondary,
                           ),
                         ),
+                      ],
+                      if (isVisible && listing.pushedAt != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          t('listingLastPushed', {
+                            'time': _timeAgo(listing.pushedAt!),
+                          }),
+                          style: const TextStyle(
+                            fontSize: FontSizes.small,
+                            color: DefaultColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                      if (isVisible && onPush != null) ...[
+                        const SizedBox(height: 10),
+                        _buildPushButton(),
                       ],
                       if (notVisibleReason != null) ...[
                         const SizedBox(height: 6),

@@ -28,6 +28,7 @@ class ListingBloc extends Bloc<ListingEvent, ListingState> {
     on<ListingCreateEvent>(_onListingCreateRequested);
     on<ListingUpdateEvent>(_onListingUpdateRequested);
     on<ListingStatusEvent>(_onListingStatusRequested);
+    on<ListingPushEvent>(_onListingPushRequested);
     on<ListingDeleteEvent>(_onListingDeleteRequested);
     on<ListingRealtimePatchedEvent>(_onListingRealtimePatched);
 
@@ -187,6 +188,22 @@ class ListingBloc extends Bloc<ListingEvent, ListingState> {
       return ListingUpdateSuccess(
         workspaceId: event.workspaceId,
         listing: updated,
+      );
+    });
+  }
+
+  Future<void> _onListingPushRequested(
+    ListingPushEvent event,
+    Emitter<ListingState> emit,
+  ) async {
+    await _runAction(emit, () async {
+      final pushed = await _listingRepository.pushListing(
+        event.workspaceId,
+        event.id,
+      );
+      return ListingPushSuccess(
+        workspaceId: event.workspaceId,
+        listing: pushed,
       );
     });
   }

@@ -13,6 +13,7 @@ import 'package:roomee/core/permission/permission_keys.dart';
 import 'package:roomee/core/permission/workspace_permission.dart';
 import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/realtime/realtime_event.dart';
+import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_popup_menu.dart';
 import 'package:roomee/features/listing/data/listing_repository.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
@@ -116,6 +117,13 @@ class _FakeListingRepo implements IListingRepository {
       room: const ListingRoomModel(id: 'r-2', code: 'P102'),
       status: ListingStatus.fromValue(status),
     );
+  }
+
+  @override
+  Future<ListingModel> pushListing(String workspaceId, String id) async {
+    actions.add('$id:push');
+    if (actionError != null) throw actionError!;
+    return items.firstWhere((item) => item.id == id);
   }
 
   @override
@@ -340,6 +348,94 @@ void main() {
     ]) {
       expect(find.text(t(key)), findsOneWidget, reason: key);
     }
+  });
+
+  group('đẩy tin', () {
+    ListingModel pushed(
+      Duration ago, {
+      ListingDisplayState state = ListingDisplayState.visible,
+    }) {
+      final pushedAt = DateTime.now().subtract(ago);
+      return ListingModel(
+        id: 'l-2',
+        workspaceId: 'ws-1',
+        room: const ListingRoomModel(id: 'r-2', code: 'P102'),
+        title: 'Phòng trọ 25m²',
+        status: ListingStatus.published,
+        displayState: state,
+        pushedAt: pushedAt,
+        nextPushAt: pushedAt.add(const Duration(hours: 24)),
+      );
+    }
+
+    testWidgets('đủ 24 giờ: bấm được, gọi API rồi tải lại', (tester) async {
+      final repo = _FakeListingRepo()
+        ..items = [pushed(const Duration(days: 30, minutes: 1))];
+      await tester.pumpWidget(_buildApp(repo));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(t('listingLastPushed', {'time': '30 ngày trước'})),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text(t('listingPush')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text(t('listingPushed')), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(repo.actions, ['l-2:push']);
+      expect(repo.queryHistory.length, 2);
+    });
+
+    testWidgets('chưa đủ 24 giờ: nút mờ, ghi số giờ còn lại', (tester) async {
+      for (final (ago, hours, time) in [
+        (const Duration(seconds: 5), '24', t('timeAgoRecent')),
+        (const Duration(hours: 4, minutes: 30), '20', '4 giờ trước'),
+        (const Duration(hours: 23, minutes: 59), '1', '23 giờ trước'),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          _buildApp(_FakeListingRepo()..items = [pushed(ago)]),
+        );
+        await tester.pumpAndSettle();
+        final button = tester.widget<AppButton>(
+          find.widgetWithText(
+            AppButton,
+            t('listingPushAgainIn', {'count': hours}),
+          ),
+        );
+        expect(button.onPressed, isNull);
+        expect(
+          find.text(t('listingLastPushed', {'time': time})),
+          findsOneWidget,
+        );
+      }
+    });
+
+    testWidgets('tin không hiển thị hoặc thiếu quyền sửa: ẩn nút', (
+      tester,
+    ) async {
+      const old = Duration(days: 3);
+      for (final (item, permissions) in [
+        (
+          pushed(old, state: ListingDisplayState.roomUnavailable),
+          _allPermissions,
+        ),
+        (pushed(old, state: ListingDisplayState.hidden), _allPermissions),
+        (_draft, _allPermissions),
+        (pushed(old), const {Perm.listingView}),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          _buildApp(
+            _FakeListingRepo()..items = [item],
+            permissions: permissions,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(t('listingPush')), findsNothing);
+      }
+    });
   });
 
   testWidgets('menu theo quyền và trạng thái', (tester) async {

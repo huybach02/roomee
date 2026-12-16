@@ -126,6 +126,14 @@
     "updateSuccess": "Cập nhật tin đăng thành công.",
     "deleteSuccess": "Xóa tin đăng thành công.",
     "invalidStatusTransition": "Không thể chuyển trạng thái tin đăng như vậy.",
+    "pushSuccess": "Đẩy tin thành công.",
+    "pushCooldown": "Tin này có thể đẩy lại sau {hours} giờ nữa.",
+    "pushBlocked": {
+      "notPublished": "Chỉ đẩy được tin đang đăng.",
+      "roomUnavailable": "Phòng chưa trống nên tin không hiển thị. Hãy cập nhật ngày có thể vào trước khi đẩy tin.",
+      "roomInactive": "Phòng đang ngưng sử dụng nên không thể đẩy tin.",
+      "workspaceInactive": "Khu trọ đang ngưng hoạt động nên không thể đẩy tin."
+    },
     "roomAlreadyListed": "Phòng \"{code}\" đã có tin đăng.",
     "titleRequired": "Vui lòng nhập tiêu đề tin.",
     "descriptionRequired": "Vui lòng nhập mô tả tin.",

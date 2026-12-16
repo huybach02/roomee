@@ -140,6 +140,18 @@ const LISTING_FILTER_SCHEMA: FilterSchema<ListingQueryDto> = {
   status: { operator: "eq", field: "listing.status" },
 };
 
+const PUSH_BLOCKED_KEYS: Record<
+  Exclude<ListingDisplayState, ListingDisplayState.VISIBLE>,
+  string
+> = {
+  [ListingDisplayState.DRAFT]: "listing.pushBlocked.notPublished",
+  [ListingDisplayState.HIDDEN]: "listing.pushBlocked.notPublished",
+  [ListingDisplayState.ROOM_UNAVAILABLE]: "listing.pushBlocked.roomUnavailable",
+  [ListingDisplayState.ROOM_INACTIVE]: "listing.pushBlocked.roomInactive",
+  [ListingDisplayState.WORKSPACE_INACTIVE]:
+    "listing.pushBlocked.workspaceInactive",
+};
+
 const PUSH_COOLDOWN_MS = LISTING_PUSH_COOLDOWN_HOURS * 60 * 60 * 1000;
 
 /** Ngày hôm nay (YYYY-MM-DD) theo giờ Việt Nam. */
@@ -638,6 +650,14 @@ export class ListingService {
     }
     if (status === ListingStatus.PUBLISHED) {
       this.ensurePublishable(listing, images.length, listing.room);
+
+      const now = new Date();
+      if (
+        !listing.pushedAt ||
+        now.getTime() - listing.pushedAt.getTime() >= PUSH_COOLDOWN_MS
+      ) {
+        listing.pushedAt = now;
+      }
     }
 
     listing.status = status;
@@ -645,6 +665,47 @@ export class ListingService {
 
     this.emitChanged(listing, RealtimeAction.BULK_CHANGED);
     return this.toItemDto(listing, workspace, images);
+  }
+
+  public async pushListing(
+    workspaceId: string,
+    id: string,
+    userId: string,
+  ): Promise<ListingItemDto> {
+    const [listing, workspace, images] = await Promise.all([
+      this.getListingOrFail(workspaceId, id),
+      this.workspaceRepository.findOneBy({ id: workspaceId }),
+      this.imageService.getImagesByEntity(ImageEntityType.LISTING, id),
+    ]);
+    if (!workspace) {
+      throw AppError.notFound(t("workspace.notFound"));
+    }
+
+    const displayState = this.getDisplayState(listing, workspace);
+    if (displayState !== ListingDisplayState.VISIBLE) {
+      throw AppError.conflict(t(PUSH_BLOCKED_KEYS[displayState]));
+    }
+
+    const now = new Date();
+    const isPushed = await this.listingRepository.pushIfDue(
+      id,
+      userId,
+      now,
+      PUSH_COOLDOWN_MS,
+    );
+    const fresh = await this.getListingOrFail(workspaceId, id);
+    if (!isPushed) {
+      const waitMs =
+        (fresh.pushedAt?.getTime() ?? 0) + PUSH_COOLDOWN_MS - now.getTime();
+      throw AppError.tooManyRequests(
+        t("listing.pushCooldown", {
+          hours: Math.max(1, Math.ceil(waitMs / (60 * 60 * 1000))),
+        }),
+      );
+    }
+
+    this.emitChanged(fresh, RealtimeAction.BULK_CHANGED);
+    return this.toItemDto(fresh, workspace, images);
   }
 
   public async deleteListing(workspaceId: string, id: string): Promise<void> {

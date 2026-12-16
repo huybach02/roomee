@@ -2,7 +2,7 @@
 
 > Phạm vi: chủ trọ / nhân sự quản lý tin đăng cho thuê phòng trong từng workspace (khu trọ): tạo từ dữ liệu phòng có sẵn, xem trước, đăng, sửa, ẩn, đẩy tin, xoá. Chưa hiển thị tin ở Trang chủ, nhưng dữ liệu và màn chi tiết phải sẵn sàng để Trang chủ dùng lại.
 >
-> Trạng thái: 🚧 **Đã duyệt. Cụm 1–5 code xong, chờ review / test.** Cụm 6 chưa làm.
+> Trạng thái: **Đã duyệt. Cả 6 cụm code xong, chờ test nghiệm thu trên app (mục 7).**
 >
 > 👉 **Làm việc theo mục 6**: 6 cụm, mỗi cụm gồm cả Backend + Mobile, chạy và test được ngay trên app. Mục 1–5 là đặc tả để tra cứu.
 
@@ -544,17 +544,17 @@ FORM                              XEM TRƯỚC
 
 **Backend**
 
-- [ ] `POST /:id/push` theo mục 4.4. Câu `UPDATE` phải tự gán `updatedBy`, vì `AuditSubscriber` không chạy với QueryBuilder.
-- [ ] Đăng lại tin đã ẩn: áp dụng quy tắc 24 giờ.
+- [x] `POST /:id/push` theo mục 4.4. Câu `UPDATE` phải tự gán `updatedBy`, vì `AuditSubscriber` không chạy với QueryBuilder.
+- [x] Đăng lại tin đã ẩn: áp dụng quy tắc 24 giờ.
 
 **Mobile**
 
-- [ ] Nút "Đẩy tin" và "Đẩy lần cuối: …" trên card.
-- [ ] Chưa đủ 24 giờ: nút mờ, ghi "Đẩy lại sau X giờ" (tính từ `nextPushAt`). Tin không hiển thị: ẩn nút.
+- [x] Nút "Đẩy tin" và "Đẩy lần cuối: …" trên card.
+- [x] Chưa đủ 24 giờ: nút mờ, ghi "Đẩy lại sau X giờ" (tính từ `nextPushAt`). Tin không hiển thị: ẩn nút.
 
 **Tài liệu**
 
-- [ ] Cập nhật `.agents/rule/roomee.md` và trạng thái trong file này.
+- [x] Cập nhật `.agents/rule/roomee.md` và trạng thái trong file này.
 
 **Nghiệm thu**
 

@@ -28,6 +28,7 @@ abstract class IListingRepository {
     String id,
     String status,
   );
+  Future<ListingModel> pushListing(String workspaceId, String id);
   Future<void> deleteListing(String workspaceId, String id);
 }
 
@@ -130,6 +131,16 @@ class ListingRepository implements IListingRepository {
       id,
       status,
     );
+    final responseData = response.data;
+    if (responseData == null) {
+      throw ServerException(message: t('errors.invalidServerResponse'));
+    }
+    return responseData;
+  }
+
+  @override
+  Future<ListingModel> pushListing(String workspaceId, String id) async {
+    final response = await _remoteDataSource.pushListing(workspaceId, id);
     final responseData = response.data;
     if (responseData == null) {
       throw ServerException(message: t('errors.invalidServerResponse'));

@@ -92,6 +92,13 @@ class ListingRemoteDataSource extends BaseService {
     );
   }
 
+  Future<ApiResponse<ListingModel>> pushListing(String workspaceId, String id) {
+    return postData<ListingModel>(
+      '/workspaces/$workspaceId/listings/$id/push',
+      fromJsonT: (json) => ListingModel.fromJson(json as Map<String, dynamic>),
+    );
+  }
+
   Future<ApiResponse<void>> deleteListing(String workspaceId, String id) {
     return deleteData('/workspaces/$workspaceId/listings', id: id);
   }

@@ -234,6 +234,10 @@ class _FakeListingRepo implements IListingRepository {
   ) => throw UnimplementedError();
 
   @override
+  Future<ListingModel> pushListing(String workspaceId, String id) =>
+      throw UnimplementedError();
+
+  @override
   Future<void> deleteListing(String workspaceId, String id) =>
       throw UnimplementedError();
 }

@@ -78,6 +78,13 @@ class ListingUpdateSuccess extends ListingState {
   });
 }
 
+class ListingPushSuccess extends ListingState {
+  final String workspaceId;
+  final ListingModel listing;
+
+  const ListingPushSuccess({required this.workspaceId, required this.listing});
+}
+
 class ListingDeleteSuccess extends ListingState {
   final String workspaceId;
   final String id;

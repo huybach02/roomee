@@ -131,6 +131,12 @@ class _ListListingScreenState extends State<ListListingScreen> {
     );
   }
 
+  void _pushListing(String listingId) {
+    context.read<ListingBloc>().add(
+      ListingPushEvent(workspaceId: widget.workspaceId, id: listingId),
+    );
+  }
+
   void _confirmDelete(ListingModel listing) {
     AppConfirmDialog.show(
       context,
@@ -353,6 +359,9 @@ class _ListListingScreenState extends State<ListListingScreen> {
             onToggleStatus: context.can(Perm.listingEdit)
                 ? () => _toggleStatus(listing)
                 : null,
+            onPush: context.can(Perm.listingEdit)
+                ? () => _pushListing(listing.id)
+                : null,
             onDelete: context.can(Perm.listingDelete)
                 ? () => _confirmDelete(listing)
                 : null,
@@ -377,6 +386,9 @@ class _ListListingScreenState extends State<ListListingScreen> {
                   : 'listingPublished',
             ),
           );
+          _loadListings();
+        } else if (state is ListingPushSuccess) {
+          AppNotification.showSuccess(context, t('listingPushed'));
           _loadListings();
         } else if (state is ListingDeleteSuccess) {
           AppNotification.showSuccess(context, t('listingDeleted'));

@@ -51,6 +51,13 @@ class ListingStatusEvent extends ListingEvent {
   });
 }
 
+class ListingPushEvent extends ListingEvent {
+  final String workspaceId;
+  final String id;
+
+  const ListingPushEvent({required this.workspaceId, required this.id});
+}
+
 class ListingDeleteEvent extends ListingEvent {
   final String workspaceId;
   final String id;

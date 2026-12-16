@@ -140,6 +140,24 @@ export class ListingController {
     }
   };
 
+  public pushListing = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = listingIdParamSchema.parse(req.params);
+      const listing = await this.listingService.pushListing(
+        workspaceId,
+        id,
+        req.user?.sub as string,
+      );
+      CustomResponse.success(res, listing, t("listing.pushSuccess"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   public deleteListing = async (
     req: Request,
     res: Response,

@@ -126,6 +126,14 @@
     "updateSuccess": "Listing updated successfully.",
     "deleteSuccess": "Listing deleted successfully.",
     "invalidStatusTransition": "This listing status change is not allowed.",
+    "pushSuccess": "Listing pushed successfully.",
+    "pushCooldown": "You can push this listing again in {hours} hour(s).",
+    "pushBlocked": {
+      "notPublished": "Only published listings can be pushed.",
+      "roomUnavailable": "The room is not vacant, so the listing is not visible. Update the move-in date before pushing.",
+      "roomInactive": "This room is out of use, so the listing cannot be pushed.",
+      "workspaceInactive": "This property is inactive, so the listing cannot be pushed."
+    },
     "roomAlreadyListed": "Room \"{code}\" already has a listing.",
     "titleRequired": "Please enter the listing title.",
     "descriptionRequired": "Please enter the listing description.",

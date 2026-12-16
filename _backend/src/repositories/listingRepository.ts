@@ -3,7 +3,7 @@ import { Repository, SelectQueryBuilder } from "typeorm";
 import { Listing } from "../entities/listing.js";
 import { Room } from "../entities/room.js";
 import { AppDataSource } from "../config/data-source.js";
-import { RoomStatus } from "../utils/constanst.js";
+import { ListingStatus, RoomStatus } from "../utils/constanst.js";
 
 /** Phòng để chọn khi tạo tin; `listingId` khác null nghĩa là phòng đã có tin. */
 export interface ListingRoomOption {
@@ -25,6 +25,25 @@ export class ListingRepository extends Repository<Listing> {
     return this.createQueryBuilder("listing")
       .innerJoinAndSelect("listing.room", "room")
       .where("listing.workspaceId = :workspaceId", { workspaceId });
+  }
+
+  public async pushIfDue(
+    id: string,
+    userId: string,
+    now: Date,
+    cooldownMs: number,
+  ): Promise<boolean> {
+    const result = await this.createQueryBuilder()
+      .update(Listing)
+      .set({ pushedAt: now, updatedBy: userId })
+      .where("id = :id", { id })
+      .andWhere("status = :status", { status: ListingStatus.PUBLISHED })
+      .andWhere('"deletedAt" IS NULL')
+      .andWhere('("pushedAt" IS NULL OR "pushedAt" <= :cutoff)', {
+        cutoff: new Date(now.getTime() - cooldownMs),
+      })
+      .execute();
+    return result.affected === 1;
   }
 
   public async findRoomOptions(
