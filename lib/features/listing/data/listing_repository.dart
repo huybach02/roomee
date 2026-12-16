@@ -9,6 +9,15 @@ abstract class IListingRepository {
     Map<String, dynamic>? queryParameters,
   });
   Future<ListingModel> getListingById(String workspaceId, String id);
+  Future<List<ListingRoomOptionModel>> getRoomOptions(String workspaceId);
+  Future<ListingRoomSourceModel> getRoomSource(
+    String workspaceId,
+    String roomId,
+  );
+  Future<ListingModel> createListing(
+    String workspaceId,
+    Map<String, dynamic> data,
+  );
 }
 
 class ListingRepository implements IListingRepository {
@@ -41,5 +50,43 @@ class ListingRepository implements IListingRepository {
       throw ServerException(message: t('errors.invalidServerResponse'));
     }
     return data;
+  }
+
+  @override
+  Future<List<ListingRoomOptionModel>> getRoomOptions(
+    String workspaceId,
+  ) async {
+    final response = await _remoteDataSource.getRoomOptions(workspaceId);
+    final data = response.data;
+    if (data == null) {
+      throw ServerException(message: t('errors.invalidServerResponse'));
+    }
+    return data;
+  }
+
+  @override
+  Future<ListingRoomSourceModel> getRoomSource(
+    String workspaceId,
+    String roomId,
+  ) async {
+    final response = await _remoteDataSource.getRoomSource(workspaceId, roomId);
+    final data = response.data;
+    if (data == null) {
+      throw ServerException(message: t('errors.invalidServerResponse'));
+    }
+    return data;
+  }
+
+  @override
+  Future<ListingModel> createListing(
+    String workspaceId,
+    Map<String, dynamic> data,
+  ) async {
+    final response = await _remoteDataSource.createListing(workspaceId, data);
+    final responseData = response.data;
+    if (responseData == null) {
+      throw ServerException(message: t('errors.invalidServerResponse'));
+    }
+    return responseData;
   }
 }

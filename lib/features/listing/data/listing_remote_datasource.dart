@@ -28,4 +28,40 @@ class ListingRemoteDataSource extends BaseService {
       fromJsonT: (json) => ListingModel.fromJson(json as Map<String, dynamic>),
     );
   }
+
+  Future<ApiResponse<List<ListingRoomOptionModel>>> getRoomOptions(
+    String workspaceId,
+  ) {
+    return getDataSelect<List<ListingRoomOptionModel>>(
+      '/workspaces/$workspaceId/listings/room-options',
+      fromJsonT: (json) => (json as List)
+          .map(
+            (e) => ListingRoomOptionModel.fromJson(e as Map<String, dynamic>),
+          )
+          .toList(),
+    );
+  }
+
+  Future<ApiResponse<ListingRoomSourceModel>> getRoomSource(
+    String workspaceId,
+    String roomId,
+  ) {
+    return getDataById<ListingRoomSourceModel>(
+      '/workspaces/$workspaceId/listings/room-source',
+      roomId,
+      fromJsonT: (json) =>
+          ListingRoomSourceModel.fromJson(json as Map<String, dynamic>),
+    );
+  }
+
+  Future<ApiResponse<ListingModel>> createListing(
+    String workspaceId,
+    Map<String, dynamic> data,
+  ) {
+    return postData<ListingModel>(
+      '/workspaces/$workspaceId/listings',
+      data: data,
+      fromJsonT: (json) => ListingModel.fromJson(json as Map<String, dynamic>),
+    );
+  }
 }

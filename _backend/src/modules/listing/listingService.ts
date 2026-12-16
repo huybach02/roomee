@@ -1,32 +1,53 @@
 import { injectable } from "tsyringe";
+import { QueryFailedError } from "typeorm";
 import { Listing } from "../../entities/listing.js";
+import { Room } from "../../entities/room.js";
 import { Workspace } from "../../entities/workspace.js";
-import { ListingRepository } from "../../repositories/listingRepository.js";
+import {
+  ListingRepository,
+  ListingRoomOption,
+} from "../../repositories/listingRepository.js";
+import { RoomRepository } from "../../repositories/roomRepository.js";
+import { ServiceFeeRepository } from "../../repositories/serviceFeeRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
+import { RealtimeService } from "../../realtime/realtimeService.js";
+import { Rooms } from "../../realtime/realtimeRooms.js";
+import {
+  RealtimeAction,
+  RealtimeEntity,
+} from "../../realtime/realtimeTypes.js";
 import { ImageDto, ImageService } from "../../services/imageService.js";
 import { AppError } from "../../utils/appError.js";
 import {
   ImageEntityType,
   LISTING_PUSH_COOLDOWN_HOURS,
+  LISTING_TITLE_MAX_LENGTH,
   ListingDisplayState,
+  ListingGenderPreference,
   ListingStatus,
   RoomStatus,
+  ServiceFeeChargeType,
+  WorkspaceType,
 } from "../../utils/constanst.js";
 import { t } from "../../utils/i18n.js";
 import { FilterSchema, QueryHelper } from "../../utils/queryHelper.js";
-import { ListingQueryDto } from "./listingSchema.js";
+import { AmenityDto } from "../amenity/amenityService.js";
+import { RoomDetail, RoomService } from "../room/roomService.js";
+import { CreateListingDto, ListingQueryDto } from "./listingSchema.js";
+
+export interface ListingRoomDto {
+  id: string;
+  code: string;
+  name: string | null;
+  status: RoomStatus;
+  rentPrice: number;
+  deposit: number;
+}
 
 export interface ListingItemDto {
   id: string;
   workspaceId: string;
-  room: {
-    id: string;
-    code: string;
-    name: string | null;
-    status: RoomStatus;
-    rentPrice: number;
-    deposit: number;
-  };
+  room: ListingRoomDto;
   title: string | null;
   rentPrice: number;
   availableFrom: string | null;
@@ -40,6 +61,69 @@ export interface ListingItemDto {
   createdAt: Date;
   updatedAt: Date;
 }
+
+type ListingContent = Pick<
+  Listing,
+  | "title"
+  | "description"
+  | "rentPrice"
+  | "deposit"
+  | "availableFrom"
+  | "minLeaseMonths"
+  | "genderPreference"
+  | "pushedAt"
+>;
+
+interface AdministrativeUnitDto {
+  id: number;
+  code: number;
+  fullName: string;
+  fullNameEn: string | null;
+  codeName: string;
+}
+
+export interface ListingDetailDto extends ListingContent {
+  images: ImageDto[];
+  room: {
+    floor: number | null;
+    area: number | null;
+    maxOccupants: number;
+    amenities: AmenityDto[];
+    customAmenities: string[];
+  };
+  serviceFees: {
+    name: string;
+    chargeType: ServiceFeeChargeType;
+    unit: string | null;
+    price: number;
+  }[];
+  workspace: {
+    id: string;
+    name: string;
+    type: WorkspaceType;
+    icon: string | null;
+    color: string | null;
+    description: string | null;
+    images: ImageDto[];
+    address: string;
+    province: AdministrativeUnitDto;
+    ward: AdministrativeUnitDto;
+    contactName: string;
+    contactPhone: string;
+    contactZalo: string | null;
+  };
+}
+
+export interface ListingRoomSourceDto {
+  room: ListingRoomDto;
+  detail: ListingDetailDto;
+}
+
+const SUGGESTED_TITLE_KEYS: Record<WorkspaceType, string> = {
+  [WorkspaceType.RENTED_ROOM]: "listing.suggestedTitle.rentedRoom",
+  [WorkspaceType.APARTMENT_MINI_HOUSE]: "listing.suggestedTitle.apartment",
+  [WorkspaceType.DORMITORY]: "listing.suggestedTitle.dormitory",
+};
 
 const LISTING_SEARCH_FIELDS = ["listing.title", "room.code", "room.name"];
 
@@ -56,12 +140,35 @@ function todayInVietnam(): string {
   }).format(new Date());
 }
 
+function isRoomAlreadyListedError(error: unknown): boolean {
+  if (!(error instanceof QueryFailedError)) return false;
+  const { code, constraint } = error.driverError as {
+    code?: string;
+    constraint?: string;
+  };
+  return code === "23505" && constraint === "UQ_listings_room_active";
+}
+
+function toUnitDto(unit: AdministrativeUnitDto): AdministrativeUnitDto {
+  return {
+    id: unit.id,
+    code: unit.code,
+    fullName: unit.fullName,
+    fullNameEn: unit.fullNameEn,
+    codeName: unit.codeName,
+  };
+}
+
 @injectable()
 export class ListingService {
   constructor(
     private listingRepository: ListingRepository,
     private workspaceRepository: WorkspaceRepository,
+    private roomRepository: RoomRepository,
+    private serviceFeeRepository: ServiceFeeRepository,
+    private roomService: RoomService,
     private imageService: ImageService,
+    private realtimeService: RealtimeService,
   ) {}
 
   private getDisplayState(
@@ -89,24 +196,26 @@ export class ListingService {
       : ListingDisplayState.ROOM_UNAVAILABLE;
   }
 
+  private toRoomDto(room: Room): ListingRoomDto {
+    return {
+      id: room.id,
+      code: room.code,
+      name: room.name,
+      status: room.status,
+      rentPrice: room.rentPrice,
+      deposit: room.deposit,
+    };
+  }
+
   private toItemDto(
     listing: Listing,
     workspace: Workspace,
     images: ImageDto[],
   ): ListingItemDto {
-    const { room } = listing;
-
     return {
       id: listing.id,
       workspaceId: listing.workspaceId,
-      room: {
-        id: room.id,
-        code: room.code,
-        name: room.name,
-        status: room.status,
-        rentPrice: room.rentPrice,
-        deposit: room.deposit,
-      },
+      room: this.toRoomDto(listing.room),
       title: listing.title,
       rentPrice: listing.rentPrice,
       availableFrom: listing.availableFrom,
@@ -121,6 +230,74 @@ export class ListingService {
       createdAt: listing.createdAt,
       updatedAt: listing.updatedAt,
     };
+  }
+
+  /** Nhóm B / C luôn đọc từ phòng và workspace tại thời điểm gọi. */
+  private async buildDetailDto(
+    content: ListingContent,
+    images: ImageDto[],
+    room: RoomDetail,
+    workspace: Workspace,
+  ): Promise<ListingDetailDto> {
+    const [workspaceImages, serviceFees] = await Promise.all([
+      this.imageService.getImagesByEntity(
+        ImageEntityType.WORKSPACE,
+        workspace.id,
+      ),
+      this.serviceFeeRepository.findAllByWorkspace(workspace.id),
+    ]);
+
+    return {
+      title: content.title,
+      description: content.description,
+      rentPrice: content.rentPrice,
+      deposit: content.deposit,
+      availableFrom: content.availableFrom,
+      minLeaseMonths: content.minLeaseMonths,
+      genderPreference: content.genderPreference,
+      pushedAt: content.pushedAt,
+      images,
+      room: {
+        floor: room.floor,
+        area: room.area,
+        maxOccupants: room.maxOccupants,
+        amenities: room.amenities,
+        customAmenities: room.customAmenities,
+      },
+      serviceFees: serviceFees
+        .filter((fee) => fee.isActive)
+        .map((fee) => ({
+          name: fee.name,
+          chargeType: fee.chargeType,
+          unit: fee.unit,
+          price: fee.price,
+        })),
+      workspace: {
+        id: workspace.id,
+        name: workspace.name,
+        type: workspace.type,
+        icon: workspace.icon,
+        color: workspace.color,
+        description: workspace.description,
+        images: workspaceImages,
+        address: workspace.address,
+        province: toUnitDto(workspace.province),
+        ward: toUnitDto(workspace.ward),
+        contactName: workspace.contactName,
+        contactPhone: workspace.contactPhone,
+        contactZalo: workspace.contactZalo,
+      },
+    };
+  }
+
+  /** VD: "Phòng trọ 25m² - Phường X". */
+  private suggestTitle(room: Room, workspace: Workspace): string {
+    const typeLabel = t(SUGGESTED_TITLE_KEYS[workspace.type]);
+    const label = room.area ? `${typeLabel} ${room.area}m²` : typeLabel;
+    return `${label} - ${workspace.ward.fullName}`.slice(
+      0,
+      LISTING_TITLE_MAX_LENGTH,
+    );
   }
 
   public async getListings(
@@ -169,5 +346,97 @@ export class ListingService {
         this.toItemDto(listing, workspace, imagesMap.get(listing.id) ?? []),
       ),
     };
+  }
+
+  public async getRoomOptions(
+    workspaceId: string,
+  ): Promise<ListingRoomOption[]> {
+    return this.listingRepository.findRoomOptions(workspaceId);
+  }
+
+  public async getRoomSource(
+    workspaceId: string,
+    roomId: string,
+    userId: string,
+    userRole: string,
+  ): Promise<ListingRoomSourceDto> {
+    const [room, workspace] = await Promise.all([
+      this.roomService.getRoomById(workspaceId, roomId, userId, userRole),
+      this.workspaceRepository.findByIdWithRelations(workspaceId),
+    ]);
+    if (!workspace) {
+      throw AppError.notFound(t("workspace.notFound"));
+    }
+
+    const detail = await this.buildDetailDto(
+      {
+        title: this.suggestTitle(room, workspace),
+        description: room.description,
+        rentPrice: room.rentPrice,
+        deposit: room.deposit,
+        availableFrom: null,
+        minLeaseMonths: null,
+        genderPreference: ListingGenderPreference.ANY,
+        pushedAt: null,
+      },
+      room.images,
+      room,
+      workspace,
+    );
+
+    return { room: this.toRoomDto(room), detail };
+  }
+
+  public async createListing(
+    workspaceId: string,
+    dto: CreateListingDto,
+  ): Promise<ListingItemDto> {
+    const [room, workspace] = await Promise.all([
+      this.roomRepository.findByIdAndWorkspace(dto.roomId, workspaceId),
+      this.workspaceRepository.findOneBy({ id: workspaceId }),
+    ]);
+    if (!workspace) {
+      throw AppError.notFound(t("workspace.notFound"));
+    }
+    if (!room) {
+      throw AppError.notFound(t("room.notFound"));
+    }
+
+    const listing = this.listingRepository.create({
+      workspaceId,
+      roomId: room.id,
+      title: dto.title ?? null,
+      description: dto.description ?? null,
+      rentPrice: dto.rentPrice,
+      deposit: dto.deposit,
+      availableFrom: dto.availableFrom ?? null,
+      minLeaseMonths: dto.minLeaseMonths ?? null,
+      genderPreference: dto.genderPreference,
+      status: dto.status,
+      publishedAt: null,
+      pushedAt: null,
+    });
+
+    try {
+      await this.listingRepository.save(listing);
+    } catch (error) {
+      if (isRoomAlreadyListedError(error)) {
+        throw AppError.conflict(
+          t("listing.roomAlreadyListed", { code: room.code }),
+        );
+      }
+      throw error;
+    }
+
+    this.realtimeService.emit(Rooms.workspace(workspaceId), {
+      entity: RealtimeEntity.LISTING,
+      action: RealtimeAction.CREATED,
+      id: listing.id,
+      workspaceId,
+      version: listing.updatedAt,
+    });
+
+    listing.room = room;
+    return this.toItemDto(listing, workspace, []);
   }
 }

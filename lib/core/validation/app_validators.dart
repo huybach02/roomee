@@ -25,6 +25,10 @@ class ValidationConfig {
   static const int serviceFeePriceMax = 1000000000;
   static const int amenityCustomNameMax = 100;
   static const int amenityCustomMax = 10;
+  static const int listingTitleMax = 150;
+  static const int listingDescriptionMax = 2000;
+  static const int listingPriceMax = 1000000000;
+  static const int listingMinLeaseMonthsMax = 60;
 }
 
 /// Tầng 1 — rule nguyên tử, mỗi rule chỉ kiểm tra MỘT điều.
@@ -214,5 +218,31 @@ class FieldRules {
       return t('validateErrors.priceOutOfRange');
     }
     return null;
+  };
+
+  static FormFieldValidator<String> listingTitle() =>
+      Validators.maxLength(ValidationConfig.listingTitleMax);
+
+  static FormFieldValidator<String> listingDescription() =>
+      Validators.maxLength(ValidationConfig.listingDescriptionMax);
+
+  /// Giá thuê / tiền cọc của tin, nhập dạng đã format hàng nghìn. Để trống = 0.
+  static FormFieldValidator<String> listingPrice() => (value) {
+    final price = FunctionHelper.parseGroupedInt(value) ?? 0;
+    return price > ValidationConfig.listingPriceMax
+        ? t('validateErrors.amountOutOfRange')
+        : null;
+  };
+
+  static FormFieldValidator<String> listingMinLeaseMonths() => (value) {
+    if (value == null || value.trim().isEmpty) return null;
+    final months = int.tryParse(value.trim());
+    return months == null ||
+            months < 1 ||
+            months > ValidationConfig.listingMinLeaseMonthsMax
+        ? t('validateErrors.minLeaseOutOfRange', {
+            'max': '${ValidationConfig.listingMinLeaseMonthsMax}',
+          })
+        : null;
   };
 }

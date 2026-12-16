@@ -120,6 +120,15 @@
     "cannotDeleteSystem": "Không thể xoá phí dịch vụ hệ thống.",
     "staleData": "Dữ liệu vừa được thay đổi ở thiết bị khác."
   },
+  "listing": {
+    "createSuccess": "Tạo tin đăng thành công.",
+    "roomAlreadyListed": "Phòng \"{code}\" đã có tin đăng.",
+    "suggestedTitle": {
+      "rentedRoom": "Phòng trọ",
+      "apartment": "Căn hộ",
+      "dormitory": "Ký túc xá"
+    }
+  },
   "role": {
     "created": "Tạo vai trò thành công.",
     "updated": "Cập nhật vai trò thành công.",

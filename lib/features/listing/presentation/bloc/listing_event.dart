@@ -19,6 +19,13 @@ class ListingLoadMoreEvent extends ListingEvent {
   const ListingLoadMoreEvent({required this.workspaceId, this.queryParameters});
 }
 
+class ListingCreateEvent extends ListingEvent {
+  final String workspaceId;
+  final Map<String, dynamic> data;
+
+  const ListingCreateEvent({required this.workspaceId, required this.data});
+}
+
 class ListingRealtimePatchedEvent extends ListingEvent {
   final RealtimeListPatch<ListingModel> patch;
 

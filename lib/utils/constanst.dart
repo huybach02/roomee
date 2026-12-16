@@ -112,6 +112,24 @@ enum ListingStatus {
       values.firstWhere((e) => e.value == value, orElse: () => draft);
 }
 
+enum ListingGenderPreference {
+  any('any'),
+  male('male'),
+  female('female');
+
+  final String value;
+  const ListingGenderPreference(this.value);
+
+  String get labelKey => switch (this) {
+        ListingGenderPreference.any => 'listingGenderAny',
+        ListingGenderPreference.male => 'genderMale',
+        ListingGenderPreference.female => 'genderFemale',
+      };
+
+  static ListingGenderPreference fromValue(String? value) =>
+      values.firstWhere((e) => e.value == value, orElse: () => any);
+}
+
 enum ListingDisplayState {
   visible('visible'),
   draft('draft'),

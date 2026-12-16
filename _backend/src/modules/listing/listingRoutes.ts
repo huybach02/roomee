@@ -2,6 +2,8 @@ import { Router } from "express";
 import { injectable } from "tsyringe";
 import { ListingController } from "./listingController.js";
 import { requirePermission } from "../../middlewares/permissionMiddleware.js";
+import { validate } from "../../middlewares/validateMiddleware.js";
+import { createListingSchema } from "./listingSchema.js";
 
 @injectable()
 export class ListingRoutes {
@@ -17,6 +19,22 @@ export class ListingRoutes {
       "/",
       requirePermission("listing.view"),
       this.listingController.getListings,
+    );
+    this.router.get(
+      "/room-options",
+      requirePermission("listing.create"),
+      this.listingController.getRoomOptions,
+    );
+    this.router.get(
+      "/room-source/:roomId",
+      requirePermission("listing.create"),
+      this.listingController.getRoomSource,
+    );
+    this.router.post(
+      "/",
+      requirePermission("listing.create"),
+      validate(createListingSchema),
+      this.listingController.createListing,
     );
   }
 }

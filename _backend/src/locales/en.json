@@ -120,6 +120,15 @@
     "cannotDeleteSystem": "System service fees cannot be deleted.",
     "staleData": "Data was just changed on another device."
   },
+  "listing": {
+    "createSuccess": "Listing created successfully.",
+    "roomAlreadyListed": "Room \"{code}\" already has a listing.",
+    "suggestedTitle": {
+      "rentedRoom": "Room",
+      "apartment": "Apartment",
+      "dormitory": "Dormitory"
+    }
+  },
   "role": {
     "created": "Role created successfully.",
     "updated": "Role updated successfully.",

@@ -71,6 +71,22 @@ class _FakeListingRepo implements IListingRepository {
   @override
   Future<ListingModel> getListingById(String workspaceId, String id) =>
       throw UnimplementedError();
+
+  @override
+  Future<List<ListingRoomOptionModel>> getRoomOptions(String workspaceId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ListingRoomSourceModel> getRoomSource(
+    String workspaceId,
+    String roomId,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<ListingModel> createListing(
+    String workspaceId,
+    Map<String, dynamic> data,
+  ) => throw UnimplementedError();
 }
 
 const _draft = ListingModel(

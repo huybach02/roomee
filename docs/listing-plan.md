@@ -2,7 +2,7 @@
 
 > Phạm vi: chủ trọ / nhân sự quản lý tin đăng cho thuê phòng trong từng workspace (khu trọ): tạo từ dữ liệu phòng có sẵn, xem trước, đăng, sửa, ẩn, đẩy tin, xoá. Chưa hiển thị tin ở Trang chủ, nhưng dữ liệu và màn chi tiết phải sẵn sàng để Trang chủ dùng lại.
 >
-> Trạng thái: 🚧 **Đã duyệt. Cụm 1 code xong, chờ review / test.** Cụm 2–6 chưa làm.
+> Trạng thái: 🚧 **Đã duyệt. Cụm 1–2 code xong, chờ review / test.** Cụm 3–6 chưa làm.
 >
 > 👉 **Làm việc theo mục 6**: 6 cụm, mỗi cụm gồm cả Backend + Mobile, chạy và test được ngay trên app. Mục 1–5 là đặc tả để tra cứu.
 
@@ -446,19 +446,21 @@ FORM                              XEM TRƯỚC
 
 **Backend**
 
-- [ ] `GET /room-options`.
-- [ ] `GET /room-source/:roomId`: dùng lại `RoomService.getRoomById`, lấy thêm workspace, phí dịch vụ và tiêu đề gợi ý.
-- [ ] Hàm dựng `ListingDetailDto` theo danh sách field cho phép (dùng lại ở cụm 4).
-- [ ] `POST /listings`, chỉ nhận `status = draft`. Vi phạm unique index thì trả `409`, không trả `500`.
-- [ ] Emit `created`.
+- [x] `GET /room-options`.
+- [x] `GET /room-source/:roomId`: dùng lại `RoomService.getRoomById`, lấy thêm workspace, phí dịch vụ và tiêu đề gợi ý.
+- [x] Hàm dựng `ListingDetailDto` theo danh sách field cho phép (dùng lại ở cụm 4).
+- [x] `POST /listings`, chỉ nhận `status = draft`. Vi phạm unique index thì trả `409`, không trả `500`.
+- [x] Emit `created`.
 
 **Mobile**
 
-- [ ] `ListingDetailModel`, `FieldRules` và `ValidationConfig` cho tin đăng.
-- [ ] Route `/listing/create` kèm quyền trong `permission_route_guard.dart`.
-- [ ] `ListingFormScreen`: chọn phòng, hiện field sau khi tải xong, thẻ chỉ xem cho nhóm B và C, các tình huống ở mục 5.5 (trừ ảnh và đăng tin).
-- [ ] Giá dùng `ThousandsSeparatorInputFormatter` và `parseGroupedInt`.
-- [ ] Nút tạo tin ở danh sách và trạng thái trống, lọc theo `listing.create`.
+- [x] `ListingDetailModel`, `FieldRules` và `ValidationConfig` cho tin đăng.
+- [x] Route `/listing/create` kèm quyền trong `permission_route_guard.dart`.
+- [x] `ListingFormScreen`: chọn phòng, hiện field sau khi tải xong, thẻ chỉ xem cho nhóm B và C, các tình huống ở mục 5.5 (trừ ảnh và đăng tin).
+- [x] Giá dùng `ThousandsSeparatorInputFormatter` và `parseGroupedInt`.
+- [x] Nút tạo tin ở danh sách và trạng thái trống, lọc theo `listing.create`.
+
+> Ở cụm này "Lưu nháp" là nút chính ở cuối màn hình. Cụm 3 chuyển nó lên app bar khi có nút "Đăng tin".
 
 **Nghiệm thu**
 

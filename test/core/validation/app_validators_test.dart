@@ -179,5 +179,23 @@ void main() {
       expect(validator('123456'), isNull);
       expect(validator('abcdef'), 'Vui lòng nhập đủ 6 chữ số mã OTP');
     });
+
+    test('FieldRules của tin đăng: để trống được, chỉ chặn vượt giới hạn', () {
+      expect(FieldRules.listingTitle()(''), isNull);
+      expect(FieldRules.listingTitle()('a' * 150), isNull);
+      expect(FieldRules.listingTitle()('a' * 151), 'Tối đa 150 ký tự');
+      expect(FieldRules.listingDescription()('a' * 2001), 'Tối đa 2000 ký tự');
+
+      final price = FieldRules.listingPrice();
+      expect(price(''), isNull);
+      expect(price('1.000.000.000'), isNull);
+      expect(price('1.000.000.001'), isNotNull);
+
+      final minLease = FieldRules.listingMinLeaseMonths();
+      expect(minLease(''), isNull);
+      expect(minLease('60'), isNull);
+      expect(minLease('0'), 'Nhập từ 1 đến 60 tháng');
+      expect(minLease('61'), 'Nhập từ 1 đến 60 tháng');
+    });
   });
 }

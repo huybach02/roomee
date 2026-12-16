@@ -25,6 +25,7 @@ class ListingBloc extends Bloc<ListingEvent, ListingState> {
        super(const ListingInitial()) {
     on<ListingLoadEvent>(_onListingLoadRequested);
     on<ListingLoadMoreEvent>(_onListingLoadMoreRequested);
+    on<ListingCreateEvent>(_onListingCreateRequested);
     on<ListingRealtimePatchedEvent>(_onListingRealtimePatched);
 
     _realtimeSync = RealtimeListSync<ListingModel>(
@@ -134,6 +135,26 @@ class ListingBloc extends Bloc<ListingEvent, ListingState> {
       );
     } catch (_) {
       emit(currentState.copyWith(isLoadingMore: false));
+    }
+  }
+
+  Future<void> _onListingCreateRequested(
+    ListingCreateEvent event,
+    Emitter<ListingState> emit,
+  ) async {
+    emit(const ListingLoading());
+    try {
+      final created = await _listingRepository.createListing(
+        event.workspaceId,
+        event.data,
+      );
+      emit(
+        ListingCreateSuccess(workspaceId: event.workspaceId, listing: created),
+      );
+    } on ApiException catch (e) {
+      emit(ListingFailure(e.message));
+    } catch (e) {
+      emit(ListingFailure(e.toString()));
     }
   }
 

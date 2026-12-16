@@ -2,8 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/permission/permission_gate.dart';
+import 'package:roomee/core/permission/permission_keys.dart';
+import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
@@ -91,27 +95,65 @@ class _ListListingScreenState extends State<ListListingScreen> {
     _loadListings();
   }
 
+  Future<void> _openCreate() async {
+    final result = await context.push<bool>(
+      AppRoutes.createListing,
+      extra: {'workspaceId': widget.workspaceId},
+    );
+    if (result == true && mounted) {
+      _loadListings();
+    }
+  }
+
   Widget _buildHeader(ListingLoaded? loaded) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            t('listingListTitle'),
-            style: const TextStyle(
-              fontSize: FontSizes.medium,
-              fontWeight: FontWeight.bold,
-              color: DefaultColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            t('listingTotal', {'count': (loaded?.total ?? 0).toString()}),
-            style: const TextStyle(
-              fontSize: FontSizes.small,
-              color: DefaultColors.textSecondary,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t('listingListTitle'),
+                      style: const TextStyle(
+                        fontSize: FontSizes.medium,
+                        fontWeight: FontWeight.bold,
+                        color: DefaultColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      t('listingTotal', {
+                        'count': (loaded?.total ?? 0).toString(),
+                      }),
+                      style: const TextStyle(
+                        fontSize: FontSizes.small,
+                        color: DefaultColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              PermissionGate(
+                permission: Perm.listingCreate,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 12),
+                  child: SizedBox(
+                    width: 148,
+                    child: AppButton(
+                      text: t('listingAdd'),
+                      height: 42,
+                      fontSize: FontSizes.small + 1,
+                      onPressed: _openCreate,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           AppTextField(
@@ -150,6 +192,13 @@ class _ListListingScreenState extends State<ListListingScreen> {
       icon: Icons.campaign_outlined,
       title: t('listingEmptyTitle'),
       subtitle: t('listingEmptySubtitle'),
+      action: PermissionGate(
+        permission: Perm.listingCreate,
+        child: SizedBox(
+          width: 190,
+          child: AppButton(text: t('listingAdd'), onPressed: _openCreate),
+        ),
+      ),
     );
   }
 

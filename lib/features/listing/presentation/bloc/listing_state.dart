@@ -57,3 +57,13 @@ class ListingFailure extends ListingState {
 
   const ListingFailure(this.message);
 }
+
+class ListingCreateSuccess extends ListingState {
+  final String workspaceId;
+  final ListingModel listing;
+
+  const ListingCreateSuccess({
+    required this.workspaceId,
+    required this.listing,
+  });
+}
