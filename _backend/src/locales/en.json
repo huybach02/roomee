@@ -120,6 +120,33 @@
     "cannotDeleteSystem": "System service fees cannot be deleted.",
     "staleData": "Data was just changed on another device."
   },
+  "listing": {
+    "notFound": "Listing not found.",
+    "createSuccess": "Listing created successfully.",
+    "updateSuccess": "Listing updated successfully.",
+    "deleteSuccess": "Listing deleted successfully.",
+    "invalidStatusTransition": "This listing status change is not allowed.",
+    "pushSuccess": "Listing pushed successfully.",
+    "pushCooldown": "You can push this listing again in {hours} hour(s).",
+    "pushBlocked": {
+      "notPublished": "Only published listings can be pushed.",
+      "roomUnavailable": "The room is not vacant, so the listing is not visible. Update the move-in date before pushing.",
+      "roomInactive": "This room is out of use, so the listing cannot be pushed.",
+      "workspaceInactive": "This property is inactive, so the listing cannot be pushed."
+    },
+    "roomAlreadyListed": "Room \"{code}\" already has a listing.",
+    "titleRequired": "Please enter the listing title.",
+    "descriptionRequired": "Please enter the listing description.",
+    "rentPriceRequired": "Rent must be greater than 0.",
+    "imageRequired": "A listing needs at least 1 image.",
+    "roomInactive": "This room is out of use and cannot be listed.",
+    "availableFromRequired": "This room is not vacant yet. Please choose a move-in date from today onwards.",
+    "suggestedTitle": {
+      "rentedRoom": "Room",
+      "apartment": "Apartment",
+      "dormitory": "Dormitory"
+    }
+  },
   "role": {
     "created": "Role created successfully.",
     "updated": "Role updated successfully.",
@@ -147,7 +174,8 @@
     "modules": {
       "room": "Rooms",
       "staff": "Staff",
-      "serviceFee": "Service fees"
+      "serviceFee": "Service fees",
+      "listing": "Listings"
     },
     "actions": {
       "view": "View",

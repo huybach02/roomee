@@ -15,6 +15,9 @@ import 'package:roomee/features/auth/presentation/screens/login_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/otp_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/register_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/reset_password_screen.dart';
+import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
+import 'package:roomee/features/listing/presentation/screens/listing_form_screen.dart';
+import 'package:roomee/features/listing/presentation/screens/listing_preview_screen.dart';
 import 'package:roomee/features/role/data/models/permission_catalog_model.dart';
 import 'package:roomee/features/role/data/models/role_assignment_model.dart';
 import 'package:roomee/features/role/data/models/role_model.dart';
@@ -63,6 +66,9 @@ class AppRoutes {
   static const String createStaff = '/staff/create';
   static const String editStaff = '/staff/edit';
   static const String staffDetail = '/staff/detail';
+  static const String createListing = '/listing/create';
+  static const String editListing = '/listing/edit';
+  static const String previewListing = '/listing/preview';
   static const String roleForm = '/role/form';
   static const String roleDetail = '/role/detail';
   static const String assignmentPermission = '/role/assignment-permission';
@@ -297,6 +303,59 @@ GoRouter createAppRouter({
               create: (context) =>
                   ServiceFeeBloc(realtimeClient: realtimeClientOf(context)),
               child: ServiceFeeScreen(workspaceId: workspaceId),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.createListing,
+        name: 'createListing',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          final workspaceId = extra['workspaceId'] as String? ?? '';
+          return _buildSlidePage(
+            state,
+            BlocProvider<ListingBloc>(
+              create: (_) => ListingBloc(),
+              child: ListingFormScreen(workspaceId: workspaceId),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.editListing,
+        name: 'editListing',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          return _buildSlidePage(
+            state,
+            BlocProvider<ListingBloc>(
+              create: (_) => ListingBloc(),
+              child: ListingFormScreen(
+                workspaceId: extra['workspaceId'] as String? ?? '',
+                listingId: extra['listingId'] as String? ?? '',
+              ),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.previewListing,
+        name: 'previewListing',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          return _buildSlidePage(
+            state,
+            ListingPreviewScreen(
+              workspaceId: extra['workspaceId'] as String? ?? '',
+              listingId: extra['listingId'] as String?,
+              detail: extra['detail'] as ListingDetailModel?,
             ),
           );
         },

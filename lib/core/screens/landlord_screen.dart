@@ -17,6 +17,8 @@ import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_icon_picker.dart';
 import 'package:roomee/core/widgets/app_sidebar.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
+import 'package:roomee/features/listing/presentation/screens/list_listing_screen.dart';
 import 'package:roomee/features/role/presentation/screens/list_role_screen.dart';
 import 'package:roomee/features/room/presentation/screens/room_screen.dart';
 import 'package:roomee/features/service_fee/presentation/bloc/service_fee_bloc.dart';
@@ -41,6 +43,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
   static const String _roomsModuleKey = 'rooms';
   static const String _staffModuleKey = 'staff';
   static const String _serviceFeeModuleKey = 'service_fees';
+  static const String _listingModuleKey = 'listings';
   static const String _rolesModuleKey = 'roles';
 
   static const List<AppSidebarItem> _sidebarItems = [
@@ -70,6 +73,13 @@ class _LandlordScreenState extends State<LandlordScreen> {
       icon: Icons.receipt_long_outlined,
       activeIcon: Icons.receipt_long,
       requiredPermission: Perm.serviceFeeView,
+    ),
+    AppSidebarItem(
+      key: _listingModuleKey,
+      labelKey: 'sidebarListings',
+      icon: Icons.campaign_outlined,
+      activeIcon: Icons.campaign,
+      requiredPermission: Perm.listingView,
     ),
     AppSidebarItem(
       key: _rolesModuleKey,
@@ -310,6 +320,38 @@ class _LandlordScreenState extends State<LandlordScreen> {
     );
   }
 
+  Widget _buildListingTab(ActiveWorkspaceState wsState) {
+    final activeWs = wsState.activeWorkspace;
+
+    if (activeWs == null) {
+      if (wsState.isLoading) {
+        return const Center(
+          child: CircularProgressIndicator(color: DefaultColors.primary),
+        );
+      }
+
+      return AppEmptyState(
+        icon: Icons.domain_add_outlined,
+        title: t('noWorkspaceSelectedTitle'),
+        subtitle: t('noWorkspaceSelectedSubtitle'),
+        action: SizedBox(
+          width: 190,
+          child: AppButton(
+            text: t('selectWorkspaceButton'),
+            onPressed: _openWorkspaceSwitcher,
+          ),
+        ),
+      );
+    }
+
+    return BlocProvider<ListingBloc>(
+      key: ValueKey('listing-${activeWs.id}'),
+      create: (context) =>
+          ListingBloc(realtimeClient: realtimeClientOf(context)),
+      child: ListListingScreen(workspaceId: activeWs.id),
+    );
+  }
+
   Widget _buildRolesTab(ActiveWorkspaceState wsState) {
     final activeWs = wsState.activeWorkspace;
 
@@ -371,6 +413,8 @@ class _LandlordScreenState extends State<LandlordScreen> {
         return _buildStaffTab(wsState);
       case _serviceFeeModuleKey:
         return _buildServiceFeeTab(wsState);
+      case _listingModuleKey:
+        return _buildListingTab(wsState);
       case _rolesModuleKey:
         return _buildRolesTab(wsState);
       case _statisticsModuleKey:

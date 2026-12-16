@@ -23,8 +23,8 @@
 - **Cache/Redis:** ioredis (`^5.11.1`)
 - **Đa ngôn ngữ (i18n):** Tự xây dựng trên `AsyncLocalStorage` (`node:async_hooks`) + JSON dictionaries (`src/locales/vi.json`, `en.json`)
 - **Tooling:** `tsx`, `typescript`
-- **Các package đã cài đặt:** Argon2 (`argon2`), JWT (`jsonwebtoken`), Cron scheduler (`node-cron`), Hàng đợi BullMQ (`bullmq`), Realtime (`socket.io`).
-- **Các package trong roadmap nhưng CHƯA cài:** Resend, Cloudinary (chỉ cài khi triển khai tính năng tương ứng).
+- **Các package đã cài đặt:** Argon2 (`argon2`), JWT (`jsonwebtoken`), Cron scheduler (`node-cron`), Hàng đợi BullMQ (`bullmq`), Realtime (`socket.io`), lưu trữ ảnh (`cloudinary`).
+- **Các package trong roadmap nhưng CHƯA cài:** Resend (chỉ cài khi triển khai tính năng tương ứng).
 
 **Mobile (`lib/`):**
 - **Framework:** Flutter + Dart (SDK `^3.13.5`)
@@ -68,6 +68,7 @@ _backend/
       user.ts
       workspace.ts               # Khu trọ / Workspace (code 6 ký tự A-Z0-9, unique theo userId khi deletedAt IS NULL, icon, color)
       refreshToken.ts            # Quản lý phiên đăng nhập theo thiết bị & Refresh Token
+      listing.ts                 # Tin đăng cho thuê phòng (mỗi phòng tối đa 1 tin chưa xoá)
       persistRedis.ts            # Lưu trữ dữ liệu dự phòng từ Redis (key, value jsonb, ttl, expiredAt)
     locales/                     # vi.json, en.json (từ điển đa ngôn ngữ cho API)
     middlewares/                 # i18nMiddleware.ts, validateMiddleware.ts, authMiddleware.ts
@@ -93,6 +94,7 @@ _backend/
     repositories/                # Repository tùy biến kế thừa Repository<Entity>
       userRepository.ts
       refreshTokenRepository.ts  # Truy vấn phiên, thu hồi session theo id hoặc tokenHash
+      listingRepository.ts       # Danh sách tin, phòng để chọn, đẩy tin nguyên tử (pushIfDue)
       persistRedisRepository.ts  # Thao tác bảng persist_redis (set, get còn hạn, lazy delete, clean)
     seeders/                     # Seed dữ liệu khởi tạo (DataUnitsSeeder, UserSeeder)
     services/                    # Các service hạ tầng dùng chung (Cross-cutting infrastructure)
@@ -265,6 +267,16 @@ _backend/
   - [ ] **Wiring `realtimeClient` tại nơi tạo `BlocProvider`:** Bloc global ở `lib/main.dart` truyền `realtimeClient: widget.realtimeClient`; Bloc tạo cục bộ theo tab/route (`LandlordScreen`, `app_router.dart`,...) **bắt buộc** truyền `realtimeClient: realtimeClientOf(context)` (không để trống `XxxBloc()` vì param nullable sẽ âm thầm không lắng nghe socket).
   - [ ] Truyền `shouldHandle: (e) => e.workspaceId == activeWorkspaceId` cho các module con thuộc workspace để không refetch nhầm workspace khác.
   - [ ] Hủy mọi subscription/timer tự tạo thêm trong `close()`.
+
+### 3.13 Đăng tin cho thuê (`listing`)
+Đặc tả đầy đủ: `docs/listing-plan.md`. Các quy tắc phải giữ khi sửa module này hoặc module phòng:
+- **Dữ liệu:** tiêu đề, mô tả, ảnh, giá, cọc lưu riêng trong tin, không ghi ngược về phòng. Diện tích, tiện nghi, phí dịch vụ, thông tin khu trọ luôn đọc trực tiếp từ phòng / workspace.
+- **`ListingDetailDto` là phần công khai:** dựng bằng danh sách field cho phép, không trả thẳng entity. Không được có `userId`, email, mã phòng, `createdBy` / `updatedBy`, ghi chú phí.
+- **Trạng thái:** `draft → published` qua `PUT /:id`; `published ↔ hidden` qua `PATCH /:id/status`. Tin đã đăng không quay về nháp. Trạng thái hiển thị (`displayState`) tính lúc đọc, không lưu DB.
+- **Ảnh:** lưu ở `listings/<workspaceId>` (không chứa email), luôn là bản copy, không dùng chung file với ảnh phòng (`ImageService.prepareListingImages`).
+- **Đẩy tin:** chỉ khi `displayState = visible` (không thì `409`) và đã qua `LISTING_PUSH_COOLDOWN_HOURS` (không thì `429`). Điều kiện thời gian nằm trong câu `UPDATE`. Sửa tin không đổi `pushedAt`.
+- **Phòng kéo theo tin:** `RoomService` xoá phòng thì xoá tin và ảnh của tin; sửa phòng đang có tin thì emit `bulk_changed` cho `listing`. `RoomService` chỉ inject `ListingRepository`, không inject `ListingService` (tránh phụ thuộc vòng).
+- **Mobile:** `ListingDetailView` là widget duy nhất vẽ nội dung tin, dùng chung cho Xem trước và Trang chủ sau này. `ListingFormScreen` dùng chung cho tạo và sửa (có `listingId` là sửa).
 
 ## 4. Flutter (root `lib/`)
 

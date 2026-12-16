@@ -14,6 +14,7 @@ abstract class IImageUploadRepository {
   Future<List<ImageModel>> uploadImages(
     List<File> files, {
     String? workspaceId,
+    String? scope,
     ProgressCallback? onSendProgress,
   });
 }
@@ -52,11 +53,13 @@ class GeneralRepository implements IGeneralRepository, IImageUploadRepository {
   Future<List<ImageModel>> uploadImages(
     List<File> files, {
     String? workspaceId,
+    String? scope,
     ProgressCallback? onSendProgress,
   }) async {
     final response = await _remoteDataSource.uploadImages(
       files,
       workspaceId: workspaceId,
+      scope: scope,
       onSendProgress: onSendProgress,
     );
 

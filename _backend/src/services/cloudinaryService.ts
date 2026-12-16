@@ -183,9 +183,11 @@ export class CloudinaryService {
   /**
    * Nhân bản 1 ảnh đã có sang tên mới trong cùng thư mục gốc của ảnh
    * (dùng cơ chế remote upload của Cloudinary) và trả về record ảnh mới.
+   * Truyền `targetSubFolder` để lưu bản sao sang thư mục khác.
    */
   public async duplicateImage(
     sourcePath: string,
+    targetSubFolder?: string,
   ): Promise<CloudinaryUploadResult> {
     this.ensureConfigured();
 
@@ -194,7 +196,7 @@ export class CloudinaryService {
       throw AppError.internal(t("upload.uploadFailed"));
     }
 
-    const folder = this.resolveFolderFromPath(sourcePath);
+    const folder = targetSubFolder ?? this.resolveFolderFromPath(sourcePath);
     const targetFolder = folder
       ? `${this.baseFolder}/${folder}`
       : this.baseFolder;

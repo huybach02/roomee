@@ -59,6 +59,34 @@ export enum AmenityCategory {
   SURROUNDING = "surrounding", // Xung quanh
 }
 
+export enum ListingStatus {
+  DRAFT = "draft", // Nháp
+  PUBLISHED = "published", // Đang đăng
+  HIDDEN = "hidden", // Đã ẩn
+}
+
+export enum ListingGenderPreference {
+  ANY = "any", // Không yêu cầu
+  MALE = "male", // Chỉ nam
+  FEMALE = "female", // Chỉ nữ
+}
+
+export enum ListingDisplayState {
+  VISIBLE = "visible", // Đang hiển thị
+  DRAFT = "draft", // Nháp
+  HIDDEN = "hidden", // Đã ẩn
+  ROOM_UNAVAILABLE = "room_unavailable", // Phòng chưa trống và không có ngày trống hợp lệ
+  ROOM_INACTIVE = "room_inactive", // Phòng ngưng sử dụng
+  WORKSPACE_INACTIVE = "workspace_inactive", // Khu trọ ngưng hoạt động
+}
+
+export const LISTING_TITLE_MAX_LENGTH = 150;
+export const LISTING_DESCRIPTION_MAX_LENGTH = 2000;
+export const LISTING_PRICE_MAX = 1_000_000_000;
+export const LISTING_MIN_LEASE_MONTHS_MAX = 60;
+/** Khoảng cách tối thiểu giữa 2 lần đẩy tin. */
+export const LISTING_PUSH_COOLDOWN_HOURS = 24;
+
 /**
  * Nguồn sự thật duy nhất: kiểu tính nào cần đơn vị.
  * Hợp đồng dữ liệu với module hóa đơn (số lượng lấy từ đâu):
@@ -495,6 +523,7 @@ export enum ImageStatus {
 export enum ImageEntityType {
   WORKSPACE = "workspace",
   ROOM = "room",
+  LISTING = "listing",
 }
 
 export const UPLOAD_MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024; // 20MB mỗi ảnh

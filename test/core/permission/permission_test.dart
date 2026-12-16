@@ -331,7 +331,27 @@ void main() {
 
       expect(find.text(t('sidebarRooms')), findsOneWidget);
       expect(find.text(t('sidebarStaff')), findsNothing);
+      expect(find.text(t('sidebarListings')), findsNothing);
       expect(find.text(t('roles')), findsNothing);
+    });
+
+    testWidgets('nhân sự có listing.view → thấy mục Đăng tin', (tester) async {
+      final cubit = cubitWith(const [
+        WorkspacePermission(
+          workspaceId: 'ws-X',
+          permissions: {Perm.listingView},
+        ),
+      ]);
+      addTearDown(cubit.close);
+
+      await tester.pumpWidget(
+        _app(permissionCubit: cubit, child: const LandlordScreen()),
+      );
+      await tester.pumpAndSettle();
+      await openSidebar(tester);
+
+      expect(find.text(t('sidebarListings')), findsOneWidget);
+      expect(find.text(t('sidebarRooms')), findsNothing);
     });
 
     testWidgets('nhân sự chưa có quyền → chỉ Thống kê + thông báo', (
@@ -373,6 +393,7 @@ void main() {
 
       expect(find.text(t('sidebarRooms')), findsOneWidget);
       expect(find.text(t('sidebarStaff')), findsOneWidget);
+      expect(find.text(t('sidebarListings')), findsOneWidget);
       expect(find.text(t('roles')), findsOneWidget);
       expect(find.text(t('noPermissionInWorkspace')), findsNothing);
     });

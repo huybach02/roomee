@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ImageEntityType } from "../../utils/constanst.js";
 import { ruleValidates } from "../../utils/ruleValidate.js";
 
 export const provinceIdParamSchema = z.object({
@@ -10,8 +11,14 @@ export const provinceIdParamSchema = z.object({
 
 export type ProvinceIdParam = z.infer<typeof provinceIdParamSchema>;
 
-export const uploadImagesBodySchema = z.object({
-  workspaceId: ruleValidates.uuidRule("workspaceId").optional(),
-});
+export const uploadImagesBodySchema = z
+  .object({
+    workspaceId: ruleValidates.uuidRule("workspaceId").optional(),
+    scope: z.literal(ImageEntityType.LISTING).optional(),
+  })
+  .refine((body) => !body.scope || body.workspaceId, {
+    path: ["workspaceId"],
+    message: "workspaceId is required",
+  });
 
 export type UploadImagesBody = z.infer<typeof uploadImagesBodySchema>;

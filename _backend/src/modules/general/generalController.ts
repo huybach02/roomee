@@ -78,6 +78,7 @@ export class GeneralController {
 
     const parsed = uploadImagesBodySchema.safeParse({
       workspaceId: rawWorkspaceId,
+      scope: req.body?.scope,
     });
     if (!parsed.success) {
       const errors = parsed.error.issues.map((issue) => ({
@@ -96,6 +97,7 @@ export class GeneralController {
         userEmail: req.user?.email,
         userRole: req.user?.role,
         workspaceId: parsed.data.workspaceId,
+        scope: parsed.data.scope,
       });
       CustomResponse.success(res, uploaded, t("upload.success"), 201);
     } catch (error) {
