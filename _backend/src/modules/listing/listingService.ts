@@ -387,13 +387,49 @@ export class ListingService {
     return { room: this.toRoomDto(room), detail };
   }
 
+  /** Điều kiện bắt buộc để tin được đăng; tin nháp không cần. */
+  private ensurePublishable(
+    content: Pick<
+      ListingContent,
+      "title" | "description" | "rentPrice" | "availableFrom"
+    >,
+    imageCount: number,
+    room: Room,
+  ): void {
+    const errors: { field: string; message: string }[] = [];
+    const addError = (field: string, key: string) =>
+      errors.push({ field, message: t(`listing.${key}`) });
+
+    if (room.status === RoomStatus.INACTIVE) addError("roomId", "roomInactive");
+    if (!content.title) addError("title", "titleRequired");
+    if (!content.description) addError("description", "descriptionRequired");
+    if (content.rentPrice <= 0) addError("rentPrice", "rentPriceRequired");
+    if (imageCount === 0) addError("images", "imageRequired");
+
+    const isRoomNotVacant =
+      room.status === RoomStatus.OCCUPIED ||
+      room.status === RoomStatus.MAINTENANCE;
+    if (
+      isRoomNotVacant &&
+      (!content.availableFrom || content.availableFrom < todayInVietnam())
+    ) {
+      addError("availableFrom", "availableFromRequired");
+    }
+
+    if (errors.length > 0) {
+      throw AppError.badRequest(errors[0].message, errors);
+    }
+  }
+
   public async createListing(
     workspaceId: string,
+    userId: string,
     dto: CreateListingDto,
   ): Promise<ListingItemDto> {
-    const [room, workspace] = await Promise.all([
+    const [room, workspace, isRoomListed] = await Promise.all([
       this.roomRepository.findByIdAndWorkspace(dto.roomId, workspaceId),
       this.workspaceRepository.findOneBy({ id: workspaceId }),
+      this.listingRepository.existsBy({ roomId: dto.roomId }),
     ]);
     if (!workspace) {
       throw AppError.notFound(t("workspace.notFound"));
@@ -402,6 +438,12 @@ export class ListingService {
       throw AppError.notFound(t("room.notFound"));
     }
 
+    const roomAlreadyListed = () =>
+      AppError.conflict(t("listing.roomAlreadyListed", { code: room.code }));
+    if (isRoomListed) throw roomAlreadyListed();
+
+    const isPublished = dto.status === ListingStatus.PUBLISHED;
+    const now = isPublished ? new Date() : null;
     const listing = this.listingRepository.create({
       workspaceId,
       roomId: room.id,
@@ -413,18 +455,38 @@ export class ListingService {
       minLeaseMonths: dto.minLeaseMonths ?? null,
       genderPreference: dto.genderPreference,
       status: dto.status,
-      publishedAt: null,
-      pushedAt: null,
+      publishedAt: now,
+      pushedAt: now,
+    });
+    if (isPublished) {
+      this.ensurePublishable(listing, dto.images.length, room);
+    }
+
+    const imagePaths = await this.imageService.prepareListingImages({
+      paths: dto.images,
+      roomId: room.id,
+      workspaceId,
+      userId,
     });
 
     try {
       await this.listingRepository.save(listing);
     } catch (error) {
-      if (isRoomAlreadyListedError(error)) {
-        throw AppError.conflict(
-          t("listing.roomAlreadyListed", { code: room.code }),
-        );
-      }
+      if (isRoomAlreadyListedError(error)) throw roomAlreadyListed();
+      throw error;
+    }
+
+    let images: ImageDto[];
+    try {
+      images = await this.imageService.syncImages({
+        entityType: ImageEntityType.LISTING,
+        entityId: listing.id,
+        paths: imagePaths,
+        userId,
+        workspaceId,
+      });
+    } catch (error) {
+      await this.listingRepository.remove(listing);
       throw error;
     }
 
@@ -437,6 +499,6 @@ export class ListingService {
     });
 
     listing.room = room;
-    return this.toItemDto(listing, workspace, []);
+    return this.toItemDto(listing, workspace, images);
   }
 }

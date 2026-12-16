@@ -653,6 +653,42 @@ void main() {
     expect(find.text('0/5 ảnh'), findsOneWidget);
   });
 
+  testWidgets('AppImagePicker: đặt ảnh bìa đưa ảnh lên đầu, mặc định tắt', (
+    WidgetTester tester,
+  ) async {
+    List<ImageModel> latest = const [];
+
+    Widget build({required bool allowSetCover}) => MaterialApp(
+      home: Scaffold(
+        body: AppImagePicker(
+          key: ValueKey(allowSetCover),
+          isMultiple: true,
+          allowSetCover: allowSetCover,
+          initialImages: const [
+            ImageModel(path: 'a.jpg', url: 'https://example.com/a.jpg'),
+            ImageModel(path: 'b.jpg', url: 'https://example.com/b.jpg'),
+            ImageModel(path: 'c.jpg', url: 'https://example.com/c.jpg'),
+          ],
+          onImagesChanged: (images) => latest = images,
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(build(allowSetCover: false));
+    expect(find.text(t('imagePickerCover')), findsNothing);
+    expect(find.byTooltip(t('imagePickerSetCover')), findsNothing);
+
+    await tester.pumpWidget(build(allowSetCover: true));
+    expect(find.text(t('imagePickerCover')), findsOneWidget);
+    expect(find.byTooltip(t('imagePickerSetCover')), findsNWidgets(2));
+
+    await tester.tap(find.byTooltip(t('imagePickerSetCover')).last);
+    await tester.pump();
+    expect(latest.map((i) => i.path), ['c.jpg', 'a.jpg', 'b.jpg']);
+    expect(latest.first.url, 'https://example.com/c.jpg');
+    expect(find.text(t('imagePickerCover')), findsOneWidget);
+  });
+
   test('WorkspaceModel parses and serializes images list', () {
     final model = WorkspaceModel.fromJson({
       'id': 'ws-1',

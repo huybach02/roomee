@@ -6,6 +6,7 @@ import {
   CloudinaryService,
   type CloudinaryUploadResult,
 } from "./cloudinaryService.js";
+import { PermissionService } from "./permissionService.js";
 import { AppError } from "../utils/appError.js";
 import { t } from "../utils/i18n.js";
 import {
@@ -27,6 +28,7 @@ export interface UploadTempImagesOptions {
   userEmail?: string;
   userRole?: string;
   workspaceId?: string;
+  scope?: ImageEntityType.LISTING;
 }
 
 export interface SyncImagesParams {
@@ -43,6 +45,11 @@ function sanitizeWorkspaceSegment(code: string, workspaceId: string): string {
     .toUpperCase()
     .replace(/[^A-Z0-9_-]/g, "");
   return cleanCode ? `${cleanCode}_${workspaceId}` : workspaceId;
+}
+
+/** Ảnh tin đăng sẽ hiển thị công khai nên thư mục không được chứa email. */
+function listingImageFolder(workspaceId: string): string {
+  return `listings/${workspaceId}`;
 }
 
 function sanitizeEmailSegment(email: string | undefined, fallbackUserId: string): string {
@@ -106,6 +113,7 @@ export class ImageService {
     private imageRepository: ImageRepository,
     private workspaceRepository: WorkspaceRepository,
     private cloudinaryService: CloudinaryService,
+    private permissionService: PermissionService,
   ) {}
 
   public toDto(image: Image): ImageDto {
@@ -136,9 +144,16 @@ export class ImageService {
       }
       if (
         options.userRole !== UserRole.ADMIN &&
-        workspace.userId !== userId
+        (await this.permissionService.getWorkspacePermissions(
+          userId,
+          workspace.id,
+        )) === null
       ) {
         throw AppError.forbidden(t("workspace.forbidden"));
+      }
+
+      if (options.scope === ImageEntityType.LISTING) {
+        return listingImageFolder(workspace.id);
       }
 
       const landlordSegment = sanitizeEmailSegment(
@@ -159,6 +174,7 @@ export class ImageService {
    * Upload 1 hoặc nhiều ảnh tạm lên Cloudinary theo cấu trúc:
    * `<landlordEmail>/<WORKSPACE_CODE>_<UUID>/<uploaderEmail>` (thêm tiền tố `landlord_` nếu người upload là landlord)
    * bên trong folder gốc của project và lưu record `temp` vào DB.
+   * Riêng `scope = listing` lưu vào `listings/<workspaceId>`.
    */
   public async uploadTempImages(
     files: Express.Multer.File[],
@@ -435,6 +451,89 @@ export class ImageService {
       );
       throw error;
     }
+  }
+
+  /**
+   * Chuẩn bị ảnh cho tin đăng: ảnh của phòng (và ảnh temp nằm ngoài thư mục tin đăng) được copy
+   * sang `listings/<workspaceId>` thành ảnh `temp` mới. Trả về path theo đúng thứ tự đầu vào.
+   */
+  public async prepareListingImages({
+    paths,
+    roomId,
+    workspaceId,
+    userId,
+  }: {
+    paths: string[];
+    roomId: string;
+    workspaceId: string;
+    userId: string;
+  }): Promise<string[]> {
+    const uniquePaths = Array.from(new Set(paths));
+    const foundImages =
+      await this.imageRepository.findAvailableByPaths(uniquePaths);
+    const foundByPath = new Map(foundImages.map((img) => [img.path, img]));
+
+    const images = uniquePaths.map((path) => {
+      const image = foundByPath.get(path);
+      const isOwnTemp =
+        image?.status === ImageStatus.TEMP && image.createdBy === userId;
+      const isRoomImage =
+        image?.status === ImageStatus.ACTIVE &&
+        image.entityType === ImageEntityType.ROOM &&
+        image.entityId === roomId;
+
+      if (!image || (!isOwnTemp && !isRoomImage)) {
+        throw AppError.badRequest(t("upload.invalidImagePath"));
+      }
+      return image;
+    });
+
+    const folder = listingImageFolder(workspaceId);
+    const toCopy = images.filter(
+      (image) => !image.publicId.includes(`/${folder}/`),
+    );
+    if (toCopy.length === 0) return uniquePaths;
+
+    const results = await Promise.allSettled(
+      toCopy.map((image) =>
+        this.cloudinaryService.duplicateImage(image.path, folder),
+      ),
+    );
+    const copies = results.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
+    );
+
+    try {
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed) throw failed.reason;
+
+      await this.imageRepository.save(
+        copies.map((copy, index) =>
+          this.imageRepository.create({
+            entityType: null,
+            entityId: null,
+            path: copy.path,
+            publicId: copy.publicId,
+            sortOrder: index,
+            status: ImageStatus.TEMP,
+            mimeType: toCopy[index].mimeType,
+            size: copy.bytes || toCopy[index].size,
+            createdBy: userId,
+            updatedBy: userId,
+          }),
+        ),
+      );
+    } catch (error) {
+      await this.cloudinaryService.deleteManyByPublicIds(
+        copies.map((copy) => copy.publicId),
+      );
+      throw error;
+    }
+
+    const copiedPaths = new Map(
+      toCopy.map((image, index) => [image.path, copies[index].path]),
+    );
+    return uniquePaths.map((path) => copiedPaths.get(path) ?? path);
   }
 
   /**

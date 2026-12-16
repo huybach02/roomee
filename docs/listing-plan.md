@@ -2,7 +2,7 @@
 
 > Phạm vi: chủ trọ / nhân sự quản lý tin đăng cho thuê phòng trong từng workspace (khu trọ): tạo từ dữ liệu phòng có sẵn, xem trước, đăng, sửa, ẩn, đẩy tin, xoá. Chưa hiển thị tin ở Trang chủ, nhưng dữ liệu và màn chi tiết phải sẵn sàng để Trang chủ dùng lại.
 >
-> Trạng thái: 🚧 **Đã duyệt. Cụm 1–2 code xong, chờ review / test.** Cụm 3–6 chưa làm.
+> Trạng thái: 🚧 **Đã duyệt. Cụm 1–3 code xong, chờ review / test.** Cụm 4–6 chưa làm.
 >
 > 👉 **Làm việc theo mục 6**: 6 cụm, mỗi cụm gồm cả Backend + Mobile, chạy và test được ngay trên app. Mục 1–5 là đặc tả để tra cứu.
 
@@ -460,8 +460,6 @@ FORM                              XEM TRƯỚC
 - [x] Giá dùng `ThousandsSeparatorInputFormatter` và `parseGroupedInt`.
 - [x] Nút tạo tin ở danh sách và trạng thái trống, lọc theo `listing.create`.
 
-> Ở cụm này "Lưu nháp" là nút chính ở cuối màn hình. Cụm 3 chuyển nó lên app bar khi có nút "Đăng tin".
-
 **Nghiệm thu**
 
 - [ ] Mới mở form chỉ thấy ô chọn phòng; chọn xong thì các field được fill đúng.
@@ -475,18 +473,18 @@ FORM                              XEM TRƯỚC
 
 **Backend**
 
-- [ ] `ImageService.resolveUploadFolder`: đổi kiểm tra "là chủ workspace" thành "có quyền truy cập workspace" qua `PermissionService.getWorkspacePermissions`.
-- [ ] `POST /general/upload` nhận `scope`.
-- [ ] `CloudinaryService.duplicateImage` nhận thêm thư mục đích (không truyền thì giữ hành vi cũ).
-- [ ] Copy ảnh phòng thành ảnh `temp` của tin (mục 4.5).
-- [ ] `POST /listings` nhận `images` và `status = published`; kiểm tra điều kiện đăng (mục 4.2); đặt `publishedAt`, `pushedAt`.
+- [x] `ImageService.resolveUploadFolder`: đổi kiểm tra "là chủ workspace" thành "có quyền truy cập workspace" qua `PermissionService.getWorkspacePermissions`.
+- [x] `POST /general/upload` nhận `scope`.
+- [x] `CloudinaryService.duplicateImage` nhận thêm thư mục đích (không truyền thì giữ hành vi cũ).
+- [x] Copy ảnh phòng thành ảnh `temp` của tin (mục 4.5).
+- [x] `POST /listings` nhận `images` và `status = published`; kiểm tra điều kiện đăng (mục 4.2); đặt `publishedAt`, `pushedAt`.
 
 **Mobile**
 
-- [ ] `AppImagePicker`: thêm tuỳ chọn "Đặt làm ảnh bìa" và callback trả `List<ImageModel>`. Cả hai mặc định tắt để form phòng và workspace không đổi.
-- [ ] Form: khối ảnh fill sẵn ảnh phòng, upload qua `customUploader` với `scope: listing`.
-- [ ] Nút "Đăng tin" với validate đầy đủ; "Lưu nháp" trên app bar.
-- [ ] Card hiện ảnh bìa và trạng thái.
+- [x] `AppImagePicker`: thêm tuỳ chọn "Đặt làm ảnh bìa" và callback trả `List<ImageModel>`. Cả hai mặc định tắt để form phòng và workspace không đổi.
+- [x] Form: khối ảnh fill sẵn ảnh phòng, upload qua `customUploader` với `scope: listing`.
+- [x] Nút "Đăng tin" với validate đầy đủ; "Lưu nháp" trên app bar.
+- [x] Card hiện ảnh bìa và trạng thái.
 
 > Ở cụm này chỉ đăng được khi **tạo mới**. Mở lại nháp đã lưu để đăng cần form sửa, làm ở cụm 5.
 

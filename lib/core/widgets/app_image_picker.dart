@@ -45,7 +45,11 @@ class AppImagePicker extends StatefulWidget {
   final String? labelText;
   final String? helperText;
   final bool enabled;
+
+  /// Cho chọn ảnh bìa (ảnh đầu tiên) khi [isMultiple].
+  final bool allowSetCover;
   final ValueChanged<List<String>>? onChanged;
+  final ValueChanged<List<ImageModel>>? onImagesChanged;
   final ValueChanged<bool>? onUploadingChanged;
   final ImageUploadFn? customUploader;
   final ImagePicker? imagePicker;
@@ -59,7 +63,9 @@ class AppImagePicker extends StatefulWidget {
     this.labelText,
     this.helperText,
     this.enabled = true,
+    this.allowSetCover = false,
     this.onChanged,
+    this.onImagesChanged,
     this.onUploadingChanged,
     this.customUploader,
     this.imagePicker,
@@ -163,11 +169,18 @@ class _AppImagePickerState extends State<AppImagePicker> {
   }
 
   void _emitChanges() {
-    final paths = _slots
-        .where((s) => s.isDone)
-        .map((s) => s.path!)
-        .toList(growable: false);
-    widget.onChanged?.call(paths);
+    final doneSlots = _slots.where((s) => s.isDone);
+    widget.onChanged?.call(
+      doneSlots.map((s) => s.path!).toList(growable: false),
+    );
+    widget.onImagesChanged?.call([
+      for (final (index, slot) in doneSlots.indexed)
+        ImageModel(
+          path: slot.path!,
+          url: slot.url ?? '',
+          sortOrder: index,
+        ),
+    ]);
 
     final isUploading = _slots.any((s) => s.isUploading);
     if (isUploading != _lastUploadingState) {
@@ -392,6 +405,15 @@ class _AppImagePickerState extends State<AppImagePicker> {
     _emitChanges();
   }
 
+  void _setCover(_ImageSlot slot) {
+    setState(() {
+      _slots
+        ..remove(slot)
+        ..insert(0, slot);
+    });
+    _emitChanges();
+  }
+
   Widget _buildImageContent(_ImageSlot slot) {
     if (slot.localFile != null) {
       return Image.file(
@@ -512,6 +534,56 @@ class _AppImagePickerState extends State<AppImagePicker> {
             Icons.close,
             size: 15,
             color: DefaultColors.white,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCoverControl(_ImageSlot slot) {
+    if (slot == _slots.firstWhere((s) => s.isDone)) {
+      return Positioned(
+        left: 6,
+        bottom: 6,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: DefaultColors.secondary,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            t('imagePickerCover'),
+            style: const TextStyle(
+              color: DefaultColors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+    if (!widget.enabled) return const SizedBox.shrink();
+
+    return Positioned(
+      left: 6,
+      bottom: 6,
+      child: Tooltip(
+        message: t('imagePickerSetCover'),
+        child: GestureDetector(
+          onTap: () => _setCover(slot),
+          child: Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.65),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: const Icon(
+              Icons.star_border_rounded,
+              size: 18,
+              color: DefaultColors.white,
+            ),
           ),
         ),
       ),
@@ -660,6 +732,8 @@ class _AppImagePickerState extends State<AppImagePicker> {
                     ),
                     _buildSlotOverlay(slot),
                     _buildRemoveButton(slot),
+                    if (widget.allowSetCover && slot.isDone)
+                      _buildCoverControl(slot),
                   ],
                 ),
               ),

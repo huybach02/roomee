@@ -19,9 +19,11 @@ import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_date_picker_field.dart';
 import 'package:roomee/core/widgets/app_dropdown_field.dart';
 import 'package:roomee/core/widgets/app_icon_picker.dart';
+import 'package:roomee/core/widgets/app_image_picker.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/core/widgets/app_segmented_select.dart';
 import 'package:roomee/core/widgets/app_text_field.dart';
+import 'package:roomee/features/general/data/general_repository.dart';
 import 'package:roomee/features/listing/data/listing_repository.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
 import 'package:roomee/features/room/data/room_repository.dart';
@@ -33,12 +35,14 @@ class ListingFormScreen extends StatefulWidget {
   final String workspaceId;
   final IListingRepository? listingRepository;
   final IRoomRepository? roomRepository;
+  final IImageUploadRepository? imageUploadRepository;
 
   const ListingFormScreen({
     super.key,
     required this.workspaceId,
     this.listingRepository,
     this.roomRepository,
+    this.imageUploadRepository,
   });
 
   @override
@@ -48,6 +52,8 @@ class ListingFormScreen extends StatefulWidget {
 class _ListingFormScreenState extends State<ListingFormScreen> {
   late final IListingRepository _listingRepository =
       widget.listingRepository ?? ListingRepository();
+  late final IImageUploadRepository _imageUploadRepository =
+      widget.imageUploadRepository ?? GeneralRepository();
 
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _titleController = TextEditingController();
@@ -59,6 +65,11 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
   DateTime? _availableFrom;
   ListingGenderPreference _gender = ListingGenderPreference.any;
 
+  List<ImageModel> _images = const [];
+  bool _isUploadingImages = false;
+
+  int _imagePickerVersion = 0;
+
   List<ListingRoomOptionModel> _rooms = const [];
   String? _selectedRoomId;
 
@@ -68,6 +79,8 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
   bool _isFetching = false;
   bool _roomsFailed = false;
   bool _sourceFailed = false;
+
+  bool _isPublishing = false;
   AutovalidateMode _autovalidateMode = AutovalidateMode.disabled;
 
   @override
@@ -150,6 +163,8 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
         _source = source;
         _availableFrom = detail.availableFrom;
         _gender = detail.genderPreference;
+        _resetImages(detail.images);
+        _isPublishing = false;
         _autovalidateMode = AutovalidateMode.disabled;
         _isFetching = false;
       });
@@ -160,6 +175,12 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
         _isFetching = false;
       });
     }
+  }
+
+  void _resetImages(List<ImageModel> images) {
+    _images = images;
+    _isUploadingImages = false;
+    _imagePickerVersion++;
   }
 
   Future<void> _editRoom() async {
@@ -183,7 +204,17 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
         _listingRepository.getRoomSource(widget.workspaceId, roomId),
       ).wait;
       if (!mounted) return;
+      final currentPaths = source.detail.images.map((i) => i.path).toSet();
+      final removedPaths = _source!.detail.images
+          .map((i) => i.path)
+          .where((path) => !currentPaths.contains(path))
+          .toSet();
       setState(() {
+        if (_images.any((i) => removedPaths.contains(i.path))) {
+          _resetImages(
+            _images.where((i) => !removedPaths.contains(i.path)).toList(),
+          );
+        }
         _rooms = rooms;
         _source = source;
         _isFetching = false;
@@ -206,11 +237,19 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
     });
   }
 
-  void _saveDraft() {
-    if (!(_formKey.currentState?.validate() ?? false)) {
+  void _submit(ListingStatus status) {
+    if (_isUploadingImages) {
+      AppNotification.showWarning(context, t('imagePickerWaitingUpload'));
+      return;
+    }
+
+    setState(() => _isPublishing = status == ListingStatus.published);
+    final isFormValid = _formKey.currentState?.validate() ?? false;
+    if (!isFormValid || (_isPublishing && _images.isEmpty)) {
       setState(() {
         _autovalidateMode = AutovalidateMode.onUserInteraction;
       });
+      AppNotification.showWarning(context, t('listingFormInvalid'));
       return;
     }
 
@@ -236,7 +275,8 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                 ),
           'minLeaseMonths': int.tryParse(_minLeaseController.text.trim()),
           'genderPreference': _gender.value,
-          'status': ListingStatus.draft.value,
+          'images': _images.map((image) => image.path).toList(),
+          'status': status.value,
         },
       ),
     );
@@ -322,6 +362,40 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
     );
   }
 
+  Widget _buildImagePicker() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AppImagePicker(
+          key: ValueKey(_imagePickerVersion),
+          isMultiple: true,
+          maxImages: 10,
+          allowSetCover: true,
+          initialImages: _images,
+          labelText: t('fields.listingImages'),
+          helperText: t('fields.listingImagesHint', {'max': '10'}),
+          customUploader: (files) => _imageUploadRepository.uploadImages(
+            files,
+            workspaceId: widget.workspaceId,
+            scope: 'listing',
+          ),
+          onImagesChanged: (images) => setState(() => _images = images),
+          onUploadingChanged: (isUploading) => _isUploadingImages = isUploading,
+        ),
+        if (_isPublishing && _images.isEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            t('validateErrors.listingImageRequired'),
+            style: const TextStyle(
+              fontSize: FontSizes.small,
+              color: DefaultColors.danger,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   List<Widget> _buildEditableFields(ListingRoomSourceModel source) {
     final roomStatus = source.room.status;
     final isRoomNotVacant =
@@ -329,6 +403,8 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
         roomStatus == RoomStatus.maintenance;
 
     return [
+      _buildImagePicker(),
+      const SizedBox(height: 20),
       AppTextField(
         controller: _titleController,
         textInputAction: TextInputAction.next,
@@ -338,7 +414,8 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
           Icons.title_rounded,
           color: DefaultColors.textSecondary,
         ),
-        validator: FieldRules.listingTitle(),
+        validator: (value) =>
+            FieldRules.listingTitle(required: _isPublishing)(value),
       ),
       const SizedBox(height: 20),
       AppTextField(
@@ -352,7 +429,8 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
           Icons.notes_outlined,
           color: DefaultColors.textSecondary,
         ),
-        validator: FieldRules.listingDescription(),
+        validator: (value) =>
+            FieldRules.listingDescription(required: _isPublishing)(value),
       ),
       const SizedBox(height: 20),
       Row(
@@ -370,7 +448,8 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                 Icons.payments_outlined,
                 color: DefaultColors.textSecondary,
               ),
-              validator: FieldRules.listingPrice(),
+              validator: (value) =>
+                  FieldRules.listingPrice(required: _isPublishing)(value),
               onChanged: (_) => setState(() {}),
             ),
           ),
@@ -421,6 +500,9 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                 onPressed: () => setState(() => _availableFrom = null),
               ),
         onDateSelected: (date) => setState(() => _availableFrom = date),
+        validator: (value) => _isPublishing && isRoomNotVacant
+            ? Validators.required()(value)
+            : null,
       ),
       const SizedBox(height: 20),
       AppTextField(
@@ -739,7 +821,14 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
     return BlocConsumer<ListingBloc, ListingState>(
       listener: (context, state) {
         if (state is ListingCreateSuccess) {
-          AppNotification.showSuccess(context, t('listingDraftSaved'));
+          AppNotification.showSuccess(
+            context,
+            t(
+              state.listing.status == ListingStatus.published
+                  ? 'listingPublished'
+                  : 'listingDraftSaved',
+            ),
+          );
           context.pop(true);
         } else if (state is ListingFailure) {
           AppNotification.showError(context, state.message);
@@ -768,6 +857,20 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                   fontWeight: FontWeight.bold,
                 ),
               ),
+              actions: [
+                if (_source != null)
+                  TextButton(
+                    onPressed: () => _submit(ListingStatus.draft),
+                    child: Text(
+                      t('listingSaveDraft'),
+                      style: const TextStyle(
+                        fontSize: FontSizes.standard,
+                        fontWeight: FontWeight.w600,
+                        color: DefaultColors.secondary,
+                      ),
+                    ),
+                  ),
+              ],
             ),
             body: SafeArea(child: _buildBody()),
             bottomNavigationBar: _source == null
@@ -776,8 +879,8 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
                       child: AppButton(
-                        text: t('listingSaveDraft'),
-                        onPressed: _saveDraft,
+                        text: t('listingPublish'),
+                        onPressed: () => _submit(ListingStatus.published),
                       ),
                     ),
                   ),

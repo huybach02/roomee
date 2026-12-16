@@ -27,11 +27,16 @@ class GeneralRemoteDataSource extends BaseService {
   Future<ApiResponse<List<ImageModel>>> uploadImages(
     List<File> files, {
     String? workspaceId,
+    String? scope,
     ProgressCallback? onSendProgress,
   }) async {
     final formData = FormData();
     if (workspaceId != null && workspaceId.trim().isNotEmpty) {
       formData.fields.add(MapEntry('workspaceId', workspaceId.trim()));
+    }
+
+    if (scope != null) {
+      formData.fields.add(MapEntry('scope', scope));
     }
 
     for (final file in files) {

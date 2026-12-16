@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -13,6 +16,8 @@ import 'package:roomee/core/permission/permission_keys.dart';
 import 'package:roomee/core/permission/permission_route_guard.dart';
 import 'package:roomee/core/permission/workspace_permission.dart';
 import 'package:roomee/core/router/app_router.dart';
+import 'package:roomee/core/widgets/app_image_picker.dart';
+import 'package:roomee/features/general/data/general_repository.dart';
 import 'package:roomee/features/listing/data/listing_repository.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
 import 'package:roomee/features/listing/presentation/screens/list_listing_screen.dart';
@@ -38,6 +43,7 @@ Map<String, dynamic> _sourceJson({
   String status = 'available',
   int rentPrice = 3000000,
   double area = 25,
+  List<String> images = const ['room/a.jpg', 'room/b.jpg'],
 }) => {
   'room': {
     'id': 'r-$code',
@@ -56,7 +62,9 @@ Map<String, dynamic> _sourceJson({
     'minLeaseMonths': null,
     'genderPreference': 'any',
     'pushedAt': null,
-    'images': <dynamic>[],
+    'images': [
+      for (final path in images) {'path': path, 'url': 'https://x.test/$path'},
+    ],
     'room': {
       'floor': 1,
       'area': area,
@@ -161,10 +169,11 @@ class _FakeListingRepo implements IListingRepository {
   ) async {
     if (createError != null) throw createError!;
     created.add(data);
-    return const ListingModel(
+    return ListingModel(
       id: 'l-1',
       workspaceId: 'ws-1',
-      room: ListingRoomModel(id: 'r-P101', code: 'P101'),
+      room: const ListingRoomModel(id: 'r-P101', code: 'P101'),
+      status: ListingStatus.fromValue(data['status'] as String?),
     );
   }
 
@@ -194,6 +203,21 @@ class _FakeRoomRepo implements IRoomRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeUploadRepo implements IImageUploadRepository {
+  final List<(String?, String?)> calls = [];
+
+  @override
+  Future<List<ImageModel>> uploadImages(
+    List<File> files, {
+    String? workspaceId,
+    String? scope,
+    ProgressCallback? onSendProgress,
+  }) async {
+    calls.add((workspaceId, scope));
+    return const [];
+  }
+}
+
 /// Danh sách tin → push form, giống luồng thật trong app.
 Widget _buildApp(
   _FakeListingRepo repo, {
@@ -204,6 +228,7 @@ Widget _buildApp(
     Perm.roomEdit,
   },
   VoidCallback? onEditRoom,
+  _FakeUploadRepo? uploadRepo,
 }) {
   final router = GoRouter(
     redirect: permissionRedirect,
@@ -229,6 +254,7 @@ Widget _buildApp(
             workspaceId: 'ws-1',
             listingRepository: repo,
             roomRepository: _FakeRoomRepo(),
+            imageUploadRepository: uploadRepo ?? _FakeUploadRepo(),
           ),
         ),
       ),
@@ -300,6 +326,9 @@ Future<void> _pickRoom(WidgetTester tester, String label) async {
   await tester.tap(find.widgetWithText(ListTile, label));
   await tester.pumpAndSettle();
 }
+
+AppImagePicker _picker(WidgetTester tester) =>
+    tester.widget<AppImagePicker>(find.byType(AppImagePicker));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -382,10 +411,137 @@ void main() {
       'availableFrom': null,
       'minLeaseMonths': 6,
       'genderPreference': 'female',
+      'images': ['room/a.jpg', 'room/b.jpg'],
       'status': 'draft',
     });
     expect(find.byType(ListingFormScreen), findsNothing);
     expect(find.text(t('listingTotal', {'count': '1'})), findsOneWidget);
+  });
+
+  testWidgets('đăng tin: ảnh theo thứ tự đã chọn, ảnh bìa đứng đầu', (
+    tester,
+  ) async {
+    final repo = _FakeListingRepo();
+    await _openForm(tester, _buildApp(repo));
+    await _pickRoom(tester, 'P101 - Tầng 1');
+
+    await tester.tap(find.byTooltip(t('imagePickerSetCover')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('listingPublish')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(t('listingPublished')), findsOneWidget);
+    await tester.pumpAndSettle();
+
+    expect(repo.created.single['images'], ['room/b.jpg', 'room/a.jpg']);
+    expect(repo.created.single['status'], 'published');
+    expect(find.byType(ListingFormScreen), findsNothing);
+  });
+
+  testWidgets('thiếu điều kiện: không đăng được nhưng vẫn lưu nháp được', (
+    tester,
+  ) async {
+    final repo = _FakeListingRepo()
+      ..sources['r-P101'] = _sourceJson(code: 'P101', images: const []);
+    await _openForm(tester, _buildApp(repo));
+    await _pickRoom(tester, 'P101 - Tầng 1');
+    await tester.enterText(_field('fields.listingTitle'), '');
+    await tester.enterText(_field('fields.listingDescription'), '');
+    await tester.enterText(_field('fields.rentPrice'), '0');
+    expect(find.text(t('validateErrors.listingImageRequired')), findsNothing);
+
+    await tester.tap(find.text(t('listingPublish')));
+    await tester.pumpAndSettle();
+
+    expect(repo.created, isEmpty);
+    expect(find.text(t('validateErrors.fieldRequired')), findsNWidgets(2));
+    expect(find.text(t('validateErrors.listingPriceRequired')), findsOneWidget);
+    expect(find.text(t('validateErrors.listingImageRequired')), findsOneWidget);
+
+    await tester.tap(find.text(t('listingSaveDraft')));
+    await tester.pumpAndSettle();
+    expect(repo.created.single['status'], 'draft');
+    expect(repo.created.single['images'], isEmpty);
+  });
+
+  testWidgets('phòng đang có người thuê: đăng tin phải chọn ngày vào', (
+    tester,
+  ) async {
+    final repo = _FakeListingRepo();
+    await _openForm(tester, _buildApp(repo));
+    await _pickRoom(tester, 'P102 - Phòng góc');
+
+    await tester.tap(find.text(t('listingPublish')));
+    await tester.pumpAndSettle();
+    expect(repo.created, isEmpty);
+    expect(find.text(t('validateErrors.fieldRequired')), findsOneWidget);
+
+    await tester.tap(_field('fields.listingAvailableFrom'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('listingPublish')));
+    await tester.pumpAndSettle();
+    expect(repo.created.single['availableFrom'], isNotNull);
+  });
+
+  testWidgets('upload ảnh vào thư mục tin đăng; đang upload thì chưa cho lưu', (
+    tester,
+  ) async {
+    final repo = _FakeListingRepo();
+    final uploadRepo = _FakeUploadRepo();
+    await _openForm(tester, _buildApp(repo, uploadRepo: uploadRepo));
+    await _pickRoom(tester, 'P101 - Tầng 1');
+
+    await _picker(tester).customUploader!([]);
+    expect(uploadRepo.calls.single, ('ws-1', 'listing'));
+
+    _picker(tester).onUploadingChanged!(true);
+    for (final action in ['listingPublish', 'listingSaveDraft']) {
+      await tester.tap(find.text(t(action)));
+      await tester.pumpAndSettle();
+    }
+    expect(repo.created, isEmpty);
+
+    _picker(tester).onUploadingChanged!(false);
+    await tester.tap(find.text(t('listingPublish')));
+    await tester.pumpAndSettle();
+    expect(repo.created, hasLength(1));
+  });
+
+  testWidgets('gỡ ảnh khỏi phòng khi đang tạo tin: bỏ ảnh đó, giữ ảnh khác', (
+    tester,
+  ) async {
+    final repo = _FakeListingRepo();
+    await _openForm(
+      tester,
+      _buildApp(
+        repo,
+        onEditRoom: () => repo.sources['r-P101'] = _sourceJson(
+          code: 'P101',
+          images: const ['room/b.jpg'],
+        ),
+      ),
+    );
+    await _pickRoom(tester, 'P101 - Tầng 1');
+    _picker(tester).onImagesChanged!(const [
+      ImageModel(path: 'room/a.jpg', url: ''),
+      ImageModel(path: 'new/c.jpg', url: ''),
+      ImageModel(path: 'room/b.jpg', url: ''),
+    ]);
+
+    await tester.tap(find.byTooltip(t('listingEditRoomInfo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('lưu phòng'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(t('imagePickerCount', {'count': '2', 'max': '10'})),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text(t('listingPublish')));
+    await tester.pumpAndSettle();
+    expect(repo.created.single['images'], ['new/c.jpg', 'room/b.jpg']);
   });
 
   testWidgets('chọn ngày vào rồi xoá được', (tester) async {

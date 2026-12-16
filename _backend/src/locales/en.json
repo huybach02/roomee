@@ -123,6 +123,12 @@
   "listing": {
     "createSuccess": "Listing created successfully.",
     "roomAlreadyListed": "Room \"{code}\" already has a listing.",
+    "titleRequired": "Please enter the listing title.",
+    "descriptionRequired": "Please enter the listing description.",
+    "rentPriceRequired": "Rent must be greater than 0.",
+    "imageRequired": "A listing needs at least 1 image.",
+    "roomInactive": "This room is out of use and cannot be listed.",
+    "availableFromRequired": "This room is not vacant yet. Please choose a move-in date from today onwards.",
     "suggestedTitle": {
       "rentedRoom": "Room",
       "apartment": "Apartment",

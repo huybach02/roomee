@@ -71,6 +71,7 @@ export class ListingController {
       const { workspaceId } = listingWorkspaceParamSchema.parse(req.params);
       const listing = await this.listingService.createListing(
         workspaceId,
+        req.user?.sub as string,
         req.body as CreateListingDto,
       );
       CustomResponse.success(res, listing, t("listing.createSuccess"), 201);

@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/network.dart';
 
@@ -61,6 +62,7 @@ class ListingRemoteDataSource extends BaseService {
     return postData<ListingModel>(
       '/workspaces/$workspaceId/listings',
       data: data,
+      options: Options(receiveTimeout: const Duration(seconds: 60)),
       fromJsonT: (json) => ListingModel.fromJson(json as Map<String, dynamic>),
     );
   }

@@ -6,6 +6,7 @@ import {
   LISTING_TITLE_MAX_LENGTH,
   ListingGenderPreference,
   ListingStatus,
+  UPLOAD_MAX_FILES,
 } from "../../utils/constanst.js";
 import { ruleValidates } from "../../utils/ruleValidate.js";
 import { baseQuerySchema } from "../../utils/queryHelper.js";
@@ -41,8 +42,13 @@ export const createListingSchema = z.object({
   genderPreference: z
     .nativeEnum(ListingGenderPreference)
     .default(ListingGenderPreference.ANY),
-  // Cụm 2 chỉ tạo tin nháp; đăng tin cần ảnh nên mở ở cụm 3.
-  status: z.literal(ListingStatus.DRAFT).default(ListingStatus.DRAFT),
+  images: z
+    .array(ruleValidates.requiredString({ max: 500 }))
+    .max(UPLOAD_MAX_FILES)
+    .default([]),
+  status: z
+    .enum([ListingStatus.DRAFT, ListingStatus.PUBLISHED])
+    .default(ListingStatus.DRAFT),
 });
 
 export type CreateListingDto = z.infer<typeof createListingSchema>;

@@ -108,7 +108,9 @@
     "listingAvailableFromHint": "Chọn ngày",
     "listingMinLease": "Thuê tối thiểu (tháng)",
     "listingMinLeaseHint": "VD: 6",
-    "listingGender": "Đối tượng thuê"
+    "listingGender": "Đối tượng thuê",
+    "listingImages": "Hình ảnh",
+    "listingImagesHint": "Tối đa {max} ảnh. Bấm ngôi sao để chọn ảnh bìa."
   },
   "validateErrors": {
     "fieldRequired": "Vui lòng nhập trường này",
@@ -129,7 +131,9 @@
     "priceRequired": "Vui lòng nhập đơn giá",
     "priceOutOfRange": "Đơn giá phải trong khoảng 0 - 1.000.000.000",
     "amountOutOfRange": "Số tiền phải trong khoảng 0 - 1.000.000.000",
-    "minLeaseOutOfRange": "Nhập từ 1 đến {max} tháng"
+    "minLeaseOutOfRange": "Nhập từ 1 đến {max} tháng",
+    "listingPriceRequired": "Phải lớn hơn 0",
+    "listingImageRequired": "Cần ít nhất 1 ảnh để đăng tin"
   },
   "errors": {
     "noInternet": "Không có kết nối Internet. Vui lòng kiểm tra lại mạng.",
@@ -364,6 +368,8 @@
   "imagePickerMaxReached": "Bạn chỉ có thể chọn tối đa {max} ảnh",
   "imagePickerWaitingUpload": "Vui lòng chờ ảnh tải lên hoàn tất trước khi lưu",
   "imagePickerCount": "{count}/{max} ảnh",
+  "imagePickerCover": "Ảnh bìa",
+  "imagePickerSetCover": "Đặt làm ảnh bìa",
   "imagePickerSectionTitle": "Hình ảnh",
   "staffManagement": "Quản lý nhân sự",
   "staffManagementSubtitle": "Tạo và quản lý tài khoản nhân sự của khu trọ",
@@ -403,6 +409,9 @@
   "listingCreateTitle": "Tạo tin đăng",
   "listingSaveDraft": "Lưu nháp",
   "listingDraftSaved": "Đã lưu tin nháp.",
+  "listingPublish": "Đăng tin",
+  "listingPublished": "Đã đăng tin.",
+  "listingFormInvalid": "Vui lòng kiểm tra lại các mục báo lỗi.",
   "listingPickRoomGuide": "Chọn phòng để tự động điền thông tin vào tin đăng.",
   "listingNoRoom": "Không tìm thấy phòng nào",
   "listingRoomHasListing": "Đã có tin",

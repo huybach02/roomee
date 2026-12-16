@@ -108,7 +108,9 @@
     "listingAvailableFromHint": "Select a date",
     "listingMinLease": "Minimum lease (months)",
     "listingMinLeaseHint": "E.g. 6",
-    "listingGender": "Suitable for"
+    "listingGender": "Suitable for",
+    "listingImages": "Images",
+    "listingImagesHint": "Up to {max} images. Tap the star to choose the cover."
   },
   "validateErrors": {
     "fieldRequired": "This field is required",
@@ -129,7 +131,9 @@
     "priceRequired": "Please enter the unit price",
     "priceOutOfRange": "Unit price must be between 0 and 1,000,000,000",
     "amountOutOfRange": "Amount must be between 0 and 1,000,000,000",
-    "minLeaseOutOfRange": "Enter 1 to {max} months"
+    "minLeaseOutOfRange": "Enter 1 to {max} months",
+    "listingPriceRequired": "Must be over 0",
+    "listingImageRequired": "Add at least 1 image to publish"
   },
   "errors": {
     "noInternet": "No internet connection. Please check your network.",
@@ -364,6 +368,8 @@
   "imagePickerMaxReached": "You can select up to {max} images",
   "imagePickerWaitingUpload": "Please wait for image uploads to finish before saving",
   "imagePickerCount": "{count}/{max} images",
+  "imagePickerCover": "Cover",
+  "imagePickerSetCover": "Set as cover",
   "imagePickerSectionTitle": "Images",
   "staffManagement": "Staff management",
   "staffManagementSubtitle": "Create and manage staff accounts for this workspace",
@@ -403,6 +409,9 @@
   "listingCreateTitle": "New listing",
   "listingSaveDraft": "Save draft",
   "listingDraftSaved": "Draft saved.",
+  "listingPublish": "Publish",
+  "listingPublished": "Listing published.",
+  "listingFormInvalid": "Please check the highlighted fields.",
   "listingPickRoomGuide": "Select a room to fill in the listing automatically.",
   "listingNoRoom": "No rooms found",
   "listingRoomHasListing": "Already listed",

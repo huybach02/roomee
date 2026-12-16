@@ -220,15 +220,27 @@ class FieldRules {
     return null;
   };
 
-  static FormFieldValidator<String> listingTitle() =>
-      Validators.maxLength(ValidationConfig.listingTitleMax);
+  static FormFieldValidator<String> listingTitle({bool required = false}) =>
+      Validators.compose([
+        if (required) Validators.required(),
+        Validators.maxLength(ValidationConfig.listingTitleMax),
+      ]);
 
-  static FormFieldValidator<String> listingDescription() =>
-      Validators.maxLength(ValidationConfig.listingDescriptionMax);
+  static FormFieldValidator<String> listingDescription({
+    bool required = false,
+  }) => Validators.compose([
+    if (required) Validators.required(),
+    Validators.maxLength(ValidationConfig.listingDescriptionMax),
+  ]);
 
   /// Giá thuê / tiền cọc của tin, nhập dạng đã format hàng nghìn. Để trống = 0.
-  static FormFieldValidator<String> listingPrice() => (value) {
+  static FormFieldValidator<String> listingPrice({
+    bool required = false,
+  }) => (value) {
     final price = FunctionHelper.parseGroupedInt(value) ?? 0;
+    if (required && price <= 0) {
+      return t('validateErrors.listingPriceRequired');
+    }
     return price > ValidationConfig.listingPriceMax
         ? t('validateErrors.amountOutOfRange')
         : null;

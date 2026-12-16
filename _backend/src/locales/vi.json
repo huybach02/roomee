@@ -123,6 +123,12 @@
   "listing": {
     "createSuccess": "Tạo tin đăng thành công.",
     "roomAlreadyListed": "Phòng \"{code}\" đã có tin đăng.",
+    "titleRequired": "Vui lòng nhập tiêu đề tin.",
+    "descriptionRequired": "Vui lòng nhập mô tả tin.",
+    "rentPriceRequired": "Giá thuê phải lớn hơn 0.",
+    "imageRequired": "Tin đăng cần ít nhất 1 ảnh.",
+    "roomInactive": "Phòng đang ngưng sử dụng nên không thể đăng tin.",
+    "availableFromRequired": "Phòng chưa trống, vui lòng chọn ngày có thể vào từ hôm nay trở đi.",
     "suggestedTitle": {
       "rentedRoom": "Phòng trọ",
       "apartment": "Căn hộ",

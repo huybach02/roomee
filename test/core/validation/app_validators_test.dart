@@ -191,6 +191,13 @@ void main() {
       expect(price('1.000.000.000'), isNull);
       expect(price('1.000.000.001'), isNotNull);
 
+      expect(FieldRules.listingTitle(required: true)(' '), isNotNull);
+      expect(FieldRules.listingDescription(required: true)(''), isNotNull);
+      final publishPrice = FieldRules.listingPrice(required: true);
+      expect(publishPrice(''), 'Phải lớn hơn 0');
+      expect(publishPrice('0'), 'Phải lớn hơn 0');
+      expect(publishPrice('1.000'), isNull);
+
       final minLease = FieldRules.listingMinLeaseMonths();
       expect(minLease(''), isNull);
       expect(minLease('60'), isNull);
