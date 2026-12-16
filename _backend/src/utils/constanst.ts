@@ -524,6 +524,7 @@ export enum ImageEntityType {
   WORKSPACE = "workspace",
   ROOM = "room",
   LISTING = "listing",
+  USER = "user",
 }
 
 export const UPLOAD_MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024; // 20MB mỗi ảnh

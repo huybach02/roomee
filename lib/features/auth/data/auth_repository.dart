@@ -22,6 +22,8 @@ abstract class IAuthRepository {
 
   Future<UserModel?> getCurrentUser();
   Future<UserModel?> syncUserProfile();
+  Future<UserModel> updateProfile(UpdateProfileRequest request);
+  Future<void> changePassword(ChangePasswordRequest request);
   Future<bool> isLoggedIn();
   Future<String?> getToken();
   Future<String?> getRefreshToken();
@@ -154,6 +156,22 @@ class AuthRepository implements IAuthRepository {
       await _localDataSource.saveUser(freshUser);
     }
     return freshUser;
+  }
+
+  @override
+  Future<UserModel> updateProfile(UpdateProfileRequest request) async {
+    final response = await _remoteDataSource.updateProfile(request);
+    final updatedUser = response.data;
+    if (updatedUser == null) {
+      throw ServerException(message: t('errors.invalidServerResponse'));
+    }
+    await _localDataSource.saveUser(updatedUser);
+    return updatedUser;
+  }
+
+  @override
+  Future<void> changePassword(ChangePasswordRequest request) async {
+    await _remoteDataSource.changePassword(request);
   }
 
   @override

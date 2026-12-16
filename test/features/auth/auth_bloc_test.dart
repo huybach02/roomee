@@ -90,6 +90,13 @@ class _FakeAuthRepository implements IAuthRepository {
     refreshTokenValue = null;
   }
 
+  @override
+  Future<UserModel> updateProfile(UpdateProfileRequest request) async =>
+      currentUser ?? const UserModel(id: '1', email: 'test@example.com');
+
+  @override
+  Future<void> changePassword(ChangePasswordRequest request) async {}
+
   String? lastResentEmail;
   String? lastVerifiedEmail;
   String? lastVerifiedOtp;

@@ -12,6 +12,21 @@ class AuthRemoteDataSource extends BaseService {
     );
   }
 
+  Future<ApiResponse<UserModel>> updateProfile(UpdateProfileRequest request) {
+    return putData<UserModel>(
+      '/auth/me',
+      data: request.toJson(),
+      fromJsonT: (json) => UserModel.fromJson(json as Map<String, dynamic>),
+    );
+  }
+
+  Future<ApiResponse<dynamic>> changePassword(ChangePasswordRequest request) {
+    return postData<dynamic>(
+      '/auth/change-password',
+      data: request.toJson(),
+    );
+  }
+
   Future<ApiResponse<AuthData>> login(LoginRequest request) {
     return postData<AuthData>(
       '/auth/login',

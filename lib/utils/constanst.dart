@@ -18,6 +18,7 @@ String _resolveApiBaseUrl() {
 
 final String apiBaseUrl = _resolveApiBaseUrl();
 
+const String appVersion = '1.0.0';
 final String logoAssetPath = 'assets/images/logo.png';
 
 enum UserRole { staff, landlord, tenant, admin }

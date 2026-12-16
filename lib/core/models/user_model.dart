@@ -161,6 +161,24 @@ class UserModel {
     return UserRole.tenant;
   }
 
+  String get displayName {
+    final trimmed = fullName?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) return trimmed;
+    return email;
+  }
+
+  String get initials {
+    final parts = displayName
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    if (parts.length == 1) {
+      return parts.first.substring(0, parts.first.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

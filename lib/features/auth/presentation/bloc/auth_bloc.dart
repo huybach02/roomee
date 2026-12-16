@@ -23,6 +23,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<AuthForgotPasswordEvent>(_onAuthForgotPassword);
     on<AuthVerifyResetOtpEvent>(_onAuthVerifyResetOtp);
     on<AuthResetPasswordEvent>(_onAuthResetPassword);
+    on<AuthProfileUpdatedEvent>(_onAuthProfileUpdated);
   }
 
   Future<void> _onAuthCheck(
@@ -284,6 +285,22 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       );
     } catch (e) {
       emit(AuthFailure(message: e.toString()));
+    }
+  }
+
+  void _onAuthProfileUpdated(
+    AuthProfileUpdatedEvent event,
+    Emitter<AuthState> emit,
+  ) {
+    final current = state;
+    if (current is Authenticated) {
+      emit(
+        Authenticated(
+          user: event.user,
+          token: current.token,
+          refreshToken: current.refreshToken,
+        ),
+      );
     }
   }
 }

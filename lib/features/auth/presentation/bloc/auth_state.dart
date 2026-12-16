@@ -76,11 +76,31 @@ final class Authenticated extends AuthState {
       other is Authenticated &&
           runtimeType == other.runtimeType &&
           user == other.user &&
+          user?.fullName == other.user?.fullName &&
+          user?.phoneNumber == other.user?.phoneNumber &&
+          user?.avatarUrl == other.user?.avatarUrl &&
+          user?.bio == other.user?.bio &&
+          user?.birthday == other.user?.birthday &&
+          user?.gender == other.user?.gender &&
+          user?.provinceId == other.user?.provinceId &&
+          user?.wardId == other.user?.wardId &&
           token == other.token &&
           refreshToken == other.refreshToken;
 
   @override
-  int get hashCode => Object.hash(user, token, refreshToken);
+  int get hashCode => Object.hash(
+        user,
+        user?.fullName,
+        user?.phoneNumber,
+        user?.avatarUrl,
+        user?.bio,
+        user?.birthday,
+        user?.gender,
+        user?.provinceId,
+        user?.wardId,
+        token,
+        refreshToken,
+      );
 }
 
 final class Unauthenticated extends AuthState {

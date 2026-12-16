@@ -15,4 +15,11 @@ export class UserRepository extends Repository<User> {
       .addSelect("user.password")
       .getOne();
   }
+
+  public async findByIdWithPassword(id: string): Promise<User | null> {
+    return this.createQueryBuilder("user")
+      .where("user.id = :id", { id })
+      .addSelect("user.password")
+      .getOne();
+  }
 }

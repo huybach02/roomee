@@ -212,3 +212,69 @@ class RefreshTokenResponse {
     'refreshToken': refreshToken,
   };
 }
+
+class UpdateProfileRequest {
+  final String? fullName;
+  final String? phoneNumber;
+  final String? avatarImagePath;
+  final bool removeAvatar;
+  final String? bio;
+  final String? birthday;
+  final Gender? gender;
+  final int? provinceId;
+  final int? wardId;
+
+  const UpdateProfileRequest({
+    this.fullName,
+    this.phoneNumber,
+    this.avatarImagePath,
+    this.removeAvatar = false,
+    this.bio,
+    this.birthday,
+    this.gender,
+    this.provinceId,
+    this.wardId,
+  });
+
+  Map<String, dynamic> toJson() {
+    final trimmedName = fullName?.trim();
+    final trimmedPhone = phoneNumber?.trim();
+    final trimmedBio = bio?.trim();
+    final trimmedBirthday = birthday?.trim();
+
+    return {
+      'fullName': (trimmedName == null || trimmedName.isEmpty)
+          ? null
+          : trimmedName,
+      'phoneNumber': (trimmedPhone == null || trimmedPhone.isEmpty)
+          ? null
+          : trimmedPhone,
+      if (removeAvatar)
+        'avatarImagePath': null
+      else if (avatarImagePath != null && avatarImagePath!.trim().isNotEmpty)
+        'avatarImagePath': avatarImagePath!.trim(),
+      'bio': (trimmedBio == null || trimmedBio.isEmpty) ? null : trimmedBio,
+      'birthday': (trimmedBirthday == null || trimmedBirthday.isEmpty)
+          ? null
+          : trimmedBirthday,
+      if (gender != null) 'gender': gender!.name,
+      'provinceId': provinceId,
+      'wardId': wardId,
+    };
+  }
+}
+
+class ChangePasswordRequest {
+  final String currentPassword;
+  final String newPassword;
+
+  const ChangePasswordRequest({
+    required this.currentPassword,
+    required this.newPassword,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'currentPassword': currentPassword,
+    'newPassword': newPassword,
+  };
+}

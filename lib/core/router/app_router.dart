@@ -18,6 +18,9 @@ import 'package:roomee/features/auth/presentation/screens/reset_password_screen.
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
 import 'package:roomee/features/listing/presentation/screens/listing_form_screen.dart';
 import 'package:roomee/features/listing/presentation/screens/listing_preview_screen.dart';
+import 'package:roomee/features/menu/presentation/screens/change_password_screen.dart';
+import 'package:roomee/features/menu/presentation/screens/profile_edit_screen.dart';
+import 'package:roomee/features/menu/presentation/screens/profile_screen.dart';
 import 'package:roomee/features/role/data/models/permission_catalog_model.dart';
 import 'package:roomee/features/role/data/models/role_assignment_model.dart';
 import 'package:roomee/features/role/data/models/role_model.dart';
@@ -72,6 +75,9 @@ class AppRoutes {
   static const String roleForm = '/role/form';
   static const String roleDetail = '/role/detail';
   static const String assignmentPermission = '/role/assignment-permission';
+  static const String profile = '/profile';
+  static const String editProfile = '/profile/edit';
+  static const String changePassword = '/change-password';
 }
 
 Page<void> _buildSlidePage(GoRouterState state, Widget child) {
@@ -486,6 +492,24 @@ GoRouter createAppRouter({
             ),
           );
         },
+      ),
+      GoRoute(
+        path: AppRoutes.profile,
+        name: 'profile',
+        pageBuilder: (context, state) =>
+            _buildSlidePage(state, const ProfileScreen()),
+      ),
+      GoRoute(
+        path: AppRoutes.editProfile,
+        name: 'editProfile',
+        pageBuilder: (context, state) =>
+            _buildSlidePage(state, const ProfileEditScreen()),
+      ),
+      GoRoute(
+        path: AppRoutes.changePassword,
+        name: 'changePassword',
+        pageBuilder: (context, state) =>
+            _buildSlidePage(state, const ChangePasswordScreen()),
       ),
     ],
   );

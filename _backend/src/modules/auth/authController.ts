@@ -3,11 +3,13 @@ import { injectable } from "tsyringe";
 import { AuthService } from "./authService.js";
 import { PermissionService } from "../../services/permissionService.js";
 import {
+  ChangePasswordDto,
   ForgotPasswordDto,
   LoginDto,
   RefreshTokenDto,
   RegisterDto,
   ResetPasswordDto,
+  UpdateProfileDto,
   VerifyOtpDto,
 } from "./authSchema.js";
 import { CustomResponse } from "../../utils/customResponse.js";
@@ -182,6 +184,47 @@ export class AuthController {
       }
       const user = await this.authService.getProfile(userId);
       CustomResponse.success(res, user, t("common.success"), 200);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public updateProfile = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const userId = req.user?.sub;
+      if (!userId) {
+        throw AppError.unauthorized(t("common.unauthorized"));
+      }
+      const dto = req.body as UpdateProfileDto;
+      const user = await this.authService.updateProfile(userId, dto);
+      CustomResponse.success(res, user, t("auth.updateProfileSuccess"), 200);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public changePassword = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const userId = req.user?.sub;
+      if (!userId) {
+        throw AppError.unauthorized(t("common.unauthorized"));
+      }
+      const { currentPassword, newPassword } = req.body as ChangePasswordDto;
+      await this.authService.changePassword(
+        userId,
+        currentPassword,
+        newPassword,
+        req.user?.sid,
+      );
+      CustomResponse.success(res, null, t("auth.changePasswordSuccess"), 200);
     } catch (error) {
       next(error);
     }

@@ -3,13 +3,16 @@ import crypto from "node:crypto";
 import { User } from "../../entities/user.js";
 import { RefreshToken } from "../../entities/refreshToken.js";
 import { UserRepository } from "../../repositories/userRepository.js";
-import { RegisterDto } from "./authSchema.js";
+import { ProvinceRepository } from "../../repositories/provinceRepository.js";
+import { WardRepository } from "../../repositories/wardRepository.js";
+import { RegisterDto, UpdateProfileDto } from "./authSchema.js";
 import argon2 from "argon2";
 import jwt from "jsonwebtoken";
 import {
   ACCESS_TOKEN_EXPIRES_IN,
   CODE_RESPONSE,
   Gender,
+  ImageEntityType,
   JWT_ALGORITHM,
   LOGIN_LOCKOUT_MINUTES,
   LOGIN_LOCKOUT_SECONDS,
@@ -25,6 +28,7 @@ import {
 import { MailQueue } from "../../queues/mail/mailQueue.js";
 import { OtpService } from "./otpService.js";
 import { CacheService } from "../../services/cacheService.js";
+import { ImageService } from "../../services/imageService.js";
 import { RefreshTokenRepository } from "../../repositories/refreshTokenRepository.js";
 import { AppError } from "../../utils/appError.js";
 import { redis } from "../../config/redis.js";
@@ -36,6 +40,9 @@ export class AuthService {
 
   constructor(
     private userRepository: UserRepository,
+    private provinceRepository: ProvinceRepository,
+    private wardRepository: WardRepository,
+    private imageService: ImageService,
     private mailQueue: MailQueue,
     private otpService: OtpService,
     private cacheService: CacheService,
@@ -489,13 +496,12 @@ export class AuthService {
   }
 
   public async getProfile(userId: string): Promise<User> {
-    const user = await this.userRepository.findOne({
-      where: { id: userId },
-      relations: {
-        province: true,
-        ward: true,
-      },
-    });
+    const user = await this.userRepository
+      .createQueryBuilder("user")
+      .leftJoinAndSelect("user.province", "province")
+      .leftJoinAndSelect("user.ward", "ward")
+      .where("user.id = :userId", { userId })
+      .getOne();
 
     if (!user) {
       throw AppError.notFound(t("auth.userNotFound"));
@@ -507,6 +513,146 @@ export class AuthService {
 
     const { password: _, ...userWithoutPassword } = user;
     return userWithoutPassword as User;
+  }
+
+  public async updateProfile(
+    userId: string,
+    dto: UpdateProfileDto,
+  ): Promise<User> {
+    const user = await this.userRepository.findOneBy({ id: userId });
+
+    if (!user) {
+      throw AppError.notFound(t("auth.userNotFound"));
+    }
+
+    if (!user.isActive) {
+      throw AppError.forbidden(t("auth.accountInactive"));
+    }
+
+    let nextProvinceId = user.provinceId;
+    let nextWardId = user.wardId;
+
+    if (dto.provinceId !== undefined) {
+      if (dto.provinceId === null) {
+        nextProvinceId = null;
+        nextWardId = null;
+      } else {
+        const province = await this.provinceRepository.findOneBy({
+          id: dto.provinceId,
+        });
+        if (!province) {
+          throw AppError.notFound(t("workspace.provinceNotFound"));
+        }
+        nextProvinceId = province.id;
+        if (dto.wardId === undefined && nextWardId !== null) {
+          const existingWard = await this.wardRepository.findOneBy({
+            id: nextWardId,
+          });
+          if (!existingWard || existingWard.provinceId !== nextProvinceId) {
+            nextWardId = null;
+          }
+        }
+      }
+    }
+
+    if (dto.wardId !== undefined) {
+      if (dto.wardId === null) {
+        nextWardId = null;
+      } else {
+        const ward = await this.wardRepository.findOneBy({ id: dto.wardId });
+        if (!ward) {
+          throw AppError.notFound(t("workspace.wardNotFound"));
+        }
+        if (nextProvinceId !== null && ward.provinceId !== nextProvinceId) {
+          throw AppError.badRequest(t("workspace.wardNotInProvince"));
+        }
+        nextProvinceId = ward.provinceId;
+        nextWardId = ward.id;
+      }
+    }
+
+    if (dto.avatarImagePath !== undefined) {
+      if (dto.avatarImagePath === null) {
+        await this.imageService.syncImages({
+          entityType: ImageEntityType.USER,
+          entityId: userId,
+          paths: [],
+          userId,
+        });
+        user.avatarUrl = null;
+      } else {
+        const synced = await this.imageService.syncImages({
+          entityType: ImageEntityType.USER,
+          entityId: userId,
+          paths: [dto.avatarImagePath],
+          userId,
+        });
+        user.avatarUrl = synced[0]?.url ?? null;
+      }
+    } else if (dto.avatarUrl !== undefined) {
+      user.avatarUrl = dto.avatarUrl ?? null;
+    }
+
+    if (dto.fullName !== undefined) user.fullName = dto.fullName ?? null;
+    if (dto.phoneNumber !== undefined)
+      user.phoneNumber = dto.phoneNumber ?? null;
+    if (dto.bio !== undefined) user.bio = dto.bio ?? null;
+    if (dto.birthday !== undefined) user.birthday = dto.birthday ?? null;
+    if (dto.gender !== undefined) user.gender = dto.gender;
+    user.provinceId = nextProvinceId;
+    user.wardId = nextWardId;
+    user.updatedBy = userId;
+
+    await this.userRepository.save(user);
+    return this.getProfile(userId);
+  }
+
+  public async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+    currentSessionId?: string,
+  ): Promise<void> {
+    const user = await this.userRepository.findByIdWithPassword(userId);
+    if (!user) {
+      throw AppError.notFound(t("auth.userNotFound"));
+    }
+
+    if (!user.isActive) {
+      throw AppError.forbidden(t("auth.accountInactive"));
+    }
+
+    const isCurrentPasswordValid =
+      user.password && (await argon2.verify(user.password, currentPassword));
+    if (!isCurrentPasswordValid) {
+      throw AppError.badRequest(t("auth.invalidCurrentPassword"));
+    }
+
+    if (currentPassword === newPassword) {
+      throw AppError.badRequest(t("auth.newPasswordSameAsCurrent"));
+    }
+
+    user.password = await argon2.hash(newPassword);
+    user.updatedBy = userId;
+    await this.userRepository.save(user);
+
+    // Thu hồi toàn bộ phiên đăng nhập trên các thiết bị khác (giữ nguyên phiên hiện tại)
+    const revokedSessionIds =
+      await this.refreshTokenRepository.revokeAllUserSessions(
+        userId,
+        currentSessionId,
+      );
+
+    await Promise.all(
+      revokedSessionIds.map(async (sid) => {
+        await this.cacheService.set(
+          `blacklist:session:${sid}`,
+          "1",
+          TTL_ACCESS_TOKEN_SECONDS,
+        );
+        await this.realtimeService.disconnectSession(userId, sid);
+      }),
+    );
   }
 
   private async revokeAllSessionsAndDisconnect(

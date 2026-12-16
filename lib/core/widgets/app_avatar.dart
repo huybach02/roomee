@@ -109,6 +109,10 @@ class AppAvatar extends StatelessWidget {
               width: size,
               height: size,
               fit: BoxFit.cover,
+              loadingBuilder: (context, child, loadingProgress) {
+                if (loadingProgress == null) return child;
+                return _buildFallbackBox(resolvedColor);
+              },
               errorBuilder: (_, _, _) => _buildFallbackBox(resolvedColor),
             );
 

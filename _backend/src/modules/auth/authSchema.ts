@@ -31,6 +31,7 @@ export const updateProfileSchema = z.object({
   fullName: ruleValidates.optionalString({ max: 100 }),
   phoneNumber: ruleValidates.phoneRule().optional().nullable(),
   avatarUrl: ruleValidates.optionalString({ max: 255 }),
+  avatarImagePath: ruleValidates.optionalString({ max: 255 }),
   bio: ruleValidates.optionalString({ max: 500 }),
   birthday: ruleValidates.dateRule().optional().nullable(),
   gender: ruleValidates

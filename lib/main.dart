@@ -200,6 +200,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       child: MultiBlocListener(
         listeners: [
           BlocListener<AuthBloc, AuthState>(
+            listenWhen: (previous, current) =>
+                previous.runtimeType != current.runtimeType,
             listener: (context, state) {
               if (state is Authenticated) {
                 widget.realtimeClient?.connect();

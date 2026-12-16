@@ -31,7 +31,11 @@
     "resetPasswordSuccess": "Đặt lại mật khẩu thành công.",
     "invalidResetToken": "Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng thực hiện lại.",
     "invalidRefreshToken": "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.",
-    "refreshTokenSuccess": "Làm mới phiên đăng nhập thành công."
+    "refreshTokenSuccess": "Làm mới phiên đăng nhập thành công.",
+    "updateProfileSuccess": "Cập nhật thông tin cá nhân thành công.",
+    "changePasswordSuccess": "Đổi mật khẩu thành công.",
+    "invalidCurrentPassword": "Mật khẩu hiện tại không chính xác.",
+    "newPasswordSameAsCurrent": "Mật khẩu mới phải khác mật khẩu hiện tại."
   },
   "mail": {
     "sendFailed": "Không thể gửi email xác thực. Vui lòng thử lại sau.",

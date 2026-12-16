@@ -86,6 +86,13 @@ class _FakeAuthRepo implements IAuthRepository {
   Future<void> logout() async {}
 
   @override
+  Future<UserModel> updateProfile(UpdateProfileRequest request) async =>
+      const UserModel(id: '1', email: 'test@example.com');
+
+  @override
+  Future<void> changePassword(ChangePasswordRequest request) async {}
+
+  @override
   Future<void> resendOtp(String email) async {}
 
   @override

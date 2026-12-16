@@ -142,3 +142,20 @@ final class AuthResetPasswordEvent extends AuthEvent {
   @override
   int get hashCode => Object.hash(resetToken, newPassword);
 }
+
+/// Cập nhật thông tin user trong state Authenticated sau khi chỉnh sửa hồ sơ
+final class AuthProfileUpdatedEvent extends AuthEvent {
+  final UserModel user;
+
+  const AuthProfileUpdatedEvent(this.user);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AuthProfileUpdatedEvent &&
+          runtimeType == other.runtimeType &&
+          user == other.user;
+
+  @override
+  int get hashCode => user.hashCode;
+}

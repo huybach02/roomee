@@ -2,12 +2,14 @@ import { Router } from "express";
 import { injectable } from "tsyringe";
 import { AuthController } from "./authController.js";
 import {
+  changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
   refreshTokenSchema,
   registerSchema,
   resendOtpSchema,
   resetPasswordSchema,
+  updateProfileSchema,
   verifyOtpSchema,
 } from "./authSchema.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
@@ -86,6 +88,19 @@ export class AuthRoutes {
       "/me",
       authMiddleware,
       this.authController.getMe,
+    );
+    this.router.put(
+      "/me",
+      authMiddleware,
+      validate(updateProfileSchema),
+      this.authController.updateProfile,
+    );
+    this.router.post(
+      "/change-password",
+      authMiddleware,
+      loginRateLimiter,
+      validate(changePasswordSchema),
+      this.authController.changePassword,
     );
     this.router.get(
       "/me/permissions",

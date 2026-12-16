@@ -31,7 +31,11 @@
     "resetPasswordSuccess": "Password has been reset successfully.",
     "invalidResetToken": "Password reset session is invalid or has expired. Please try again.",
     "invalidRefreshToken": "Session is invalid or has expired. Please log in again.",
-    "refreshTokenSuccess": "Session refreshed successfully."
+    "refreshTokenSuccess": "Session refreshed successfully.",
+    "updateProfileSuccess": "Profile updated successfully.",
+    "changePasswordSuccess": "Password changed successfully.",
+    "invalidCurrentPassword": "Current password is incorrect.",
+    "newPasswordSameAsCurrent": "New password must be different from your current password."
   },
   "mail": {
     "sendFailed": "Failed to send verification email. Please try again later.",

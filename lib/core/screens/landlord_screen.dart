@@ -19,6 +19,7 @@ import 'package:roomee/core/widgets/app_sidebar.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
 import 'package:roomee/features/listing/presentation/screens/list_listing_screen.dart';
+import 'package:roomee/features/menu/presentation/screens/menu_screen.dart';
 import 'package:roomee/features/role/presentation/screens/list_role_screen.dart';
 import 'package:roomee/features/room/presentation/screens/room_screen.dart';
 import 'package:roomee/features/service_fee/presentation/bloc/service_fee_bloc.dart';
@@ -601,6 +602,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Localizations.localeOf(context);
     final activeWsState = context.watch<ActiveWorkspaceCubit>().state;
 
     context.watch<PermissionCubit>();
@@ -635,7 +637,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
           const SizedBox.shrink(),
           _buildModuleContent(activeWsState),
           _buildPlaceholderTab('navMessages', Icons.chat_bubble_outline),
-          _buildPlaceholderTab('navMenu', Icons.menu),
+          const MenuScreen(),
         ],
       ),
       bottomNavigationBar: BottomNavigationBar(
