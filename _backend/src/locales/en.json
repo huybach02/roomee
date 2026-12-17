@@ -197,6 +197,12 @@
         "title": "You have a new role",
         "body": "You have been assigned the role {roleName} at {workspaceName}."
       }
+    },
+    "staff": {
+      "created": {
+        "title": "New staff member",
+        "body": "{staffName} has been added to {workspaceName}."
+      }
     }
   }
 }

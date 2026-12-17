@@ -197,6 +197,12 @@
         "title": "Bạn được gán vai trò mới",
         "body": "Bạn được gán vai trò {roleName} tại {workspaceName}."
       }
+    },
+    "staff": {
+      "created": {
+        "title": "Nhân sự mới",
+        "body": "{staffName} vừa được thêm vào {workspaceName}."
+      }
     }
   }
 }

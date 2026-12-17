@@ -6,6 +6,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/permission/permission_cubit.dart';
+import 'package:roomee/core/permission/workspace_permission.dart';
 import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/realtime/realtime_event.dart';
 import 'package:roomee/features/notification/data/notification_repository.dart';
@@ -36,14 +38,16 @@ class _FakeRealtimeClient implements IRealtimeClient {
   @override
   Stream<void> get onResync => _resyncs.stream;
 
-  void emitNotification({String action = RealtimeAction.created, Object? data}) =>
-      _events.add(
-        RealtimeEvent(
-          entity: RealtimeEntity.notification,
-          action: action,
-          data: data,
-        ),
-      );
+  void emitNotification({
+    String action = RealtimeAction.created,
+    Object? data,
+  }) => _events.add(
+    RealtimeEvent(
+      entity: RealtimeEntity.notification,
+      action: action,
+      data: data,
+    ),
+  );
 
   @override
   void dispose() {
@@ -101,13 +105,14 @@ class _FakeNotificationRepository implements INotificationRepository {
 
 NotificationModel _notification(
   String id, {
+  String type = 'roleAssignment.assigned',
   bool isRead = false,
   bool withWorkspace = true,
   bool workspaceDeleted = false,
 }) {
   return NotificationModel(
     id: id,
-    type: 'roleAssignment.assigned',
+    type: type,
     title: 'Tiêu đề $id',
     body: 'Nội dung $id',
     workspace: withWorkspace
@@ -287,8 +292,8 @@ void main() {
   });
 
   group('NotificationListScreen', () {
-    Widget buildApp(NotificationBloc bloc) {
-      return MaterialApp(
+    Widget buildApp(NotificationBloc bloc, {PermissionCubit? permissionCubit}) {
+      final app = MaterialApp(
         locale: const Locale('vi'),
         localizationsDelegates: const [
           AppLocalizations.delegate,
@@ -301,6 +306,11 @@ void main() {
           value: bloc,
           child: const NotificationListScreen(),
         ),
+      );
+      if (permissionCubit == null) return app;
+      return BlocProvider<PermissionCubit>.value(
+        value: permissionCubit,
+        child: app,
       );
     }
 
@@ -333,6 +343,37 @@ void main() {
 
       expect(repo.markedRead, ['n1']);
       expect(find.text('Đọc tất cả'), findsNothing);
+    });
+
+    testWidgets('không còn quyền vào workspace → cảnh báo, không mở màn', (
+      tester,
+    ) async {
+      final repo = _FakeNotificationRepository(
+        items: [_notification('n1', type: 'staff.created')],
+        unreadCount: 1,
+      );
+      final bloc = NotificationBloc(repository: repo);
+      final permissionCubit = PermissionCubit(
+        initialState: PermissionState.fromList(const [
+          WorkspacePermission(workspaceId: 'ws-khac', isOwner: true),
+        ]),
+      );
+      addTearDown(() {
+        bloc.close();
+        permissionCubit.close();
+      });
+
+      await tester.pumpWidget(buildApp(bloc, permissionCubit: permissionCubit));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Tiêu đề n1'));
+      await tester.pumpAndSettle();
+
+      expect(repo.markedRead, ['n1']);
+      expect(
+        find.text('Bạn không còn quyền truy cập khu trọ của thông báo này'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('danh sách trống', (tester) async {

@@ -10,6 +10,7 @@ interface NotificationDefinition {
  */
 export const NOTIFICATION_CATALOG = {
   "roleAssignment.assigned": { permission: null },
+  "staff.created": { permission: "staff.view" },
 } as const satisfies Record<string, NotificationDefinition>;
 
 export type NotificationType = keyof typeof NOTIFICATION_CATALOG;

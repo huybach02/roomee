@@ -2,7 +2,7 @@
 
 > Phạm vi: khung thông báo dùng chung cho mọi module. Mỗi sự kiện nghiệp vụ tạo một thông báo, lưu vào trung tâm thông báo trong app, cập nhật badge realtime, và bắn thông báo hệ thống (push) khi app đang mở, chạy nền hoặc đã đóng.
 >
-> Trạng thái: **Cụm 1–2 đã code xong (chờ chạy migration và test trên app). Cụm 3–5 chưa làm.**
+> Trạng thái: **Cụm 1–3 đã code xong (chờ chạy migration và test trên app). Cụm 4–5 chưa làm (cần Firebase).**
 >
 > 👉 **Làm việc theo mục 7**: 5 cụm, mỗi cụm chạy và kiểm tra được ngay. Cụm 1–3 không cần Firebase. Mục 1–6 là đặc tả để tra cứu.
 
@@ -177,7 +177,7 @@ Key = `notificationTypes.<type>.title` / `.body`. Type có dấu chấm nên t�
 ```typescript
 export type NotificationRecipients =
   | { users: string[] }        // gửi đích danh
-  | { workspace: string };     // chủ trọ + nhân sự của workspace, lọc theo permission trong catalog
+  | { workspace: string; except?: string[] }; // chủ trọ + nhân sự của workspace, lọc theo permission trong catalog
 
 export interface NotifyInput {
   type: NotificationType;
@@ -200,7 +200,7 @@ public async notify(input: NotifyInput): Promise<void>
 
 1. Ứng viên = chủ workspace (`workspaces.userId`) + `userId` của nhân sự thuộc workspace. Thêm method `findUserIdsByWorkspace(workspaceId)` vào `WorkspaceStaffRepository` (dùng `createQueryBuilder`).
 2. Với mỗi ứng viên: `permissionService.getWorkspacePermissions(userId, workspaceId)`. Kết quả `null` (không truy cập được) thì loại. Nếu catalog có `permission` mà user không có thì loại. Hàm này đọc qua cache `perm:{userId}` nên đủ nhanh ở quy mô một khu trọ.
-3. Bỏ actor, trừ khi `includeActor = true`.
+3. Bỏ những người trong `except` (ví dụ chính nhân sự vừa được thêm), rồi bỏ actor, trừ khi `includeActor = true`.
 
 ### 5.4 API (`/api/v1/notifications`, tất cả qua `authMiddleware`)
 
@@ -337,11 +337,18 @@ Màn danh sách gửi `NotificationMarkReadEvent` (cập nhật lạc quan cả 
    - Khác workspace đang chọn: `ActiveWorkspaceCubit.state.findById(id)` rồi `selectWorkspace(model)`.
 3. `context.push(target.location, extra: target.extra)`. Route cần quyền truyền `extra: {'workspaceId': ...}` để `permissionRedirect` kiểm tra như các màn khác.
 
+Builder là hàm `async`, được tải dữ liệu trước khi mở (trong lúc tải có `LoadingScreen`, lỗi API thì `AppNotification.showError`). Thứ tự trong `open()`: kiểm tra quyền vào workspace → tải target → chuyển workspace → `push`.
+
 ```dart
-final Map<String, NotificationTarget? Function(NotificationModel n)>
+final Map<String, Future<NotificationTarget?> Function(NotificationModel n)>
 notificationRoutes = {
-  // cụm 3, ví dụ:
-  // 'staff.created': (n) => NotificationTarget(AppRoutes.staffDetail, extra: {...}),
+  'staff.created': (n) async {
+    final staff = await StaffRepository().getStaffById(workspaceId, staffId);
+    return NotificationTarget(
+      AppRoutes.staffDetail,
+      extra: {'workspaceId': workspaceId, 'staff': staff},
+    );
+  },
 };
 ```
 

@@ -26,6 +26,7 @@ import { PermissionQueue } from "../../queues/permission/permissionQueue.js";
 import { MailQueue } from "../../queues/mail/mailQueue.js";
 import { AuthService } from "../auth/authService.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
+import { NotificationService } from "../notification/notificationService.js";
 import { Rooms } from "../../realtime/realtimeRooms.js";
 import {
   RealtimeAction,
@@ -97,6 +98,7 @@ export class StaffService {
     private roleRepository: RoleRepository,
     private roleAssignmentRepository: RoleAssignmentRepository,
     private permissionQueue: PermissionQueue,
+    private notificationService: NotificationService,
   ) {}
 
   private async getRoleOrFail(
@@ -378,6 +380,16 @@ export class StaffService {
       id: savedStaff.id,
       workspaceId,
       version: savedStaff.updatedAt,
+    });
+    await this.notificationService.notify({
+      type: "staff.created",
+      to: { workspace: workspaceId, except: [savedStaff.userId] },
+      workspaceId,
+      entityId: savedStaff.id,
+      params: {
+        staffName: dto.fullName,
+        workspaceName: workspace.name,
+      },
     });
 
     return this.toStaffItem(

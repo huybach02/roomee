@@ -115,6 +115,31 @@ export class NotificationRepository extends Repository<Notification> {
       .execute();
   }
 
+  /** Xoá theo lô để không khoá bảng lâu. Trả về tổng số dòng đã xoá. */
+  public async deleteOlderThan(
+    cutoff: Date,
+    batchSize: number,
+  ): Promise<number> {
+    const batchQuery = this.createQueryBuilder("old")
+      .select("old.id")
+      .where("old.createdAt < :cutoff")
+      .limit(batchSize)
+      .getQuery();
+
+    let total = 0;
+    for (;;) {
+      const result = await this.createQueryBuilder()
+        .delete()
+        .from(Notification)
+        .where(`id IN (${batchQuery})`, { cutoff })
+        .execute();
+
+      const affected = result.affected ?? 0;
+      total += affected;
+      if (affected < batchSize) return total;
+    }
+  }
+
   public async markAllRead(userId: string): Promise<void> {
     await this.createQueryBuilder()
       .update(Notification)

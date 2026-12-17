@@ -39,6 +39,15 @@ export class WorkspaceStaffRepository extends Repository<WorkspaceStaff> {
     return staffs.map((staff) => staff.workspaceId);
   }
 
+  public async findUserIdsByWorkspace(workspaceId: string): Promise<string[]> {
+    const staffs = await this.createQueryBuilder("staff")
+      .select(["staff.userId"])
+      .where("staff.workspaceId = :workspaceId", { workspaceId })
+      .getMany();
+
+    return staffs.map((staff) => staff.userId);
+  }
+
   public async findByUserIds(userIds: string[]): Promise<WorkspaceStaff[]> {
     if (userIds.length === 0) return [];
 

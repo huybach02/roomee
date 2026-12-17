@@ -8,7 +8,10 @@ export enum NotificationJobName {
   CREATE = "create",
 }
 
-export type NotificationRecipients = { users: string[] };
+export type NotificationRecipients =
+  | { users: string[] }
+  /** Chủ trọ + nhân sự của workspace, lọc theo `permission` của loại thông báo trong catalog. */
+  | { workspace: string; except?: string[] };
 
 export interface CreateNotificationJobPayload {
   eventId: string;

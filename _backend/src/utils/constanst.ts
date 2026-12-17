@@ -536,6 +536,7 @@ export const UPLOAD_ALLOWED_MIME_TYPES = [
   "image/gif",
 ] as const;
 export const TEMP_IMAGE_TTL_HOURS = 24;
+export const NOTIFICATION_RETENTION_DAYS = 90;
 
 export const DEFAULT_PAGE_LIMIT = 20;
 export const MAX_PAGE_LIMIT = 100;
