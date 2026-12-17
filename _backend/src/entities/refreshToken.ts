@@ -52,4 +52,11 @@ export class RefreshToken extends Mixin(AuditableTrait) {
     default: () => "CURRENT_TIMESTAMP",
   })
   lastActiveAt: Date;
+
+  @Index()
+  @Column({ type: "varchar", length: 255, nullable: true })
+  fcmToken: string | null;
+
+  @Column({ type: "varchar", length: 5, nullable: true })
+  locale: string | null;
 }

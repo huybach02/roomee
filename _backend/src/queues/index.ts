@@ -3,6 +3,8 @@ import { MailWorker } from "./mail/mailWorker.js";
 import { MailQueue } from "./mail/mailQueue.js";
 import { PermissionWorker } from "./permission/permissionWorker.js";
 import { PermissionQueue } from "./permission/permissionQueue.js";
+import { NotificationWorker } from "./notification/notificationWorker.js";
+import { NotificationQueue } from "./notification/notificationQueue.js";
 
 /**
  * Khởi động toàn bộ Worker xử lý hàng đợi trong hệ thống
@@ -12,6 +14,8 @@ export function startQueueWorkers(): void {
   mailWorker.start();
   const permissionWorker = container.resolve(PermissionWorker);
   permissionWorker.start();
+  const notificationWorker = container.resolve(NotificationWorker);
+  notificationWorker.start();
   console.log("🚀 All Queue Workers started.");
 }
 
@@ -23,6 +27,8 @@ export async function stopQueueWorkers(): Promise<void> {
   await mailWorker.stop();
   const permissionWorker = container.resolve(PermissionWorker);
   await permissionWorker.stop();
+  const notificationWorker = container.resolve(NotificationWorker);
+  await notificationWorker.stop();
   console.log("🛑 All Queue Workers stopped gracefully.");
 }
 
@@ -42,5 +48,11 @@ export async function closeAllQueues(): Promise<void> {
     await permissionQueue.close();
   } catch (err) {
     console.warn("[Queue] Error closing PermissionQueue:", err);
+  }
+  try {
+    const notificationQueue = container.resolve(NotificationQueue);
+    await notificationQueue.close();
+  } catch (err) {
+    console.warn("[Queue] Error closing NotificationQueue:", err);
   }
 }

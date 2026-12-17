@@ -58,4 +58,31 @@ export class RefreshTokenRepository extends Repository<RefreshToken> {
       : [];
     return rows.map((row) => row.id);
   }
+
+  /**
+   * Gắn FCM token vào phiên hiện tại. Gỡ token khỏi các phiên khác trước:
+   * 1 máy chỉ thuộc 1 phiên, tránh tài khoản đăng nhập sau nhận push của tài khoản trước.
+   */
+  public async setFcmToken(
+    sessionId: string,
+    fcmToken: string,
+    locale: string,
+  ): Promise<void> {
+    await this.manager.transaction(async (manager) => {
+      await manager
+        .createQueryBuilder()
+        .update(RefreshToken)
+        .set({ fcmToken: null })
+        .where('"fcmToken" = :fcmToken', { fcmToken })
+        .andWhere("id != :sessionId", { sessionId })
+        .execute();
+
+      await manager
+        .createQueryBuilder()
+        .update(RefreshToken)
+        .set({ fcmToken, locale })
+        .where("id = :sessionId", { sessionId })
+        .execute();
+    });
+  }
 }

@@ -8,6 +8,7 @@ import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
 import { PermissionService } from "../../services/permissionService.js";
 import { PermissionQueue } from "../../queues/permission/permissionQueue.js";
+import { NotificationService } from "../notification/notificationService.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
 import { UserRole } from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
@@ -72,6 +73,7 @@ export class RoleAssignmentService {
     private roleRepository: RoleRepository,
     private realtimeService: RealtimeService,
     private permissionQueue: PermissionQueue,
+    private notificationService: NotificationService,
   ) {}
 
   /** R4: vai trò tạm phải kết thúc sau khi bắt đầu và sau thời điểm hiện tại. */
@@ -336,6 +338,13 @@ export class RoleAssignmentService {
       [saved.userId],
       workspaceId,
     );
+    await this.notificationService.notify({
+      type: "roleAssignment.assigned",
+      to: { users: [saved.userId] },
+      workspaceId,
+      entityId: saved.id,
+      params: { roleName: role.name, workspaceName: workspace.name },
+    });
 
     return this.toItem(await this.getAssignmentOrFail(workspaceId, saved.id));
   }

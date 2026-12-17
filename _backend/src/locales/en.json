@@ -187,5 +187,16 @@
       "edit": "Edit",
       "delete": "Delete"
     }
+  },
+  "notification": {
+    "notFound": "Notification not found."
+  },
+  "notificationTypes": {
+    "roleAssignment": {
+      "assigned": {
+        "title": "You have a new role",
+        "body": "You have been assigned the role {roleName} at {workspaceName}."
+      }
+    }
   }
 }

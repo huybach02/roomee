@@ -8,6 +8,7 @@ export const RealtimeEntity = {
   LISTING: "listing",
   ROLE: "role",
   PERMISSION: "permission",
+  NOTIFICATION: "notification",
 } as const;
 
 export type RealtimeEntityType =

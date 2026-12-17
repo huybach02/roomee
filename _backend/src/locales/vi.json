@@ -187,5 +187,16 @@
       "edit": "Sửa",
       "delete": "Xóa"
     }
+  },
+  "notification": {
+    "notFound": "Không tìm thấy thông báo."
+  },
+  "notificationTypes": {
+    "roleAssignment": {
+      "assigned": {
+        "title": "Bạn được gán vai trò mới",
+        "body": "Bạn được gán vai trò {roleName} tại {workspaceName}."
+      }
+    }
   }
 }
