@@ -2,7 +2,7 @@
 
 > Phạm vi: khung thông báo dùng chung cho mọi module. Mỗi sự kiện nghiệp vụ tạo một thông báo, lưu vào trung tâm thông báo trong app, cập nhật badge realtime, và bắn thông báo hệ thống (push) khi app đang mở, chạy nền hoặc đã đóng.
 >
-> Trạng thái: **Cụm 1–3 đã code xong (chờ chạy migration và test trên app). Cụm 4–5 chưa làm (cần Firebase).**
+> Trạng thái: **Cụm 1–4 đã code xong (chờ test end-to-end trên máy Android + chạy migration nếu chưa chạy). Cụm 5 (iOS) chờ Apple Developer account.**
 >
 > 👉 **Làm việc theo mục 7**: 5 cụm, mỗi cụm chạy và kiểm tra được ngay. Cụm 1–3 không cần Firebase. Mục 1–6 là đặc tả để tra cứu.
 

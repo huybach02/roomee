@@ -1,4 +1,4 @@
-package com.example.roomee
+package vn.roomee.app
 
 import io.flutter.embedding.android.FlutterActivity
 

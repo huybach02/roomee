@@ -85,4 +85,38 @@ export class RefreshTokenRepository extends Repository<RefreshToken> {
         .execute();
     });
   }
+
+  /** Các phiên còn hiệu lực có gắn FCM token của tập người nhận. */
+  public async findActiveFcmTargetsByUsers(
+    userIds: string[],
+  ): Promise<
+    Array<{ userId: string; fcmToken: string; locale: string | null }>
+  > {
+    if (userIds.length === 0) return [];
+
+    return this.createQueryBuilder("rt")
+      .select("rt.userId", "userId")
+      .addSelect("rt.fcmToken", "fcmToken")
+      .addSelect("rt.locale", "locale")
+      .where("rt.userId IN (:...userIds)", { userIds })
+      .andWhere("rt.isRevoked = false")
+      .andWhere("rt.expiresAt > NOW()")
+      .andWhere("rt.fcmToken IS NOT NULL")
+      .getRawMany<{
+        userId: string;
+        fcmToken: string;
+        locale: string | null;
+      }>();
+  }
+
+  /** Gỡ các FCM token đã bị Firebase báo không còn hợp lệ. */
+  public async clearFcmTokens(tokens: string[]): Promise<void> {
+    if (tokens.length === 0) return;
+
+    await this.createQueryBuilder()
+      .update(RefreshToken)
+      .set({ fcmToken: null })
+      .where('"fcmToken" IN (:...tokens)', { tokens })
+      .execute();
+  }
 }

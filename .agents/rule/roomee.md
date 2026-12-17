@@ -23,7 +23,7 @@
 - **Cache/Redis:** ioredis (`^5.11.1`)
 - **Đa ngôn ngữ (i18n):** Tự xây dựng trên `AsyncLocalStorage` (`node:async_hooks`) + JSON dictionaries (`src/locales/vi.json`, `en.json`)
 - **Tooling:** `tsx`, `typescript`
-- **Các package đã cài đặt:** Argon2 (`argon2`), JWT (`jsonwebtoken`), Cron scheduler (`node-cron`), Hàng đợi BullMQ (`bullmq`), Realtime (`socket.io`), lưu trữ ảnh (`cloudinary`).
+- **Các package đã cài đặt:** Argon2 (`argon2`), JWT (`jsonwebtoken`), Cron scheduler (`node-cron`), Hàng đợi BullMQ (`bullmq`), Realtime (`socket.io`), lưu trữ ảnh (`cloudinary`), Push FCM (`firebase-admin`).
 - **Các package trong roadmap nhưng CHƯA cài:** Resend (chỉ cài khi triển khai tính năng tương ứng).
 
 **Mobile (`lib/`):**
@@ -31,12 +31,13 @@
 - **State management:** `flutter_bloc` (`^9.1.1`)
 - **Mạng / HTTP Client:** `dio` (`^5.8.0+1`)
 - **Realtime:** `socket_io_client` (`^3.1.6`)
+- **Push Notifications:** `firebase_core` (`^5.3.0`), `firebase_messaging` (`^17.2.0`), `flutter_local_notifications` (`^23.2.0`)
 - **Điều hướng:** `go_router` (`^18.1.0`)
 - **Lưu trữ bảo mật:** `flutter_secure_storage` (`^11.2.0`)
 - **Định dạng / Đa ngôn ngữ:** `intl` (`^0.20.3`) + `flutter_localizations` (SDK) + JSON dictionaries (`assets/translations/vi.json`, `en.json`)
 - **Lint:** `flutter_lints` (`^6.0.0`)
 - **Icons:** `cupertino_icons` (`^1.0.8`)
-- **Các package trong roadmap nhưng CHƯA cài:** `freezed`, `json_serializable`, `get_it`, `firebase_messaging`, `cached_network_image`, `file_picker` (chỉ cài khi triển khai tính năng tương ứng).
+- **Các package trong roadmap nhưng CHƯA cài:** `freezed`, `json_serializable`, `get_it`, `cached_network_image`, `file_picker` (chỉ cài khi triển khai tính năng tương ứng).
 
 ## 2. Nguyên tắc chung (bắt buộc)
 
@@ -99,6 +100,7 @@ _backend/
     seeders/                     # Seed dữ liệu khởi tạo (DataUnitsSeeder, UserSeeder)
     services/                    # Các service hạ tầng dùng chung (Cross-cutting infrastructure)
       cacheService.ts            # Cache Layer: ghi song song Redis+DB, fallback DB & auto-rehydrate
+      pushService.ts             # FCM push multicast qua firebase-admin (lazy init từ FIREBASE_SERVICE_ACCOUNT_BASE64)
     types/                       # express.d.ts (mở rộng Express.Request: locale, t)
     utils/
       constanst.ts               # Hằng số, Enum UserRole, Gender (chú ý chính tả file)
@@ -303,6 +305,8 @@ lib/
       api_client.dart
       api_exceptions.dart
       api_response.dart
+    push/                        # Push notification FCM & local notification
+      push_service.dart          # IPushService + PushService + PushPayload (Android channel roomee_default)
     realtime/                    # Realtime Socket.io client & coalescer
       realtime_event.dart        # RealtimeEventName, RealtimeEntity, RealtimeAction, RealtimeEvent
       realtime_client.dart       # IRealtimeClient, RealtimeClient (sync stream, resync, xử lý thu hồi phiên)

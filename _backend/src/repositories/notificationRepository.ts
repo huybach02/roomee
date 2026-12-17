@@ -81,6 +81,21 @@ export class NotificationRepository extends Repository<Notification> {
       .getRawMany<{ id: string; userId: string }>();
   }
 
+  /** Lấy các trường cần thiết của thông báo theo eventId để dịch và bắn push FCM. */
+  public async findForPushByEvent(eventId: string): Promise<Notification[]> {
+    return this.createQueryBuilder("notification")
+      .select([
+        "notification.id",
+        "notification.userId",
+        "notification.type",
+        "notification.workspaceId",
+        "notification.entityId",
+        "notification.params",
+      ])
+      .where("notification.eventId = :eventId", { eventId })
+      .getMany();
+  }
+
   public async countUnread(userId: string): Promise<number> {
     return this.createQueryBuilder("notification")
       .where("notification.userId = :userId", { userId })

@@ -4,13 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/permission/permission_cubit.dart';
 import 'package:roomee/core/permission/workspace_permission.dart';
+import 'package:roomee/core/push/push_service.dart';
 import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/realtime/realtime_event.dart';
+import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/features/notification/data/notification_repository.dart';
+import 'package:roomee/features/notification/notification_navigator.dart';
 import 'package:roomee/features/notification/presentation/bloc/notification_badge_cubit.dart';
 import 'package:roomee/features/notification/presentation/bloc/notification_bloc.dart';
 import 'package:roomee/features/notification/presentation/screens/notification_list_screen.dart';
@@ -100,6 +104,13 @@ class _FakeNotificationRepository implements INotificationRepository {
     markAllCalls++;
     unreadCount = 0;
     return 0;
+  }
+
+  final List<({String token, String? locale})> registeredTokens = [];
+
+  @override
+  Future<void> registerDeviceToken(String fcmToken, {String? locale}) async {
+    registeredTokens.add((token: fcmToken, locale: locale));
   }
 }
 
@@ -386,5 +397,94 @@ void main() {
       expect(find.text('Chưa có thông báo nào'), findsOneWidget);
       expect(find.text('Đọc tất cả'), findsNothing);
     });
+  });
+
+  group('PushPayload & NotificationNavigator.openFromPush', () {
+    test('PushPayload parse chuẩn chuỗi rỗng thành null và roundtrip JSON', () {
+      final payload = PushPayload.fromMap({
+        'notificationId': 'n-1',
+        'type': 'staff.created',
+        'workspaceId': '',
+        'entityId': 's-1',
+      });
+
+      expect(payload.notificationId, 'n-1');
+      expect(payload.type, 'staff.created');
+      expect(payload.workspaceId, isNull);
+      expect(payload.entityId, 's-1');
+
+      final decoded = PushPayload.tryParseJson(payload.toJsonString());
+      expect(decoded, isNotNull);
+      expect(decoded!.notificationId, 'n-1');
+      expect(decoded.type, 'staff.created');
+      expect(decoded.workspaceId, isNull);
+      expect(decoded.entityId, 's-1');
+      expect(PushPayload.tryParseJson('not-json'), isNull);
+    });
+
+    testWidgets(
+      'D15: mở push có type lạ → đánh dấu đã đọc và mở màn danh sách thông báo',
+      (tester) async {
+        final repo = _FakeNotificationRepository(unreadCount: 2);
+        final badgeCubit = NotificationBadgeCubit(repository: repo);
+        addTearDown(badgeCubit.close);
+        await badgeCubit.load();
+
+        final router = GoRouter(
+          initialLocation: '/start',
+          routes: [
+            GoRoute(
+              path: '/start',
+              builder: (context, _) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () {
+                    NotificationNavigator.openFromPush(
+                      context,
+                      const PushPayload(
+                        notificationId: 'n-unknown',
+                        type: 'future.module.event',
+                      ),
+                      repository: repo,
+                    );
+                  },
+                  child: const Text('TapPush'),
+                ),
+              ),
+            ),
+            GoRoute(
+              path: AppRoutes.notifications,
+              builder: (_, _) =>
+                  const Scaffold(body: Text('NotificationsDestination')),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          BlocProvider<NotificationBadgeCubit>.value(
+            value: badgeCubit,
+            child: MaterialApp.router(
+              locale: const Locale('vi'),
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              routerConfig: router,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('TapPush'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('NotificationsDestination'), findsOneWidget);
+        expect(repo.markedRead, ['n-unknown']);
+        expect(badgeCubit.state, 1);
+      },
+    );
   });
 }

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -11,15 +14,18 @@ import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/network/api_client.dart';
 import 'package:roomee/core/permission/permission_cubit.dart';
 import 'package:roomee/core/permission/permission_route_guard.dart';
+import 'package:roomee/core/push/push_service.dart';
 import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/no_internet_screen.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/general/presentation/bloc/general_bloc.dart';
+import 'package:roomee/features/notification/notification_navigator.dart';
 import 'package:roomee/features/notification/presentation/bloc/notification_badge_cubit.dart';
 import 'package:roomee/features/role/presentation/bloc/role_bloc.dart';
 import 'package:roomee/features/room/presentation/bloc/room_bloc.dart';
 import 'package:roomee/features/workspace/presentation/bloc/workspace_bloc.dart';
+import 'package:roomee/firebase_options.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -64,6 +70,19 @@ void main() async {
     storage: storage,
     realtimeClient: realtimeClient,
   );
+  IPushService? pushService;
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    final service = PushService();
+    await service.init();
+    pushService = service;
+  } on UnsupportedError {
+    // Nền tảng chưa cấu hình Firebase (web, desktop, iOS trước cụm 5) → bỏ qua push.
+  } catch (e) {
+    debugPrint('[PushService] Init failed: $e');
+  }
 
   runApp(
     MyApp(
@@ -71,6 +90,7 @@ void main() async {
       authBloc: authBloc,
       permissionCubit: permissionCubit,
       realtimeClient: realtimeClient,
+      pushService: pushService,
     ),
   );
 }
@@ -87,6 +107,7 @@ class MyApp extends StatefulWidget {
   final PermissionCubit? permissionCubit;
   final NotificationBadgeCubit? notificationBadgeCubit;
   final IRealtimeClient? realtimeClient;
+  final IPushService? pushService;
 
   const MyApp({
     super.key,
@@ -101,6 +122,7 @@ class MyApp extends StatefulWidget {
     this.permissionCubit,
     this.notificationBadgeCubit,
     this.realtimeClient,
+    this.pushService,
   });
 
   @override
@@ -113,6 +135,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final PermissionCubit _permissionCubit;
   late final NotificationBadgeCubit _notificationBadgeCubit;
   PermissionState? _lastPermissions;
+  StreamSubscription<void>? _pushForegroundSub;
+  StreamSubscription<PushPayload>? _pushTapSub;
 
   @override
   void initState() {
@@ -128,12 +152,42 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     _notificationBadgeCubit =
         widget.notificationBadgeCubit ??
         NotificationBadgeCubit(realtimeClient: widget.realtimeClient);
+
+    if (widget.pushService != null) {
+      _pushForegroundSub = widget.pushService!.onForegroundMessage.listen((_) {
+        _notificationBadgeCubit.refresh();
+      });
+      _pushTapSub = widget.pushService!.onTap.listen(_handlePushTap);
+    }
   }
 
   @override
   void dispose() {
+    _pushForegroundSub?.cancel();
+    _pushTapSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _handlePushTap(PushPayload payload) {
+    if (!mounted || _authBloc.state is! Authenticated) return;
+    final navContext = (widget.router ?? appRouter)
+        .routerDelegate
+        .navigatorKey
+        .currentContext;
+    if (navContext == null || !navContext.mounted) return;
+    NotificationNavigator.openFromPush(navContext, payload);
+  }
+
+  void _consumePendingPush() {
+    if (!mounted ||
+        _authBloc.state is! Authenticated ||
+        !_permissionCubit.state.isLoaded) {
+      return;
+    }
+    final pending = widget.pushService?.consumePending();
+    if (pending == null) return;
+    _handlePushTap(pending);
   }
 
   @override
@@ -155,6 +209,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   /// Quyền vừa đổi (realtime / resync / resume): rời màn không còn quyền, làm mới switcher.
   void _onPermissionsChanged(PermissionState current) {
+    if (current.isLoaded && _authBloc.state is Authenticated) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _consumePendingPush(),
+      );
+    }
     final previous = _lastPermissions;
     _lastPermissions = current;
     if (previous == null || !previous.isLoaded || !current.isLoaded) return;
@@ -216,11 +275,29 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 widget.realtimeClient?.connect();
                 _permissionCubit.load();
                 _notificationBadgeCubit.load();
+                widget.pushService?.register(
+                  locale: context.read<LocaleCubit>().state.languageCode,
+                );
+                if (_permissionCubit.state.isLoaded) {
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => _consumePendingPush(),
+                  );
+                }
               } else if (state is Unauthenticated) {
                 widget.realtimeClient?.disconnect();
+                widget.pushService?.unregister();
                 _activeWorkspaceCubit.clear();
                 _permissionCubit.clear();
                 _notificationBadgeCubit.clear();
+              }
+            },
+          ),
+          BlocListener<LocaleCubit, Locale>(
+            listenWhen: (previous, current) =>
+                previous.languageCode != current.languageCode,
+            listener: (context, locale) {
+              if (_authBloc.state is Authenticated) {
+                widget.pushService?.syncLocale(locale.languageCode);
               }
             },
           ),

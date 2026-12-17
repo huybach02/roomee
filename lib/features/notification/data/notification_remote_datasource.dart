@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/network.dart';
 
@@ -48,6 +49,19 @@ class NotificationRemoteDataSource extends BaseService {
       '$_endpoint/read-all',
       fromJsonT: (json) =>
           (json as Map<String, dynamic>)['unreadCount'] as int? ?? 0,
+    );
+  }
+
+  Future<ApiResponse<void>> registerDeviceToken(
+    String fcmToken, {
+    String? locale,
+  }) {
+    return putData<void>(
+      '$_endpoint/device-token',
+      data: {'fcmToken': fcmToken},
+      options: locale != null
+          ? Options(headers: {'Accept-Language': locale})
+          : null,
     );
   }
 }

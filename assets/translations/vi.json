@@ -633,5 +633,6 @@
   "notificationMarkAllRead": "Đọc tất cả",
   "notificationEmpty": "Chưa có thông báo nào",
   "notificationWorkspaceNoAccess": "Bạn không còn quyền truy cập khu trọ của thông báo này",
-  "notificationWorkspaceDeleted": "đã xoá"
+  "notificationWorkspaceDeleted": "đã xoá",
+  "notificationChannelName": "Thông báo"
 }

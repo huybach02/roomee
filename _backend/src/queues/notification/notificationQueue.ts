@@ -6,6 +6,7 @@ export const NOTIFICATION_QUEUE_NAME = "notification-queue";
 
 export enum NotificationJobName {
   CREATE = "create",
+  PUSH = "push",
 }
 
 export type NotificationRecipients =
@@ -24,8 +25,16 @@ export interface CreateNotificationJobPayload {
   includeActor: boolean;
 }
 
+export interface PushNotificationJobPayload {
+  eventId: string;
+}
+
+export type NotificationJobPayload =
+  | CreateNotificationJobPayload
+  | PushNotificationJobPayload;
+
 @singleton()
-export class NotificationQueue extends BaseQueue<CreateNotificationJobPayload> {
+export class NotificationQueue extends BaseQueue<NotificationJobPayload> {
   constructor() {
     super(NOTIFICATION_QUEUE_NAME);
   }
@@ -36,6 +45,12 @@ export class NotificationQueue extends BaseQueue<CreateNotificationJobPayload> {
   ): Promise<void> {
     await this.addJob(NotificationJobName.CREATE, payload, {
       jobId: `create-${payload.eventId}`,
+    });
+  }
+
+  public async addPushJob(payload: PushNotificationJobPayload): Promise<void> {
+    await this.addJob(NotificationJobName.PUSH, payload, {
+      jobId: `push-${payload.eventId}`,
     });
   }
 }

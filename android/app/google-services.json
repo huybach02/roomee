@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "979970890074",
+    "project_id": "roomee-cb0a7",
+    "storage_bucket": "roomee-cb0a7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:979970890074:android:0f1ee46c5b0e15c812bb63",
+        "android_client_info": {
+          "package_name": "vn.roomee.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyChXI0xNHo8SI0lIu7IO9Cm15bLu_jqHlk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

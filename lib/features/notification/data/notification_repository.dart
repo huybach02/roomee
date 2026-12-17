@@ -13,6 +13,7 @@ abstract class INotificationRepository {
   /// Trả về số chưa đọc còn lại.
   Future<int> markRead(String id);
   Future<int> markAllRead();
+  Future<void> registerDeviceToken(String fcmToken, {String? locale});
 }
 
 class NotificationRepository implements INotificationRepository {
@@ -60,5 +61,10 @@ class NotificationRepository implements INotificationRepository {
   Future<int> markAllRead() async {
     final response = await _remoteDataSource.markAllRead();
     return _requireData(response.data);
+  }
+
+  @override
+  Future<void> registerDeviceToken(String fcmToken, {String? locale}) async {
+    await _remoteDataSource.registerDeviceToken(fcmToken, locale: locale);
   }
 }

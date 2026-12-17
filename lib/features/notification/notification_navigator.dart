@@ -6,9 +6,12 @@ import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/core/permission/permission_cubit.dart';
+import 'package:roomee/core/push/push_service.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/loading_screen.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
+import 'package:roomee/features/notification/data/notification_repository.dart';
+import 'package:roomee/features/notification/presentation/widgets/notification_badge.dart';
 import 'package:roomee/features/staff/data/staff_repository.dart';
 
 class NotificationTarget {
@@ -87,5 +90,49 @@ abstract final class NotificationNavigator {
 
     if (!context.mounted) return;
     context.push(target.location, extra: target.extra);
+  }
+
+  /// Mở màn từ push notification (type lạ hoặc chưa có route → mở danh sách thông báo).
+  static Future<void> openFromPush(
+    BuildContext context,
+    PushPayload payload, {
+    INotificationRepository? repository,
+  }) async {
+    final notificationId = payload.notificationId;
+    if (notificationId != null && notificationId.isNotEmpty) {
+      final badgeCubit = notificationBadgeCubitOf(context);
+      final repo = repository ?? NotificationRepository();
+      // Đánh dấu đã đọc song song, không chặn điều hướng.
+      repo
+          .markRead(notificationId)
+          .then((unreadCount) => badgeCubit?.setCount(unreadCount))
+          .catchError((_) {});
+    }
+
+    if (!notificationRoutes.containsKey(payload.type)) {
+      if (!context.mounted) return;
+      final currentPath = GoRouter.of(context)
+          .routeInformationProvider
+          .value
+          .uri
+          .path;
+      if (currentPath != AppRoutes.notifications) {
+        context.push(AppRoutes.notifications);
+      }
+      return;
+    }
+
+    final workspaceId = payload.workspaceId;
+    final notification = NotificationModel(
+      id: notificationId ?? '',
+      type: payload.type,
+      title: '',
+      body: '',
+      entityId: payload.entityId,
+      workspace: workspaceId != null && workspaceId.isNotEmpty
+          ? NotificationWorkspaceModel(id: workspaceId, name: '', code: '')
+          : null,
+    );
+    await open(context, notification);
   }
 }
