@@ -21,6 +21,9 @@ import 'package:roomee/features/listing/presentation/screens/listing_preview_scr
 import 'package:roomee/features/menu/presentation/screens/change_password_screen.dart';
 import 'package:roomee/features/menu/presentation/screens/profile_edit_screen.dart';
 import 'package:roomee/features/menu/presentation/screens/profile_screen.dart';
+import 'package:roomee/features/notification/presentation/bloc/notification_bloc.dart';
+import 'package:roomee/features/notification/presentation/screens/notification_list_screen.dart';
+import 'package:roomee/features/notification/presentation/widgets/notification_badge.dart';
 import 'package:roomee/features/role/data/models/permission_catalog_model.dart';
 import 'package:roomee/features/role/data/models/role_assignment_model.dart';
 import 'package:roomee/features/role/data/models/role_model.dart';
@@ -78,6 +81,7 @@ class AppRoutes {
   static const String profile = '/profile';
   static const String editProfile = '/profile/edit';
   static const String changePassword = '/change-password';
+  static const String notifications = '/notifications';
 }
 
 Page<void> _buildSlidePage(GoRouterState state, Widget child) {
@@ -510,6 +514,20 @@ GoRouter createAppRouter({
         name: 'changePassword',
         pageBuilder: (context, state) =>
             _buildSlidePage(state, const ChangePasswordScreen()),
+      ),
+      GoRoute(
+        path: AppRoutes.notifications,
+        name: 'notifications',
+        pageBuilder: (context, state) => _buildSlidePage(
+          state,
+          BlocProvider<NotificationBloc>(
+            create: (context) => NotificationBloc(
+              realtimeClient: realtimeClientOf(context),
+              badgeCubit: notificationBadgeCubitOf(context),
+            ),
+            child: const NotificationListScreen(),
+          ),
+        ),
       ),
     ],
   );

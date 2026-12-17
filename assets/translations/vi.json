@@ -626,5 +626,12 @@
       "perPerson": "Theo đầu người",
       "perRoom": "Theo phòng"
     }
-  }
+  },
+  "menuNotifications": "Thông báo",
+  "menuNotificationsSubtitle": "Cập nhật mới từ các khu trọ",
+  "notificationTitle": "Thông báo",
+  "notificationMarkAllRead": "Đọc tất cả",
+  "notificationEmpty": "Chưa có thông báo nào",
+  "notificationWorkspaceNoAccess": "Bạn không còn quyền truy cập khu trọ của thông báo này",
+  "notificationWorkspaceDeleted": "đã xoá"
 }

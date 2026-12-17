@@ -626,5 +626,12 @@
       "perPerson": "Per person",
       "perRoom": "Per room"
     }
-  }
+  },
+  "menuNotifications": "Notifications",
+  "menuNotificationsSubtitle": "Latest updates from your properties",
+  "notificationTitle": "Notifications",
+  "notificationMarkAllRead": "Mark all as read",
+  "notificationEmpty": "No notifications yet",
+  "notificationWorkspaceNoAccess": "You no longer have access to this notification's property",
+  "notificationWorkspaceDeleted": "deleted"
 }

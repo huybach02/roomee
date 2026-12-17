@@ -10,6 +10,7 @@ abstract final class RealtimeEntity {
   static const String listing = 'listing';
   static const String role = 'role';
   static const String permission = 'permission';
+  static const String notification = 'notification';
 }
 
 abstract final class RealtimeAction {

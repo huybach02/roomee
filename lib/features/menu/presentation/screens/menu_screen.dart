@@ -11,6 +11,7 @@ import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_bottom_sheet.dart';
 import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:roomee/features/notification/presentation/widgets/notification_badge.dart';
 import 'package:roomee/utils/constanst.dart';
 
 class MenuScreen extends StatelessWidget {
@@ -216,6 +217,18 @@ class MenuScreen extends StatelessWidget {
                 _buildProfileHeader(context, user),
                 const SizedBox(height: 20),
 
+                _buildGroupCard([
+                  _MenuTile(
+                    icon: Icons.notifications_none_rounded,
+                    iconColor: DefaultColors.secondary,
+                    title: t('menuNotifications'),
+                    subtitle: t('menuNotificationsSubtitle'),
+                    showUnreadBadge: true,
+                    onTap: () => context.push(AppRoutes.notifications),
+                  ),
+                ]),
+                const SizedBox(height: 20),
+
                 _buildSectionTitle(t('menuAccountSection')),
                 _buildGroupCard([
                   _MenuTile(
@@ -290,6 +303,7 @@ class _MenuTile extends StatelessWidget {
   final String? trailingText;
   final Color? titleColor;
   final bool showChevron;
+  final bool showUnreadBadge;
   final VoidCallback onTap;
 
   const _MenuTile({
@@ -300,11 +314,22 @@ class _MenuTile extends StatelessWidget {
     this.trailingText,
     this.titleColor,
     this.showChevron = true,
+    this.showUnreadBadge = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final iconBox = Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: iconColor.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(icon, size: 20, color: iconColor),
+    );
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -313,15 +338,7 @@ class _MenuTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           child: Row(
             children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: iconColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, size: 20, color: iconColor),
-              ),
+              showUnreadBadge ? NotificationBadge(child: iconBox) : iconBox,
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

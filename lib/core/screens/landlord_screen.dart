@@ -20,6 +20,7 @@ import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
 import 'package:roomee/features/listing/presentation/screens/list_listing_screen.dart';
 import 'package:roomee/features/menu/presentation/screens/menu_screen.dart';
+import 'package:roomee/features/notification/presentation/widgets/notification_badge.dart';
 import 'package:roomee/features/role/presentation/screens/list_role_screen.dart';
 import 'package:roomee/features/room/presentation/screens/room_screen.dart';
 import 'package:roomee/features/service_fee/presentation/bloc/service_fee_bloc.dart';
@@ -666,6 +667,13 @@ class _LandlordScreenState extends State<LandlordScreen> {
           final item = landlordNavItems[index];
           if (index == 1) {
             return _buildWorkspaceNavItem(item, activeWsState.activeWorkspace);
+          }
+          if (index == 4) {
+            return BottomNavigationBarItem(
+              icon: NotificationBadge(child: Icon(item.icon)),
+              activeIcon: NotificationBadge(child: Icon(item.activeIcon)),
+              label: t(item.labelKey),
+            );
           }
           return BottomNavigationBarItem(
             icon: Icon(item.icon),

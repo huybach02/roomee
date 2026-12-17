@@ -7,6 +7,7 @@ import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/menu/presentation/screens/menu_screen.dart';
+import 'package:roomee/features/notification/presentation/widgets/notification_badge.dart';
 import 'package:roomee/utils/constanst.dart';
 
 /// Màn hình Dashboard dành cho Người thuê trọ ĐÃ CÓ hợp đồng (hasContract = true).
@@ -170,15 +171,17 @@ class _TenantScreenState extends State<TenantScreen> {
         selectedFontSize: FontSizes.small,
         unselectedFontSize: FontSizes.small,
         elevation: 8,
-        items: tenantNavItems
-            .map(
-              (item) => BottomNavigationBarItem(
-                icon: Icon(item.icon),
-                activeIcon: Icon(item.activeIcon),
-                label: t(item.labelKey),
-              ),
-            )
-            .toList(),
+        items: List.generate(tenantNavItems.length, (index) {
+          final item = tenantNavItems[index];
+          final isMenu = index == tenantNavItems.length - 1;
+          Widget icon(IconData data) =>
+              isMenu ? NotificationBadge(child: Icon(data)) : Icon(data);
+          return BottomNavigationBarItem(
+            icon: icon(item.icon),
+            activeIcon: icon(item.activeIcon),
+            label: t(item.labelKey),
+          );
+        }),
       ),
     );
   }

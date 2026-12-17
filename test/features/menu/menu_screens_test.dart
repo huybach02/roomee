@@ -220,6 +220,10 @@ void main() {
           authBloc.close();
           localeCubit.close();
         });
+        // Menu dài hơn khung mặc định 800x600 → nới chiều cao để mọi dòng đều được dựng.
+        tester.view.physicalSize = const Size(800, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
         await tester.pumpWidget(
           buildTestApp(
@@ -233,6 +237,7 @@ void main() {
         expect(find.text('Nguyễn Minh Hoàng'), findsOneWidget);
         expect(find.text('landlord@roomee.vn'), findsOneWidget);
         expect(find.text('Roomee phiên bản $appVersion'), findsOneWidget);
+        expect(find.text('Thông báo'), findsOneWidget);
 
         // Đổi ngôn ngữ sang English qua bottom sheet
         await tester.tap(find.text('Ngôn ngữ'));

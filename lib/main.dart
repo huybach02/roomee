@@ -16,6 +16,7 @@ import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/no_internet_screen.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/general/presentation/bloc/general_bloc.dart';
+import 'package:roomee/features/notification/presentation/bloc/notification_badge_cubit.dart';
 import 'package:roomee/features/role/presentation/bloc/role_bloc.dart';
 import 'package:roomee/features/room/presentation/bloc/room_bloc.dart';
 import 'package:roomee/features/workspace/presentation/bloc/workspace_bloc.dart';
@@ -84,6 +85,7 @@ class MyApp extends StatefulWidget {
   final RoleBloc? roleBloc;
   final ActiveWorkspaceCubit? activeWorkspaceCubit;
   final PermissionCubit? permissionCubit;
+  final NotificationBadgeCubit? notificationBadgeCubit;
   final IRealtimeClient? realtimeClient;
 
   const MyApp({
@@ -97,6 +99,7 @@ class MyApp extends StatefulWidget {
     this.roleBloc,
     this.activeWorkspaceCubit,
     this.permissionCubit,
+    this.notificationBadgeCubit,
     this.realtimeClient,
   });
 
@@ -108,6 +111,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final AuthBloc _authBloc;
   late final ActiveWorkspaceCubit _activeWorkspaceCubit;
   late final PermissionCubit _permissionCubit;
+  late final NotificationBadgeCubit _notificationBadgeCubit;
   PermissionState? _lastPermissions;
 
   @override
@@ -121,6 +125,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     _permissionCubit =
         widget.permissionCubit ??
         PermissionCubit(realtimeClient: widget.realtimeClient);
+    _notificationBadgeCubit =
+        widget.notificationBadgeCubit ??
+        NotificationBadgeCubit(realtimeClient: widget.realtimeClient);
   }
 
   @override
@@ -138,6 +145,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       _authBloc.add(const AuthCheckEvent());
       if (_authBloc.state is Authenticated) {
         _permissionCubit.refresh();
+        _notificationBadgeCubit.refresh();
         if (widget.realtimeClient?.isConnected == false) {
           widget.realtimeClient?.connect();
         }
@@ -195,6 +203,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         ),
         BlocProvider.value(value: _activeWorkspaceCubit),
         BlocProvider.value(value: _permissionCubit),
+        BlocProvider.value(value: _notificationBadgeCubit),
         BlocProvider.value(value: _authBloc),
       ],
       child: MultiBlocListener(
@@ -206,10 +215,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               if (state is Authenticated) {
                 widget.realtimeClient?.connect();
                 _permissionCubit.load();
+                _notificationBadgeCubit.load();
               } else if (state is Unauthenticated) {
                 widget.realtimeClient?.disconnect();
                 _activeWorkspaceCubit.clear();
                 _permissionCubit.clear();
+                _notificationBadgeCubit.clear();
               }
             },
           ),

@@ -2,7 +2,7 @@
 
 > Phạm vi: khung thông báo dùng chung cho mọi module. Mỗi sự kiện nghiệp vụ tạo một thông báo, lưu vào trung tâm thông báo trong app, cập nhật badge realtime, và bắn thông báo hệ thống (push) khi app đang mở, chạy nền hoặc đã đóng.
 >
-> Trạng thái: **Cụm 1 đã code xong (chờ chạy migration + test API). Cụm 2–5 chưa làm.**
+> Trạng thái: **Cụm 1–2 đã code xong (chờ chạy migration và test trên app). Cụm 3–5 chưa làm.**
 >
 > 👉 **Làm việc theo mục 7**: 5 cụm, mỗi cụm chạy và kiểm tra được ngay. Cụm 1–3 không cần Firebase. Mục 1–6 là đặc tả để tra cứu.
 
@@ -308,7 +308,7 @@ lib/
 - Tạo ở `main.dart`, nhận `realtimeClient` giống `PermissionCubit`.
 - `load()` khi `Authenticated`, `clear()` khi `Unauthenticated`, `refresh()` khi app resume.
 - Nghe socket `entity == notification`: nếu có `data.unreadCount` thì emit thẳng, không gọi API. Nghe `onResync` để gọi lại API.
-- **Mọi widget test render `LandlordScreen` / `TenantScreen` / `MenuScreen` phải cung cấp cubit này** trong `MultiBlocProvider` (giống quy tắc của `ActiveWorkspaceCubit`). Cập nhật `test/widget_test.dart`.
+- Widget đọc cubit qua `notificationBadgeCubitOf(context)` (không có provider thì trả `null`), nên **widget test không bắt buộc cung cấp cubit này**: thiếu thì `NotificationBadge` chỉ hiện icon gốc.
 
 ### 6.3 Badge và lối vào
 
@@ -321,30 +321,33 @@ lib/
 - AppBar: tiêu đề "Thông báo" + nút "Đọc tất cả" (ẩn khi `count == 0`).
 - Mỗi dòng (`NotificationTile`):
   - Trái: `AppAvatar` lấy `iconKey` + màu của workspace. Thông báo không có workspace thì dùng icon chuông.
-  - Giữa: `title` (đậm nếu chưa đọc), `body` (tối đa 2 dòng), dòng phụ gồm **`AppBadge` mã workspace + tên workspace** và thời gian tương đối.
+  - Giữa: `title` (đậm nếu chưa đọc), `body` (tối đa 2 dòng), dòng phụ gồm **`AppBadge` mã workspace + tên workspace** và thời gian (`FunctionHelper.formatDateTime`, giờ địa phương).
   - Chưa đọc: nền nhạt `DefaultColors.primary` + chấm tròn bên phải.
   - Workspace đã xoá: vẫn hiện tên, mờ đi.
 - Phân trang vô hạn và kéo để làm mới. Danh sách trống dùng chuỗi `notificationEmpty`.
 - `RealtimeListSync`: `entity = RealtimeEntity.notification`, **không truyền `shouldHandle` theo workspace**, vì danh sách gồm mọi workspace.
 
-### 6.5 `NotificationNavigator.open(NotificationModel)` khi bấm thông báo
+### 6.5 `NotificationNavigator.open(context, NotificationModel)` khi bấm thông báo
 
-1. Gọi `markRead` (cập nhật lạc quan cả bloc lẫn badge).
-2. Nếu `workspaceId != null`:
-   - `PermissionCubit` không còn workspace này: `AppNotification.showWarning(t('notificationWorkspaceNoAccess'))` rồi dừng.
-   - Khác workspace đang chọn: tìm `WorkspaceModel` trong state của `ActiveWorkspaceCubit` rồi `selectWorkspace(model)`. Hàm này nhận model, không nhận id.
-3. Tra `notificationRoutes[type]`:
-   - Có route thì `router.push(...)`.
-   - Không có (D15) thì mở `AppRoutes.notifications`.
+Màn danh sách gửi `NotificationMarkReadEvent` (cập nhật lạc quan cả bloc lẫn badge) rồi gọi `open()`:
+
+1. Tra `notificationRoutes[type]`. **Không có target thì dừng**: bấm chỉ để đánh dấu đã đọc.
+2. Nếu thông báo có workspace:
+   - Workspace đã xoá, hoặc `PermissionCubit` không còn workspace này: `AppNotification.showWarning(t('notificationWorkspaceNoAccess'))` rồi dừng.
+   - Khác workspace đang chọn: `ActiveWorkspaceCubit.state.findById(id)` rồi `selectWorkspace(model)`.
+3. `context.push(target.location, extra: target.extra)`. Route cần quyền truyền `extra: {'workspaceId': ...}` để `permissionRedirect` kiểm tra như các màn khác.
 
 ```dart
-final Map<String, String? Function(NotificationModel n)> notificationRoutes = {
-  'roleAssignment.assigned': (n) => AppRoutes.landlord,
-  'staff.created': (n) => n.entityId == null ? null : '${AppRoutes.staffDetail}?id=${n.entityId}',
+final Map<String, NotificationTarget? Function(NotificationModel n)>
+notificationRoutes = {
+  // cụm 3, ví dụ:
+  // 'staff.created': (n) => NotificationTarget(AppRoutes.staffDetail, extra: {...}),
 };
 ```
 
-> Khi làm cụm 2 cần kiểm tra lại cách truyền tham số cho `staffDetail` trong `app_router.dart`. Tab đang chọn của `LandlordScreen` là state nội bộ (`_selectedIndex`); nếu cần mở thẳng tab "Quản lý trọ" thì phải bổ sung tham số.
+> `roleAssignment.assigned` **chưa có route**. Màn hợp lý nhất là tab "Quản lý trọ" của `LandlordScreen`, nhưng tab đang chọn là state nội bộ (`_selectedIndex`, chỉ đọc `initialTabIndex` ở `initState`). `go(AppRoutes.landlord, extra: 2)` sẽ dùng lại State cũ nên không đổi được tab. Muốn hỗ trợ thì phải bổ sung cơ chế yêu cầu đổi tab cho `LandlordScreen`.
+>
+> D15 (gặp type lạ thì mở màn danh sách) chỉ áp dụng cho bấm push ở cụm 4. Bấm trong danh sách thì đã ở đúng màn rồi.
 
 ### 6.6 `PushService` (cụm 4)
 
