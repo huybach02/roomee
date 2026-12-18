@@ -26,6 +26,9 @@ import { Workspace } from "./workspace.js";
 @Index("IDX_listings_workspace_status_active", ["workspaceId", "status"], {
   where: '"deletedAt" IS NULL',
 })
+@Index("IDX_listings_status_pushed_active", ["status", "pushedAt"], {
+  where: '"deletedAt" IS NULL',
+})
 export class Listing extends Mixin(AuditableTrait, SoftDeletableTrait) {
   @PrimaryGeneratedColumn("uuid")
   id: string;

@@ -67,7 +67,7 @@ export interface ListingItemDto {
   updatedAt: Date;
 }
 
-type ListingContent = Pick<
+export type ListingContent = Pick<
   Listing,
   | "title"
   | "description"
@@ -79,7 +79,7 @@ type ListingContent = Pick<
   | "pushedAt"
 >;
 
-interface AdministrativeUnitDto {
+export interface AdministrativeUnitDto {
   id: number;
   code: number;
   fullName: string;
@@ -155,7 +155,7 @@ const PUSH_BLOCKED_KEYS: Record<
 const PUSH_COOLDOWN_MS = LISTING_PUSH_COOLDOWN_HOURS * 60 * 60 * 1000;
 
 /** Ngày hôm nay (YYYY-MM-DD) theo giờ Việt Nam. */
-function todayInVietnam(): string {
+export function todayInVietnam(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Ho_Chi_Minh",
   }).format(new Date());
@@ -170,13 +170,80 @@ function isRoomAlreadyListedError(error: unknown): boolean {
   return code === "23505" && constraint === "UQ_listings_room_active";
 }
 
-function toUnitDto(unit: AdministrativeUnitDto): AdministrativeUnitDto {
+export function toUnitDto(unit: AdministrativeUnitDto): AdministrativeUnitDto {
   return {
     id: unit.id,
     code: unit.code,
     fullName: unit.fullName,
     fullNameEn: unit.fullNameEn,
     codeName: unit.codeName,
+  };
+}
+
+export interface ListingDetailRoomSnapshot {
+  floor: number | null;
+  area: number | null;
+  maxOccupants: number;
+  amenities: AmenityDto[];
+  customAmenities: string[];
+}
+
+/** Dựng `ListingDetailDto` công khai dùng chung cho quản lý tin và Trang chủ. */
+export async function buildListingDetailDto(params: {
+  content: ListingContent;
+  images: ImageDto[];
+  room: ListingDetailRoomSnapshot;
+  workspace: Workspace;
+  imageService: ImageService;
+  serviceFeeRepository: ServiceFeeRepository;
+}): Promise<ListingDetailDto> {
+  const { content, images, room, workspace, imageService, serviceFeeRepository } =
+    params;
+  const [workspaceImages, serviceFees] = await Promise.all([
+    imageService.getImagesByEntity(ImageEntityType.WORKSPACE, workspace.id),
+    serviceFeeRepository.findAllByWorkspace(workspace.id),
+  ]);
+
+  return {
+    title: content.title,
+    description: content.description,
+    rentPrice: content.rentPrice,
+    deposit: content.deposit,
+    availableFrom: content.availableFrom,
+    minLeaseMonths: content.minLeaseMonths,
+    genderPreference: content.genderPreference,
+    pushedAt: content.pushedAt,
+    images,
+    room: {
+      floor: room.floor,
+      area: room.area,
+      maxOccupants: room.maxOccupants,
+      amenities: room.amenities,
+      customAmenities: room.customAmenities,
+    },
+    serviceFees: serviceFees
+      .filter((fee) => fee.isActive)
+      .map((fee) => ({
+        name: fee.name,
+        chargeType: fee.chargeType,
+        unit: fee.unit,
+        price: fee.price,
+      })),
+    workspace: {
+      id: workspace.id,
+      name: workspace.name,
+      type: workspace.type,
+      icon: workspace.icon,
+      color: workspace.color,
+      description: workspace.description,
+      images: workspaceImages,
+      address: workspace.address,
+      province: toUnitDto(workspace.province),
+      ward: toUnitDto(workspace.ward),
+      contactName: workspace.contactName,
+      contactPhone: workspace.contactPhone,
+      contactZalo: workspace.contactZalo,
+    },
   };
 }
 
@@ -260,55 +327,14 @@ export class ListingService {
     room: RoomDetail,
     workspace: Workspace,
   ): Promise<ListingDetailDto> {
-    const [workspaceImages, serviceFees] = await Promise.all([
-      this.imageService.getImagesByEntity(
-        ImageEntityType.WORKSPACE,
-        workspace.id,
-      ),
-      this.serviceFeeRepository.findAllByWorkspace(workspace.id),
-    ]);
-
-    return {
-      title: content.title,
-      description: content.description,
-      rentPrice: content.rentPrice,
-      deposit: content.deposit,
-      availableFrom: content.availableFrom,
-      minLeaseMonths: content.minLeaseMonths,
-      genderPreference: content.genderPreference,
-      pushedAt: content.pushedAt,
+    return buildListingDetailDto({
+      content,
       images,
-      room: {
-        floor: room.floor,
-        area: room.area,
-        maxOccupants: room.maxOccupants,
-        amenities: room.amenities,
-        customAmenities: room.customAmenities,
-      },
-      serviceFees: serviceFees
-        .filter((fee) => fee.isActive)
-        .map((fee) => ({
-          name: fee.name,
-          chargeType: fee.chargeType,
-          unit: fee.unit,
-          price: fee.price,
-        })),
-      workspace: {
-        id: workspace.id,
-        name: workspace.name,
-        type: workspace.type,
-        icon: workspace.icon,
-        color: workspace.color,
-        description: workspace.description,
-        images: workspaceImages,
-        address: workspace.address,
-        province: toUnitDto(workspace.province),
-        ward: toUnitDto(workspace.ward),
-        contactName: workspace.contactName,
-        contactPhone: workspace.contactPhone,
-        contactZalo: workspace.contactZalo,
-      },
-    };
+      room,
+      workspace,
+      imageService: this.imageService,
+      serviceFeeRepository: this.serviceFeeRepository,
+    });
   }
 
   /** VD: "Phòng trọ 25m² - Phường X". */

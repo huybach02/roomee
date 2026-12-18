@@ -1,5 +1,5 @@
 import { injectable } from "tsyringe";
-import { Repository, SelectQueryBuilder } from "typeorm";
+import { Brackets, Repository, SelectQueryBuilder } from "typeorm";
 import { Listing } from "../entities/listing.js";
 import { Room } from "../entities/room.js";
 import { AppDataSource } from "../config/data-source.js";
@@ -44,6 +44,67 @@ export class ListingRepository extends Repository<Listing> {
       })
       .execute();
     return result.affected === 1;
+  }
+
+  /** Điều kiện hiển thị công khai của tin trên feed Trang chủ. */
+  public applyVisibleCondition(
+    qb: SelectQueryBuilder<Listing>,
+    today: string,
+  ): SelectQueryBuilder<Listing> {
+    return qb.andWhere(
+      new Brackets((visible) => {
+        visible
+          .where("listing.deletedAt IS NULL")
+          .andWhere("listing.status = :visibleListingStatus", {
+            visibleListingStatus: ListingStatus.PUBLISHED,
+          })
+          .andWhere("workspace.deletedAt IS NULL")
+          .andWhere("workspace.status = 1")
+          .andWhere("room.deletedAt IS NULL")
+          .andWhere("room.status != :inactiveRoomStatus", {
+            inactiveRoomStatus: RoomStatus.INACTIVE,
+          })
+          .andWhere(
+            new Brackets((roomVisible) => {
+              roomVisible
+                .where("room.status = :availableRoomStatus", {
+                  availableRoomStatus: RoomStatus.AVAILABLE,
+                })
+                .orWhere(
+                  new Brackets((upcoming) => {
+                    upcoming
+                      .where("room.status IN (:...upcomingRoomStatuses)", {
+                        upcomingRoomStatuses: [
+                          RoomStatus.OCCUPIED,
+                          RoomStatus.MAINTENANCE,
+                        ],
+                      })
+                      .andWhere("listing.availableFrom >= :today", { today });
+                  }),
+                );
+            }),
+          );
+      }),
+    );
+  }
+
+  public queryPublicFeed(today: string): SelectQueryBuilder<Listing> {
+    const qb = this.createQueryBuilder("listing")
+      .innerJoinAndSelect("listing.room", "room")
+      .innerJoinAndSelect("listing.workspace", "workspace")
+      .innerJoinAndSelect("workspace.province", "province")
+      .innerJoinAndSelect("workspace.ward", "ward");
+
+    return this.applyVisibleCondition(qb, today);
+  }
+
+  public async findPublicById(
+    id: string,
+    today: string,
+  ): Promise<Listing | null> {
+    return this.queryPublicFeed(today)
+      .andWhere("listing.id = :id", { id })
+      .getOne();
   }
 
   public async findRoomOptions(
