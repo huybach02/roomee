@@ -2,7 +2,7 @@
 
 > Phạm vi: Xây dựng màn hình Trang chủ để người dùng đã đăng nhập khám phá, tìm kiếm, lọc, xem chi tiết và liên hệ các tin đăng cho thuê phòng đang ở trạng thái hiển thị (`visible`). Dùng chung cho cả 3 màn hình: `HomeScreen` (Tenant chưa có HĐ), `TenantScreen` tab 0 (Tenant đã có HĐ) và `LandlordScreen` tab 0 (Chủ trọ / Nhân viên).
 >
-> Trạng thái: **Đã chốt thiết kế & quyết định chính. Cụm 1 (Backend API & Index DB) đã hoàn thành — sẵn sàng triển khai Cụm 2.**
+> Trạng thái: **Đã chốt thiết kế & quyết định chính. Cụm 1 (Backend API & Index DB) và Cụm 2 (Mobile Data, `HomeFeedView` & gắn 3 màn hình) đã hoàn thành — sẵn sàng triển khai Cụm 3.**
 >
 > 👉 **Làm việc theo mục 6**: 4 cụm, mỗi cụm kiểm chứng độc lập trên backend/app. Mục 1–5 là đặc tả để tra cứu.
 
@@ -397,7 +397,14 @@ Bổ sung đủ cả `vi.json` và `en.json`:
   - Filter theo `provinceId`, `wardId`, `workspaceType`, `minPrice`/`maxPrice`, `minArea`/`maxArea`, `genderPreference`, `minOccupants`, `availableNow`, `search`, và 4 kiểu `sort`.
   - `GET /api/v1/listings/:id` của workspace người khác trả `200` đầy đủ DTO; tin ẩn/nháp trả `404`.
 
-### Cụm 2: Mobile Data, `HomeFeedView` (2 kiểu thẻ) & gắn 3 màn hình
+### Cụm 2: Mobile Data, `HomeFeedView` (2 kiểu thẻ) & gắn 3 màn hình ✅
+> **Trạng thái: Đã hoàn thành.**
+> - Data layer: `HomeListingModel`, `ListingViewMode`, `HomeListingSort`, `HomeListingRemoteDataSource` (`GET /listings`, `GET /listings/:id`), `HomeListingRepository`.
+> - `HomeFeedBloc` (event/state, filters/sort/viewMode): tải trang đầu, pull-to-refresh, load more, đổi filter/sort/viewMode; đọc/ghi `home_listing_view_mode` trong `FlutterSecureStorage`; chống race bằng `_requestId` và chống trùng item khi nối trang.
+> - `HomeListingCard` hỗ trợ 2 kiểu Dọc (ảnh 16:9) / Ngang (ảnh 104×104); `HomeFeedView` có toolbar tổng số + toggle Dọc/Ngang, pull-to-refresh, infinite scroll (≤ 200px), loading/empty/error và nút xoá bộ lọc.
+> - Tích hợp: `HomeScreen` thêm Bottom Nav 3 tab (`guestTenantNavItems`) + `MenuScreen`; `TenantScreen` & `LandlordScreen` ẩn AppBar ở tab 0 và dùng `HomeFeedView`.
+> - Đã bổ sung key i18n cần dùng cho Cụm 2 vào cả `vi.json` và `en.json`.
+> - Verify: `flutter analyze` không phát sinh lỗi/cảnh báo mới; `flutter test` pass toàn bộ 330 test (đã cập nhật test cũ bị ảnh hưởng); kiểm chứng widget toggle Dọc/Ngang + persist storage, empty/error và pagination.
 - Tạo `HomeListingModel`, `HomeListingRemoteDataSource`, `HomeListingRepository`, `HomeFeedBloc` (đọc/ghi `home_listing_view_mode` qua `FlutterSecureStorage`).
 - Tạo `HomeListingCard` (Vertical 16:9 + Horizontal 104×104) và `HomeFeedView` (khung cơ bản + toolbar tổng số + nút toggle Dọc/Ngang + pull-to-refresh + pagination + loading/empty/error).
 - Gắn vào `HomeScreen` (thêm Bottom Nav 3 tab `guestTenantNavItems`), `TenantScreen` (ẩn AppBar ở tab 0), `LandlordScreen` (ẩn AppBar ở tab 0).
@@ -452,7 +459,7 @@ Bổ sung đủ cả `vi.json` và `en.json`:
 | Cụm | Nội dung | Trạng thái |
 |---|---|---|
 | Cụm 1 | Backend API & Index DB | ✅ Hoàn thành |
-| Cụm 2 | Mobile Data, `HomeFeedView` (2 kiểu thẻ) & gắn 3 màn hình | ⬜ Chưa làm |
+| Cụm 2 | Mobile Data, `HomeFeedView` (2 kiểu thẻ) & gắn 3 màn hình | ✅ Hoàn thành |
 | Cụm 3 | Header khu vực, Tìm kiếm, Lọc nhanh, Sắp xếp & Bộ lọc nâng cao | ⬜ Chưa làm |
 | Cụm 4 | Màn chi tiết, Gọi/Zalo, i18n & Tests | ⬜ Chưa làm |
 
@@ -463,6 +470,13 @@ Bổ sung đủ cả `vi.json` và `en.json`:
 - [x] Đã test theo các mục kiểm chứng của cụm.
 - [ ] Mobile: `flutter analyze` và `flutter test` pass (áp dụng từ Cụm 2).
 - [ ] Đủ `vi.json` và `en.json` cho mọi chuỗi mới (Cụm 1 không thêm chuỗi mới, tái sử dụng key sẵn có).
+
+**Checklist Cụm 2 (đã đạt):**
+- [x] Đúng phạm vi của cụm, không làm trước việc của cụm sau (chưa làm header khu vực/tìm kiếm/lọc nâng cao của Cụm 3).
+- [x] Mobile: `flutter analyze` không phát sinh lỗi/cảnh báo mới; `flutter test` pass; tái sử dụng Design System (`DefaultColors`, `FontSizes`, `AppBadge`, `AppEmptyState`, `AppButton`).
+- [x] Đủ key i18n mới sử dụng trong cụm ở cả `vi.json` và `en.json`.
+- [x] Không làm lộ `userId`, email, `room.code`, `createdBy` / `updatedBy` trên `FeedListingItemDto` (model mobile chỉ đọc field công khai).
+- [x] Kiểm chứng: toggle Dọc/Ngang + persist `home_listing_view_mode`, empty/error/retry, pull-to-refresh, pagination không trùng item.
 
 **Checklist mẫu cho các cụm tiếp theo:**
 - [ ] Đúng phạm vi của cụm, không làm trước việc của cụm sau.

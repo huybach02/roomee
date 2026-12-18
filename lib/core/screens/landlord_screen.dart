@@ -16,9 +16,9 @@ import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_icon_picker.dart';
 import 'package:roomee/core/widgets/app_sidebar.dart';
-import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
 import 'package:roomee/features/listing/presentation/screens/list_listing_screen.dart';
+import 'package:roomee/features/home/presentation/widgets/home_feed_view.dart';
 import 'package:roomee/features/menu/presentation/screens/menu_screen.dart';
 import 'package:roomee/features/notification/presentation/widgets/notification_badge.dart';
 import 'package:roomee/features/role/presentation/screens/list_role_screen.dart';
@@ -425,100 +425,6 @@ class _LandlordScreenState extends State<LandlordScreen> {
     }
   }
 
-  Widget _buildHomeDashboard(BuildContext context) {
-    return BlocConsumer<AuthBloc, AuthState>(
-      listener: (context, state) {
-        if (state is Unauthenticated) {
-          context.go(AppRoutes.welcome);
-        }
-      },
-      builder: (context, state) {
-        final user = state is Authenticated ? state.user : null;
-        final displayName = user?.fullName?.isNotEmpty == true
-            ? user!.fullName!
-            : (user?.email ?? 'Landlord');
-
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0),
-            child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.domain_rounded,
-                    size: 64,
-                    color: DefaultColors.primary,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    t('welcomeUser', {'name': displayName}),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: FontSizes.medium,
-                      fontWeight: FontWeight.bold,
-                      color: DefaultColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    t('landlordDashboardSubtitle'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: FontSizes.standard,
-                      color: DefaultColors.textSecondary,
-                    ),
-                  ),
-                  if (user?.role != null) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          '${t('userRole')}: ',
-                          style: const TextStyle(
-                            fontSize: FontSizes.standard,
-                            color: DefaultColors.textSecondary,
-                          ),
-                        ),
-                        Text(
-                          user!.role.name.toUpperCase(),
-                          style: const TextStyle(
-                            fontSize: FontSizes.standard,
-                            fontWeight: FontWeight.bold,
-                            color: DefaultColors.secondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (user?.email != null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      user!.email,
-                      style: const TextStyle(
-                        fontSize: FontSizes.standard,
-                        color: DefaultColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 32),
-                  AppButton(
-                    text: t('logout'),
-                    type: AppButtonType.outline,
-                    onPressed: () {
-                      context.read<AuthBloc>().add(const AuthLogoutEvent());
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   BottomNavigationBarItem _buildWorkspaceNavItem(
     AppNavItem item,
     WorkspaceModel? activeWs,
@@ -618,23 +524,25 @@ class _LandlordScreenState extends State<LandlordScreen> {
               onSelected: _onSidebarItemSelected,
             )
           : null,
-      appBar: AppBar(
-        backgroundColor: DefaultColors.white,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-        leading: _selectedIndex == 2
-            ? IconButton(
-                icon: const Icon(Icons.menu_rounded),
-                color: DefaultColors.primary,
-                onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-              )
-            : null,
-        title: _buildAppBarTitle(activeWsState.activeWorkspace),
-      ),
+      appBar: _selectedIndex == 0
+          ? null
+          : AppBar(
+              backgroundColor: DefaultColors.white,
+              elevation: 0,
+              automaticallyImplyLeading: false,
+              leading: _selectedIndex == 2
+                  ? IconButton(
+                      icon: const Icon(Icons.menu_rounded),
+                      color: DefaultColors.primary,
+                      onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                    )
+                  : null,
+              title: _buildAppBarTitle(activeWsState.activeWorkspace),
+            ),
       body: IndexedStack(
         index: _selectedIndex,
         children: [
-          _buildHomeDashboard(context),
+          const HomeFeedView(),
           const SizedBox.shrink(),
           _buildModuleContent(activeWsState),
           _buildPlaceholderTab('navMessages', Icons.chat_bubble_outline),

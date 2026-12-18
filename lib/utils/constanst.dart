@@ -34,16 +34,16 @@ enum WorkspaceType {
   const WorkspaceType(this.value);
 
   String get defaultIconKey => switch (this) {
-        WorkspaceType.apartmentMiniHouse => 'apartment',
-        WorkspaceType.dormitory => 'hotel',
-        WorkspaceType.rentedRoom => 'meeting_room',
-      };
+    WorkspaceType.apartmentMiniHouse => 'apartment',
+    WorkspaceType.dormitory => 'hotel',
+    WorkspaceType.rentedRoom => 'meeting_room',
+  };
 
   IconData get defaultIcon => switch (this) {
-        WorkspaceType.apartmentMiniHouse => Icons.apartment_outlined,
-        WorkspaceType.dormitory => Icons.hotel_outlined,
-        WorkspaceType.rentedRoom => Icons.meeting_room_outlined,
-      };
+    WorkspaceType.apartmentMiniHouse => Icons.apartment_outlined,
+    WorkspaceType.dormitory => Icons.hotel_outlined,
+    WorkspaceType.rentedRoom => Icons.meeting_room_outlined,
+  };
 
   static WorkspaceType fromValue(String? value) =>
       values.firstWhere((e) => e.value == value, orElse: () => rentedRoom);
@@ -59,11 +59,11 @@ enum RoomStatus {
   const RoomStatus(this.value);
 
   String get labelKey => switch (this) {
-        RoomStatus.available => 'roomStatusAvailable',
-        RoomStatus.occupied => 'roomStatusOccupied',
-        RoomStatus.maintenance => 'roomStatusMaintenance',
-        RoomStatus.inactive => 'roomStatusInactive',
-      };
+    RoomStatus.available => 'roomStatusAvailable',
+    RoomStatus.occupied => 'roomStatusOccupied',
+    RoomStatus.maintenance => 'roomStatusMaintenance',
+    RoomStatus.inactive => 'roomStatusInactive',
+  };
 
   static RoomStatus fromValue(String? value) =>
       values.firstWhere((e) => e.value == value, orElse: () => available);
@@ -80,11 +80,11 @@ enum ServiceFeeChargeType {
   const ServiceFeeChargeType(this.value);
 
   String get labelKey => switch (this) {
-        ServiceFeeChargeType.byMeter => 'serviceFee.chargeType.byMeter',
-        ServiceFeeChargeType.byQuantity => 'serviceFee.chargeType.byQuantity',
-        ServiceFeeChargeType.perPerson => 'serviceFee.chargeType.perPerson',
-        ServiceFeeChargeType.perRoom => 'serviceFee.chargeType.perRoom',
-      };
+    ServiceFeeChargeType.byMeter => 'serviceFee.chargeType.byMeter',
+    ServiceFeeChargeType.byQuantity => 'serviceFee.chargeType.byQuantity',
+    ServiceFeeChargeType.perPerson => 'serviceFee.chargeType.perPerson',
+    ServiceFeeChargeType.perRoom => 'serviceFee.chargeType.perRoom',
+  };
 
   /// Khớp `serviceFeeRequiresUnit()` bên backend: chỉ 2 kiểu đầu cần đơn vị.
   bool get requiresUnit =>
@@ -104,10 +104,10 @@ enum ListingStatus {
   const ListingStatus(this.value);
 
   String get labelKey => switch (this) {
-        ListingStatus.draft => 'listingStatusDraft',
-        ListingStatus.published => 'listingStatusPublished',
-        ListingStatus.hidden => 'listingStatusHidden',
-      };
+    ListingStatus.draft => 'listingStatusDraft',
+    ListingStatus.published => 'listingStatusPublished',
+    ListingStatus.hidden => 'listingStatusHidden',
+  };
 
   static ListingStatus fromValue(String? value) =>
       values.firstWhere((e) => e.value == value, orElse: () => draft);
@@ -122,10 +122,10 @@ enum ListingGenderPreference {
   const ListingGenderPreference(this.value);
 
   String get labelKey => switch (this) {
-        ListingGenderPreference.any => 'listingGenderAny',
-        ListingGenderPreference.male => 'genderMale',
-        ListingGenderPreference.female => 'genderFemale',
-      };
+    ListingGenderPreference.any => 'listingGenderAny',
+    ListingGenderPreference.male => 'genderMale',
+    ListingGenderPreference.female => 'genderFemale',
+  };
 
   static ListingGenderPreference fromValue(String? value) =>
       values.firstWhere((e) => e.value == value, orElse: () => any);
@@ -173,10 +173,10 @@ enum StaffEmploymentStatus {
   const StaffEmploymentStatus(this.value);
 
   String get labelKey => switch (this) {
-        StaffEmploymentStatus.probation => 'staffStatusProbation',
-        StaffEmploymentStatus.active => 'staffStatusActive',
-        StaffEmploymentStatus.onLeave => 'staffStatusOnLeave',
-      };
+    StaffEmploymentStatus.probation => 'staffStatusProbation',
+    StaffEmploymentStatus.active => 'staffStatusActive',
+    StaffEmploymentStatus.onLeave => 'staffStatusOnLeave',
+  };
 
   static StaffEmploymentStatus fromValue(String? value) =>
       values.firstWhere((e) => e.value == value, orElse: () => active);
@@ -198,6 +198,25 @@ const List<AppNavItem> landlordNavItems = [
     labelKey: 'navManageRentals',
     icon: Icons.apartment_outlined,
     activeIcon: Icons.apartment,
+  ),
+  AppNavItem(
+    labelKey: 'navMessages',
+    icon: Icons.chat_bubble_outline,
+    activeIcon: Icons.chat_bubble,
+  ),
+  AppNavItem(
+    labelKey: 'navMenu',
+    icon: Icons.menu,
+    activeIcon: Icons.menu_open,
+  ),
+];
+
+/// Danh sách các item trong Bottom Bar của Người thuê CHƯA có hợp đồng (HomeScreen)
+const List<AppNavItem> guestTenantNavItems = [
+  AppNavItem(
+    labelKey: 'navHome',
+    icon: Icons.home_outlined,
+    activeIcon: Icons.home,
   ),
   AppNavItem(
     labelKey: 'navMessages',

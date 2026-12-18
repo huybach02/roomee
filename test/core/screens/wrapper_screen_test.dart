@@ -15,6 +15,7 @@ import 'package:roomee/core/screens/tenant_screen.dart';
 import 'package:roomee/features/auth/data/auth_dto.dart';
 import 'package:roomee/features/auth/data/auth_repository.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:roomee/features/home/presentation/widgets/home_feed_view.dart';
 import 'package:roomee/features/workspace/data/workspace_repository.dart';
 import 'package:roomee/features/workspace/presentation/bloc/workspace_bloc.dart';
 import 'package:roomee/utils/constanst.dart';
@@ -194,10 +195,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(HomeScreen), findsOneWidget);
-      expect(
-        find.text('Khám phá phòng trọ & tin đăng cho thuê'),
-        findsOneWidget,
-      );
+      expect(find.byType(HomeFeedView), findsOneWidget);
 
       authBloc.close();
     });
@@ -229,7 +227,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(TenantScreen), findsOneWidget);
-      expect(find.text('Quản lý phòng thuê'), findsOneWidget);
+      expect(find.byType(HomeFeedView), findsOneWidget);
 
       authBloc.close();
     });
@@ -258,7 +256,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(LandlordScreen), findsOneWidget);
-      expect(find.text('Quản lý nhà trọ'), findsOneWidget);
+      expect(find.byType(HomeFeedView), findsOneWidget);
 
       authBloc.close();
     });
@@ -338,7 +336,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(LandlordScreen), findsOneWidget);
-      expect(find.text(t('landlordDashboardTitle')), findsWidgets);
+      expect(find.byType(HomeFeedView), findsOneWidget);
       expect(find.text(t('sidebarStatistics')), findsNothing);
 
       authBloc.close();
