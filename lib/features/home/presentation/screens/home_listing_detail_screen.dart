@@ -102,6 +102,10 @@ class _HomeListingDetailScreenState extends State<HomeListingDetailScreen> {
     }
   }
 
+  void _handleMessage() {
+    AppNotification.showInfo(context, t('listingMessageComingSoon'));
+  }
+
   Widget _buildBody() {
     if (_isLoading) {
       return const Center(
@@ -115,6 +119,7 @@ class _HomeListingDetailScreenState extends State<HomeListingDetailScreen> {
         detail: detail,
         onCall: () => _handleCall(detail),
         onZalo: () => _handleZalo(detail),
+        onMessage: _handleMessage,
       );
     }
 

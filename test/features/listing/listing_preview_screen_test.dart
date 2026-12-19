@@ -124,7 +124,7 @@ void main() {
     expect(find.text(t('listingContactForPrice')), findsOneWidget);
     expect(find.text(t('serviceFeeNoPrice')), findsNothing);
 
-    for (final label in [t('listingCall'), 'Zalo']) {
+    for (final label in [t('listingCall'), 'Zalo', t('listingMessage')]) {
       final button = tester.widget<AppButton>(
         find.widgetWithText(AppButton, label),
       );

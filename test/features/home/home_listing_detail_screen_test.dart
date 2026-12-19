@@ -108,6 +108,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Nhà trọ Hoa Sen'), findsOneWidget);
+    expect(find.text(t('listingPostedBy')), findsNothing);
 
     await tester.tap(find.widgetWithText(AppButton, t('listingCall')));
     await tester.pump();
@@ -118,6 +119,10 @@ void main() {
     await tester.pump();
     expect(calls.last.uri.toString(), 'https://zalo.me/0901234567');
     expect(calls.last.mode, LaunchMode.externalApplication);
+
+    await tester.tap(find.widgetWithText(AppButton, t('listingMessage')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text(t('listingMessageComingSoon')), findsOneWidget);
   });
 
   testWidgets('mở ứng dụng thất bại hiển thị thông báo lỗi', (tester) async {

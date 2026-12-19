@@ -11,17 +11,19 @@ import 'package:roomee/features/service_fee/data/models/service_fee_model.dart';
 import 'package:roomee/utils/function_helper.dart';
 
 /// Giao diện duy nhất của nội dung tin đăng, dùng cho cả Xem trước và Trang chủ.
-/// Không truyền [onCall] / [onZalo] thì nút liên hệ bị tắt.
+/// Không truyền [onCall] / [onZalo] / [onMessage] thì nút liên hệ bị tắt.
 class ListingDetailView extends StatelessWidget {
   final ListingDetailModel detail;
   final VoidCallback? onCall;
   final VoidCallback? onZalo;
+  final VoidCallback? onMessage;
 
   const ListingDetailView({
     super.key,
     required this.detail,
     this.onCall,
     this.onZalo,
+    this.onMessage,
   });
 
   String _price(int amount, String Function(String) format) => amount > 0
@@ -221,50 +223,44 @@ class ListingDetailView extends StatelessWidget {
 
   Widget _buildWorkspace() {
     final workspace = detail.workspace;
-    final description = workspace.description?.trim() ?? '';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
       children: [
-        Row(
-          children: [
-            AppAvatar(
-              imageUrl: workspace.images.firstOrNull?.url,
-              iconKey: workspace.icon,
-              colorHex: workspace.color,
-              fallbackIcon: workspace.type.defaultIcon,
-              size: 48,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    workspace.name,
-                    style: const TextStyle(
-                      fontSize: FontSizes.standard,
-                      fontWeight: FontWeight.bold,
-                      color: DefaultColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${workspace.contactName} · ${workspace.contactPhone}',
-                    style: const TextStyle(
-                      fontSize: FontSizes.small,
-                      color: DefaultColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        AppAvatar(
+          imageUrl: workspace.images.firstOrNull?.url,
+          iconKey: workspace.icon,
+          colorHex: workspace.color,
+          fallbackIcon: workspace.type.defaultIcon,
+          size: 36,
         ),
-        if (description.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          _buildParagraph(description),
-        ],
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                workspace.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: FontSizes.standard,
+                  fontWeight: FontWeight.bold,
+                  color: DefaultColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${workspace.contactName} · ${workspace.contactPhone}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: FontSizes.small,
+                  color: DefaultColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -289,21 +285,69 @@ class ListingDetailView extends StatelessWidget {
         color: DefaultColors.white,
         border: Border(top: BorderSide(color: DefaultColors.divider)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: AppButton(text: t('listingCall'), onPressed: onCall),
-          ),
-          if (hasZalo) ...[
-            const SizedBox(width: 12),
-            Expanded(
-              child: AppButton(
-                text: 'Zalo',
-                type: AppButtonType.outline,
-                onPressed: onZalo,
+          _buildWorkspace(),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  text: t('listingCall'),
+                  height: 40,
+                  fontSize: FontSizes.small,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  icon: Icon(
+                    Icons.phone_outlined,
+                    size: 16,
+                    color: onCall == null
+                        ? DefaultColors.disabled
+                        : DefaultColors.white,
+                  ),
+                  onPressed: onCall,
+                ),
               ),
-            ),
-          ],
+              if (hasZalo) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: AppButton(
+                    text: 'Zalo',
+                    type: AppButtonType.outline,
+                    height: 40,
+                    fontSize: FontSizes.small,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    icon: Icon(
+                      Icons.chat_outlined,
+                      size: 16,
+                      color: onZalo == null
+                          ? DefaultColors.disabled
+                          : DefaultColors.primary,
+                    ),
+                    onPressed: onZalo,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: AppButton(
+                  text: t('listingMessage'),
+                  type: AppButtonType.outline,
+                  height: 40,
+                  fontSize: FontSizes.small,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  icon: Icon(
+                    Icons.sms_outlined,
+                    size: 16,
+                    color: onMessage == null
+                        ? DefaultColors.disabled
+                        : DefaultColors.primary,
+                  ),
+                  onPressed: onMessage,
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -361,7 +405,6 @@ class ListingDetailView extends StatelessWidget {
                           t('fields.listingDescription'),
                           _buildParagraph(description),
                         ),
-                      _buildSection(t('listingPostedBy'), _buildWorkspace()),
                     ],
                   ),
                 ),

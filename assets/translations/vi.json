@@ -522,6 +522,8 @@
   "listingMinLeaseLabel": "Thuê tối thiểu",
   "listingMinLeaseValue": "{count} tháng",
   "listingCall": "Gọi điện",
+  "listingMessage": "Tin nhắn",
+  "listingMessageComingSoon": "Tính năng nhắn tin đang phát triển",
   "serviceFeeTitle": "Phí dịch vụ",
   "serviceFeeCount": "Phí dịch vụ ({count})",
   "serviceFeeManagement": "Quản lý phí dịch vụ",

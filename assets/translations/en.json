@@ -522,6 +522,8 @@
   "listingMinLeaseLabel": "Minimum lease",
   "listingMinLeaseValue": "{count} month(s)",
   "listingCall": "Call",
+  "listingMessage": "Message",
+  "listingMessageComingSoon": "Messaging is coming soon",
   "serviceFeeTitle": "Service fees",
   "serviceFeeCount": "Service fees ({count})",
   "serviceFeeManagement": "Service fee management",
