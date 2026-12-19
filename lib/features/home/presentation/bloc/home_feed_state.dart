@@ -1,5 +1,7 @@
 part of 'home_feed_bloc.dart';
 
+const Object _unsetFilter = Object();
+
 @immutable
 class HomeFeedFilters {
   final int? provinceId;
@@ -46,17 +48,72 @@ class HomeFeedFilters {
       (search?.trim().isNotEmpty ?? false);
 
   int get activeFilterCount {
+    var count = drawerFilterCount;
+    if (provinceId != null || wardId != null) count++;
+    if (search?.trim().isNotEmpty ?? false) count++;
+    return count;
+  }
+
+  /// Số bộ lọc trong AppFilterDrawer (dùng cho badge ở nút tune).
+  int get drawerFilterCount {
     var count = 0;
-    if (provinceId != null) count++;
-    if (wardId != null) count++;
     if (workspaceType != null) count++;
     if (minPrice != null || maxPrice != null) count++;
     if (minArea != null || maxArea != null) count++;
     if (genderPreference != null) count++;
     if (minOccupants != null) count++;
     if (availableNow) count++;
-    if (search?.trim().isNotEmpty ?? false) count++;
     return count;
+  }
+
+  HomeFeedFilters copyWith({
+    Object? provinceId = _unsetFilter,
+    Object? province = _unsetFilter,
+    Object? wardId = _unsetFilter,
+    Object? ward = _unsetFilter,
+    Object? workspaceType = _unsetFilter,
+    Object? minPrice = _unsetFilter,
+    Object? maxPrice = _unsetFilter,
+    Object? minArea = _unsetFilter,
+    Object? maxArea = _unsetFilter,
+    Object? genderPreference = _unsetFilter,
+    Object? minOccupants = _unsetFilter,
+    bool? availableNow,
+    Object? search = _unsetFilter,
+  }) {
+    return HomeFeedFilters(
+      provinceId: identical(provinceId, _unsetFilter)
+          ? this.provinceId
+          : provinceId as int?,
+      province: identical(province, _unsetFilter)
+          ? this.province
+          : province as ProvinceModel?,
+      wardId: identical(wardId, _unsetFilter) ? this.wardId : wardId as int?,
+      ward: identical(ward, _unsetFilter) ? this.ward : ward as WardModel?,
+      workspaceType: identical(workspaceType, _unsetFilter)
+          ? this.workspaceType
+          : workspaceType as WorkspaceType?,
+      minPrice: identical(minPrice, _unsetFilter)
+          ? this.minPrice
+          : minPrice as int?,
+      maxPrice: identical(maxPrice, _unsetFilter)
+          ? this.maxPrice
+          : maxPrice as int?,
+      minArea: identical(minArea, _unsetFilter)
+          ? this.minArea
+          : minArea as double?,
+      maxArea: identical(maxArea, _unsetFilter)
+          ? this.maxArea
+          : maxArea as double?,
+      genderPreference: identical(genderPreference, _unsetFilter)
+          ? this.genderPreference
+          : genderPreference as ListingGenderPreference?,
+      minOccupants: identical(minOccupants, _unsetFilter)
+          ? this.minOccupants
+          : minOccupants as int?,
+      availableNow: availableNow ?? this.availableNow,
+      search: identical(search, _unsetFilter) ? this.search : search as String?,
+    );
   }
 }
 

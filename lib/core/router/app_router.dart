@@ -15,6 +15,7 @@ import 'package:roomee/features/auth/presentation/screens/login_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/otp_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/register_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/reset_password_screen.dart';
+import 'package:roomee/features/home/presentation/screens/home_listing_detail_screen.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
 import 'package:roomee/features/listing/presentation/screens/listing_form_screen.dart';
 import 'package:roomee/features/listing/presentation/screens/listing_preview_screen.dart';
@@ -75,6 +76,7 @@ class AppRoutes {
   static const String createListing = '/listing/create';
   static const String editListing = '/listing/edit';
   static const String previewListing = '/listing/preview';
+  static const String listingDetail = '/listings/detail';
   static const String roleForm = '/role/form';
   static const String roleDetail = '/role/detail';
   static const String assignmentPermission = '/role/assignment-permission';
@@ -366,6 +368,21 @@ GoRouter createAppRouter({
               workspaceId: extra['workspaceId'] as String? ?? '',
               listingId: extra['listingId'] as String?,
               detail: extra['detail'] as ListingDetailModel?,
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.listingDetail,
+        name: 'listingDetail',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          return _buildSlidePage(
+            state,
+            HomeListingDetailScreen(
+              listingId: extra['listingId'] as String? ?? '',
             ),
           );
         },

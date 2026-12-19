@@ -2,7 +2,7 @@
 
 > Phạm vi: Xây dựng màn hình Trang chủ để người dùng đã đăng nhập khám phá, tìm kiếm, lọc, xem chi tiết và liên hệ các tin đăng cho thuê phòng đang ở trạng thái hiển thị (`visible`). Dùng chung cho cả 3 màn hình: `HomeScreen` (Tenant chưa có HĐ), `TenantScreen` tab 0 (Tenant đã có HĐ) và `LandlordScreen` tab 0 (Chủ trọ / Nhân viên).
 >
-> Trạng thái: **Đã chốt thiết kế & quyết định chính. Cụm 1 (Backend API & Index DB) và Cụm 2 (Mobile Data, `HomeFeedView` & gắn 3 màn hình) đã hoàn thành — sẵn sàng triển khai Cụm 3.**
+> Trạng thái: **Đã chốt thiết kế & quyết định chính. Hoàn thành toàn bộ 4 cụm triển khai Trang chủ.**
 >
 > 👉 **Làm việc theo mục 6**: 4 cụm, mỗi cụm kiểm chứng độc lập trên backend/app. Mục 1–5 là đặc tả để tra cứu.
 
@@ -410,13 +410,28 @@ Bổ sung đủ cả `vi.json` và `en.json`:
 - Gắn vào `HomeScreen` (thêm Bottom Nav 3 tab `guestTenantNavItems`), `TenantScreen` (ẩn AppBar ở tab 0), `LandlordScreen` (ẩn AppBar ở tab 0).
 - **Verify:** `flutter analyze` pass; test cả 3 tài khoản seed (`vantoan@roomee.vn`, `minhtuan@roomee.vn`, `huybach2002ct@gmail.com`), chuyển đổi Dọc/Ngang, tắt mở lại app vẫn giữ đúng chế độ xem đã chọn.
 
-### Cụm 3: Header khu vực, Tìm kiếm, Lọc nhanh, Sắp xếp & Bộ lọc nâng cao
+### Cụm 3: Header khu vực, Tìm kiếm, Lọc nhanh, Sắp xếp & Bộ lọc nâng cao ✅
+> **Trạng thái: Đã hoàn thành.**
+> - `LocationPickerSheet`: chọn Tỉnh/Thành → Phường/Xã theo 2 bước qua `/general/provinces*`, có `Toàn quốc` / `Tất cả phường/xã`, mặc định theo `user.province` của `AuthBloc`.
+> - Header `HomeFeedView`: nút khu vực + `NotificationBadge` mở `AppRoutes.notifications`, ô search debounce 400ms có nút xoá, nút `tune` kèm badge số bộ lọc đang bật.
+> - Hàng `ChoiceChip` lọc nhanh (`Tất cả`, loại hình, `Có thể dọn vào ngay`) đồng bộ với state filter; menu sắp xếp `AppPopupMenu` 4 kiểu (`newest`, `price_asc`, `price_desc`, `area_desc`).
+> - `AppFilterDrawer`: loại hình, khoảng giá (`formatThousands: true`), diện tích (`allowDecimal: true`), giới tính ưu tiên, số người tối thiểu (`minOccupants`), thời điểm dọn vào (`availableNow`); `Áp dụng`/`Đặt lại` đồng bộ query và giữ search hiện tại.
+> - `HomeFeedFilters.copyWith` hỗ trợ xoá field; xoá bộ lọc từ empty state đồng thời reset ô search; pagination/filter/sort giữ cơ chế chống race và chống trùng item.
+> - Đã bổ sung đủ key i18n cho Cụm 3 vào `vi.json` và `en.json`.
+> - Verify: `flutter test` pass toàn bộ 330 test; `flutter analyze` không phát sinh lỗi/cảnh báo mới; kiểm chứng widget cho search debounce 400ms, chip, sort, drawer (giá format hàng nghìn + diện tích thập phân), location 2 bước và xoá bộ lọc.
 - Tạo `LocationPickerSheet` (Tỉnh/Thành → Phường/Xã, dùng API `/general/provinces*` có sẵn; mặc định theo `user.province` nếu có).
 - Hoàn thiện Header `HomeFeedView` (Location button + `NotificationBadge`), ô Search debounce 400ms + nút `tune` có badge số lượng filter.
 - Thêm hàng `ChoiceChip` lọc nhanh, menu sắp xếp (`newest`, `price_asc`, `price_desc`, `area_desc`) và `AppFilterDrawer` (giá `formatThousands: true`, diện tích `allowDecimal: true`, loại hình, giới tính, số người, dọn vào ngay).
 - **Verify:** thử tổ hợp location + search + chip + drawer filter + sort + xoá bộ lọc + pagination không bị trùng item hoặc lệch response.
 
-### Cụm 4: Màn chi tiết, Gọi/Zalo, i18n & Tests
+### Cụm 4: Màn chi tiết, Gọi/Zalo, i18n & Tests ✅
+> **Trạng thái: Đã hoàn thành.**
+> - Cài `url_launcher`; cấu hình `<queries>` cho `tel`/`https` trong `android/app/src/main/AndroidManifest.xml` và `LSApplicationQueriesSchemes` (`tel`) trong `ios/Runner/Info.plist`.
+> - `HomeListingDetailScreen` bọc `ListingDetailView`, tải chi tiết qua `IHomeListingRepository.getFeedListingDetail`, xử lý **Gọi** (`tel:`) và **Zalo** (`https://zalo.me/<số đã chuẩn hoá>`, `LaunchMode.externalApplication`), báo lỗi bằng `AppNotification.showError`; có loading/error/retry.
+> - Nối route `AppRoutes.listingDetail` (`/listings/detail`, `extra: {'listingId': ...}`) và bấm thẻ `HomeListingCard` ở `HomeFeedView` để mở chi tiết.
+> - Bổ sung đủ key i18n còn lại cho cả `vi.json` và `en.json` (bao gồm `homeLaunchPhoneError`, `homeLaunchZaloError`, `listingDetailTitle`).
+> - Test: thêm `home_listing_card_test.dart` (Dọc/Ngang, badge ngày 1 dòng, giá 0/liên hệ), `home_feed_view_test.dart` (toggle view + persist storage, empty/error/retry) và `home_listing_detail_screen_test.dart` (hiển thị chi tiết, URI tel/Zalo + mode, lỗi mở app, lỗi/retry tải dữ liệu); cập nhật các test cũ bị ảnh hưởng.
+> - Verify: `flutter test` pass **338/338**; `flutter analyze` không phát sinh lỗi/cảnh báo mới trong code vừa thêm; `npm run typecheck` backend pass.
 - Cài `url_launcher`, cấu hình `AndroidManifest.xml` & `Info.plist`.
 - Tạo `HomeListingDetailScreen` bọc `ListingDetailView`, nối route `AppRoutes.listingDetail` và bật `onCall` / `onZalo`.
 - Hoàn thiện `vi.json` & `en.json` cho toàn bộ chuỗi mới.
@@ -460,8 +475,8 @@ Bổ sung đủ cả `vi.json` và `en.json`:
 |---|---|---|
 | Cụm 1 | Backend API & Index DB | ✅ Hoàn thành |
 | Cụm 2 | Mobile Data, `HomeFeedView` (2 kiểu thẻ) & gắn 3 màn hình | ✅ Hoàn thành |
-| Cụm 3 | Header khu vực, Tìm kiếm, Lọc nhanh, Sắp xếp & Bộ lọc nâng cao | ⬜ Chưa làm |
-| Cụm 4 | Màn chi tiết, Gọi/Zalo, i18n & Tests | ⬜ Chưa làm |
+| Cụm 3 | Header khu vực, Tìm kiếm, Lọc nhanh, Sắp xếp & Bộ lọc nâng cao | ✅ Hoàn thành |
+| Cụm 4 | Màn chi tiết, Gọi/Zalo, i18n & Tests | ✅ Hoàn thành |
 
 **Checklist Cụm 1 (đã đạt):**
 - [x] Đúng phạm vi của cụm, không làm trước việc của cụm sau.
@@ -477,6 +492,20 @@ Bổ sung đủ cả `vi.json` và `en.json`:
 - [x] Đủ key i18n mới sử dụng trong cụm ở cả `vi.json` và `en.json`.
 - [x] Không làm lộ `userId`, email, `room.code`, `createdBy` / `updatedBy` trên `FeedListingItemDto` (model mobile chỉ đọc field công khai).
 - [x] Kiểm chứng: toggle Dọc/Ngang + persist `home_listing_view_mode`, empty/error/retry, pull-to-refresh, pagination không trùng item.
+
+**Checklist Cụm 3 (đã đạt):**
+- [x] Đúng phạm vi của cụm, không làm trước việc của cụm sau (chưa làm màn chi tiết/gọi Zalo của Cụm 4).
+- [x] Mobile: `flutter analyze` không phát sinh lỗi/cảnh báo mới; `flutter test` pass; tái sử dụng Design System (`AppFilterDrawer`, `AppFilterSection`, `AppTextField`, `AppPopupMenu`, `ChoiceChip` đồng bộ style, `NotificationBadge`).
+- [x] Đủ key i18n mới ở cả `vi.json` và `en.json`.
+- [x] Field khoảng giá dùng `formatThousands: true`; khoảng diện tích dùng `allowDecimal: true`; query gửi đúng số đã parse.
+- [x] Kiểm chứng: search debounce 400ms, tổ hợp location + chip + drawer filter + sort + xoá bộ lọc + pagination không trùng item/lệch response.
+
+**Checklist Cụm 4 (đã đạt):**
+- [x] Đúng phạm vi của cụm, cấu hình đủ AndroidManifest & Info.plist cho `url_launcher`.
+- [x] Mobile: `flutter analyze` không phát sinh lỗi/cảnh báo mới; `flutter test` pass toàn bộ 338 test; tái sử dụng `ListingDetailView`, `AppEmptyState`, `AppButton`, `AppNotification`, `DefaultColors`, `FontSizes`.
+- [x] i18n: đủ toàn bộ key Trang chủ trong cả `vi.json` và `en.json`.
+- [x] Gọi/Zalo: mở đúng `tel:` và `https://zalo.me/...` (external app), lỗi mở ứng dụng hiển thị `AppNotification.showError`.
+- [x] Test mới cho `HomeListingCard`, `HomeFeedView`, `HomeListingDetailScreen`; backend `npm run typecheck` pass.
 
 **Checklist mẫu cho các cụm tiếp theo:**
 - [ ] Đúng phạm vi của cụm, không làm trước việc của cụm sau.

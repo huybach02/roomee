@@ -88,9 +88,12 @@ class HomeListingCard extends StatelessWidget {
   };
 
   Widget _availabilityBadge({required bool compact}) {
+    final color = _isAvailableNow ? DefaultColors.success : DefaultColors.info;
     return AppBadge(
       text: _availabilityText(compact: compact),
-      color: _isAvailableNow ? DefaultColors.success : DefaultColors.info,
+      color: color,
+      backgroundColor: DefaultColors.white,
+      borderColor: color,
     );
   }
 

@@ -16,6 +16,7 @@ import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_icon_picker.dart';
 import 'package:roomee/core/widgets/app_sidebar.dart';
+import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
 import 'package:roomee/features/listing/presentation/screens/list_listing_screen.dart';
 import 'package:roomee/features/home/presentation/widgets/home_feed_view.dart';
@@ -514,81 +515,92 @@ class _LandlordScreenState extends State<LandlordScreen> {
 
     context.watch<PermissionCubit>();
 
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: DefaultColors.white,
-      drawer: _selectedIndex == 2
-          ? AppSidebar(
-              items: _visibleSidebarItems,
-              selectedKey: _activeSidebarItem.key,
-              onSelected: _onSidebarItemSelected,
-            )
-          : null,
-      appBar: _selectedIndex == 0
-          ? null
-          : AppBar(
-              backgroundColor: DefaultColors.white,
-              elevation: 0,
-              automaticallyImplyLeading: false,
-              leading: _selectedIndex == 2
-                  ? IconButton(
-                      icon: const Icon(Icons.menu_rounded),
-                      color: DefaultColors.primary,
-                      onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                    )
-                  : null,
-              title: _buildAppBarTitle(activeWsState.activeWorkspace),
-            ),
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: [
-          const HomeFeedView(),
-          const SizedBox.shrink(),
-          _buildModuleContent(activeWsState),
-          _buildPlaceholderTab('navMessages', Icons.chat_bubble_outline),
-          const MenuScreen(),
-        ],
-      ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _selectedIndex,
-        onTap: (index) async {
-          if (index == 1) {
-            await _openWorkspaceSwitcher();
-            return;
-          }
-          if (!await _confirmLeaveServiceFee() || !mounted) return;
-          setState(() {
-            _selectedIndex = index;
-            if (index == 2) {
-              _activeModuleKey = _statisticsModuleKey;
-            }
-          });
-        },
-        type: BottomNavigationBarType.fixed,
+    return BlocListener<AuthBloc, AuthState>(
+      listener: (context, state) {
+        if (state is Unauthenticated) {
+          context.go(AppRoutes.welcome);
+        }
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
         backgroundColor: DefaultColors.white,
-        selectedItemColor: DefaultColors.primary,
-        unselectedItemColor: DefaultColors.textSecondary,
-        selectedFontSize: FontSizes.small,
-        unselectedFontSize: FontSizes.small,
-        elevation: 8,
-        items: List.generate(landlordNavItems.length, (index) {
-          final item = landlordNavItems[index];
-          if (index == 1) {
-            return _buildWorkspaceNavItem(item, activeWsState.activeWorkspace);
-          }
-          if (index == 4) {
+        drawer: _selectedIndex == 2
+            ? AppSidebar(
+                items: _visibleSidebarItems,
+                selectedKey: _activeSidebarItem.key,
+                onSelected: _onSidebarItemSelected,
+              )
+            : null,
+        appBar: _selectedIndex == 0
+            ? null
+            : AppBar(
+                backgroundColor: DefaultColors.white,
+                elevation: 0,
+                automaticallyImplyLeading: false,
+                leading: _selectedIndex == 2
+                    ? IconButton(
+                        icon: const Icon(Icons.menu_rounded),
+                        color: DefaultColors.primary,
+                        onPressed: () =>
+                            _scaffoldKey.currentState?.openDrawer(),
+                      )
+                    : null,
+                title: _buildAppBarTitle(activeWsState.activeWorkspace),
+              ),
+        body: IndexedStack(
+          index: _selectedIndex,
+          children: [
+            const HomeFeedView(),
+            const SizedBox.shrink(),
+            _buildModuleContent(activeWsState),
+            _buildPlaceholderTab('navMessages', Icons.chat_bubble_outline),
+            const MenuScreen(),
+          ],
+        ),
+        bottomNavigationBar: BottomNavigationBar(
+          currentIndex: _selectedIndex,
+          onTap: (index) async {
+            if (index == 1) {
+              await _openWorkspaceSwitcher();
+              return;
+            }
+            if (!await _confirmLeaveServiceFee() || !mounted) return;
+            setState(() {
+              _selectedIndex = index;
+              if (index == 2) {
+                _activeModuleKey = _statisticsModuleKey;
+              }
+            });
+          },
+          type: BottomNavigationBarType.fixed,
+          backgroundColor: DefaultColors.white,
+          selectedItemColor: DefaultColors.primary,
+          unselectedItemColor: DefaultColors.textSecondary,
+          selectedFontSize: FontSizes.small,
+          unselectedFontSize: FontSizes.small,
+          elevation: 8,
+          items: List.generate(landlordNavItems.length, (index) {
+            final item = landlordNavItems[index];
+            if (index == 1) {
+              return _buildWorkspaceNavItem(
+                item,
+                activeWsState.activeWorkspace,
+              );
+            }
+            if (index == 4) {
+              return BottomNavigationBarItem(
+                icon: NotificationBadge(child: Icon(item.icon)),
+                activeIcon: NotificationBadge(child: Icon(item.activeIcon)),
+                label: t(item.labelKey),
+              );
+            }
             return BottomNavigationBarItem(
-              icon: NotificationBadge(child: Icon(item.icon)),
-              activeIcon: NotificationBadge(child: Icon(item.activeIcon)),
+              icon: Icon(item.icon),
+              activeIcon: Icon(item.activeIcon),
               label: t(item.labelKey),
             );
-          }
-          return BottomNavigationBarItem(
-            icon: Icon(item.icon),
-            activeIcon: Icon(item.activeIcon),
-            label: t(item.labelKey),
-          );
-        }),
+          }),
+        ),
       ),
     );
   }

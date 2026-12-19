@@ -8,6 +8,8 @@ class AppBadge extends StatelessWidget {
   final String text;
   final String? colorHex;
   final Color? color;
+  final Color? backgroundColor;
+  final Color? borderColor;
   final double fontSize;
   final bool uppercase;
   final bool showBorder;
@@ -22,6 +24,8 @@ class AppBadge extends StatelessWidget {
     required this.text,
     this.colorHex,
     this.color,
+    this.backgroundColor,
+    this.borderColor,
     this.fontSize = FontSizes.small - 1,
     this.uppercase = false,
     this.showBorder = true,
@@ -52,10 +56,12 @@ class AppBadge extends StatelessWidget {
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: resolvedColor.withValues(alpha: 0.1),
+        color: backgroundColor ?? resolvedColor.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(borderRadius),
         border: showBorder
-            ? Border.all(color: resolvedColor.withValues(alpha: 0.28))
+            ? Border.all(
+                color: borderColor ?? resolvedColor.withValues(alpha: 0.28),
+              )
             : null,
       ),
       child: icon == null && onRemove == null

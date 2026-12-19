@@ -21,6 +21,18 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedIndex = 0;
 
+  String _getAppBarTitle(int index) {
+    switch (index) {
+      case 1:
+        return t('navMessages');
+      case 2:
+        return t('navMenu');
+      case 0:
+      default:
+        return t('homeTitle');
+    }
+  }
+
   Widget _buildPlaceholderTab(String titleKey, IconData icon) {
     return SafeArea(
       child: Center(
@@ -47,6 +59,20 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: DefaultColors.white,
+      appBar: _selectedIndex == 0
+          ? null
+          : AppBar(
+              backgroundColor: DefaultColors.white,
+              elevation: 0,
+              title: Text(
+                _getAppBarTitle(_selectedIndex),
+                style: const TextStyle(
+                  color: DefaultColors.primary,
+                  fontSize: FontSizes.medium,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
       body: BlocListener<AuthBloc, AuthState>(
         listener: (context, state) {
           if (state is Unauthenticated) {
