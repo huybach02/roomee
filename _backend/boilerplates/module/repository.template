@@ -1,0 +1,21 @@
+import { injectable } from "tsyringe";
+import { Repository } from "typeorm";
+import { {{entityName}} } from "../entities/{{entityFile}}.js";
+import { AppDataSource } from "../config/data-source.js";
+
+@injectable()
+export class {{entityName}}Repository extends Repository<{{entityName}}> {
+  constructor() {
+    super({{entityName}}, AppDataSource.manager);
+  }
+
+  public async findByIdAndWorkspace(
+    id: string,
+    workspaceId: string,
+  ): Promise<{{entityName}} | null> {
+    return this.createQueryBuilder("{{entityVar}}")
+      .where("{{entityVar}}.id = :id", { id })
+      .andWhere("{{entityVar}}.workspaceId = :workspaceId", { workspaceId })
+      .getOne();
+  }
+}

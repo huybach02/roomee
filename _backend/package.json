@@ -22,7 +22,11 @@
     "seed": "tsx src/commands/seeder.ts",
     "seed:prod": "node dist/commands/seeder.js",
     "clean:redis": "tsx src/commands/cleanExpiredRedis.ts",
-    "clean:redis:prod": "node dist/commands/cleanExpiredRedis.js"
+    "clean:redis:prod": "node dist/commands/cleanExpiredRedis.js",
+    "make:entity": "tsx src/commands/make.ts entity",
+    "make:module": "tsx src/commands/make.ts module",
+    "remove:entity": "tsx src/commands/make.ts remove:entity",
+    "remove:module": "tsx src/commands/make.ts remove:module"
   },
   "keywords": [
     "nodejs",

@@ -1,0 +1,29 @@
+import { z } from "zod";
+import { ruleValidates } from "../../utils/ruleValidate.js";
+import { baseQuerySchema } from "../../utils/queryHelper.js";
+
+export const {{moduleName}}WorkspaceParamSchema = z.object({
+  workspaceId: ruleValidates.uuidRule(),
+});
+
+export const {{moduleName}}ParamSchema = {{moduleName}}WorkspaceParamSchema.extend({
+  id: ruleValidates.uuidRule(),
+});
+
+const {{moduleName}}BaseSchema = z.object({
+  name: ruleValidates.requiredString({ max: 255 }),
+  description: ruleValidates.optionalString(),
+  isActive: ruleValidates.booleanRule().optional(),
+});
+
+export const create{{ModuleName}}Schema = {{moduleName}}BaseSchema;
+export type Create{{ModuleName}}Dto = z.infer<typeof create{{ModuleName}}Schema>;
+
+export const update{{ModuleName}}Schema = {{moduleName}}BaseSchema.partial();
+export type Update{{ModuleName}}Dto = z.infer<typeof update{{ModuleName}}Schema>;
+
+export const {{moduleName}}QuerySchema = baseQuerySchema.extend({
+  isActive: ruleValidates.booleanRule().optional(),
+});
+
+export type {{ModuleName}}QueryDto = z.infer<typeof {{moduleName}}QuerySchema>;

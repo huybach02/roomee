@@ -1,0 +1,34 @@
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  type Relation,
+} from "typeorm";
+import { Mixin } from "ts-mixer";
+import { AuditableTrait } from "../mixins/auditableTrait.js";
+import { SoftDeletableTrait } from "../mixins/softDeletableTrait.js";
+import { Workspace } from "./workspace.js";
+
+@Entity({ name: "{{tableName}}" })
+export class {{className}} extends Mixin(AuditableTrait, SoftDeletableTrait) {
+  @PrimaryGeneratedColumn("uuid")
+  id: string;
+
+  @Column({ type: "uuid" })
+  workspaceId: string;
+
+  @ManyToOne(() => Workspace, { onDelete: "CASCADE" })
+  @JoinColumn({ name: "workspaceId" })
+  workspace: Relation<Workspace>;
+
+  @Column({ type: "varchar", length: 255 })
+  name: string;
+
+  @Column({ type: "text", nullable: true })
+  description: string | null;
+
+  @Column({ type: "boolean", default: true })
+  isActive: boolean;
+}

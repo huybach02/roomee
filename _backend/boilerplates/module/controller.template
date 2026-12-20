@@ -1,0 +1,102 @@
+import { Request, Response, NextFunction } from "express";
+import { injectable } from "tsyringe";
+import { {{ModuleName}}Service } from "./{{moduleName}}Service.js";
+import {
+  Create{{ModuleName}}Dto,
+  Update{{ModuleName}}Dto,
+  {{moduleName}}ParamSchema,
+  {{moduleName}}QuerySchema,
+  {{moduleName}}WorkspaceParamSchema,
+} from "./{{moduleName}}Schema.js";
+import { CustomResponse } from "../../utils/customResponse.js";
+
+@injectable()
+export class {{ModuleName}}Controller {
+  constructor(private {{moduleName}}Service: {{ModuleName}}Service) {}
+
+  public get{{ModuleNamePlural}} = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId } = {{moduleName}}WorkspaceParamSchema.parse(req.params);
+      const query = {{moduleName}}QuerySchema.parse(req.query);
+      const result = await this.{{moduleName}}Service.get{{ModuleNamePlural}}(
+        workspaceId,
+        query,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public get{{ModuleName}}ById = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = {{moduleName}}ParamSchema.parse(req.params);
+      const result = await this.{{moduleName}}Service.get{{ModuleName}}ById(
+        workspaceId,
+        id,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public create{{ModuleName}} = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId } = {{moduleName}}WorkspaceParamSchema.parse(req.params);
+      const dto = req.body as Create{{ModuleName}}Dto;
+      const result = await this.{{moduleName}}Service.create{{ModuleName}}(
+        workspaceId,
+        dto,
+      );
+      CustomResponse.success(res, result, t("{{moduleName}}.createSuccess"), 201);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public update{{ModuleName}} = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = {{moduleName}}ParamSchema.parse(req.params);
+      const dto = req.body as Update{{ModuleName}}Dto;
+      const result = await this.{{moduleName}}Service.update{{ModuleName}}(
+        workspaceId,
+        id,
+        dto,
+      );
+      CustomResponse.success(res, result, t("{{moduleName}}.updateSuccess"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public delete{{ModuleName}} = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = {{moduleName}}ParamSchema.parse(req.params);
+      await this.{{moduleName}}Service.delete{{ModuleName}}(workspaceId, id);
+      CustomResponse.success(res, null, t("{{moduleName}}.deleteSuccess"));
+    } catch (error) {
+      next(error);
+    }
+  };
+}

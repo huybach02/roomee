@@ -1,0 +1,152 @@
+import { injectable } from "tsyringe";
+import { {{entityName}} } from "../../entities/{{entityFile}}.js";
+import { {{entityName}}Repository } from "../../repositories/{{entityFile}}Repository.js";
+import { AppError } from "../../utils/appError.js";
+import { t } from "../../utils/i18n.js";
+import { QueryHelper, FilterSchema } from "../../utils/queryHelper.js";
+import { RealtimeService } from "../../realtime/realtimeService.js";
+import { Rooms } from "../../realtime/realtimeRooms.js";
+import {
+  RealtimeAction,
+  RealtimeEntity,
+} from "../../realtime/realtimeTypes.js";
+import {
+  Create{{ModuleName}}Dto,
+  {{ModuleName}}QueryDto,
+  Update{{ModuleName}}Dto,
+} from "./{{moduleName}}Schema.js";
+
+const {{moduleNameUpper}}_SEARCH_FIELDS = [
+  "{{entityVar}}.name",
+  "{{entityVar}}.description",
+];
+
+const {{moduleNameUpper}}_FILTER_SCHEMA: FilterSchema<{{ModuleName}}QueryDto> = {
+  isActive: { operator: "eq", field: "{{entityVar}}.isActive" },
+};
+
+const {{moduleNameUpper}}_SORT_MAP: Record<string, string> = {
+  createdAt: "{{entityVar}}.createdAt",
+  updatedAt: "{{entityVar}}.updatedAt",
+  name: "{{entityVar}}.name",
+};
+
+@injectable()
+export class {{ModuleName}}Service {
+  constructor(
+    private {{entityVar}}Repository: {{entityName}}Repository,
+    private realtimeService: RealtimeService,
+  ) {}
+
+  private async get{{ModuleName}}OrFail(
+    workspaceId: string,
+    id: string,
+  ): Promise<{{entityName}}> {
+    const entity = await this.{{entityVar}}Repository.findByIdAndWorkspace(
+      id,
+      workspaceId,
+    );
+
+    if (!entity) {
+      throw AppError.notFound(t("{{moduleName}}.notFound"));
+    }
+
+    return entity;
+  }
+
+  public async get{{ModuleNamePlural}}(
+    workspaceId: string,
+    query: {{ModuleName}}QueryDto,
+  ) {
+    const qb = this.{{entityVar}}Repository
+      .createQueryBuilder("{{entityVar}}")
+      .where("{{entityVar}}.workspaceId = :workspaceId", { workspaceId });
+
+    QueryHelper.applySearch(qb, query.search, {{moduleNameUpper}}_SEARCH_FIELDS);
+    QueryHelper.applyFilters(qb, query, {{moduleNameUpper}}_FILTER_SCHEMA);
+    QueryHelper.applySorting(
+      qb,
+      QueryHelper.parseSort(
+        query.sort,
+        query.sortBy
+          ? [{ field: query.sortBy, order: query.sortOrder }]
+          : undefined,
+      ),
+      {{moduleNameUpper}}_SORT_MAP,
+      {},
+      { field: "{{entityVar}}.createdAt", order: "DESC" },
+    );
+
+    return QueryHelper.paginate(qb, query.page, query.limit, query.all);
+  }
+
+  public async get{{ModuleName}}ById(
+    workspaceId: string,
+    id: string,
+  ): Promise<{{entityName}}> {
+    return this.get{{ModuleName}}OrFail(workspaceId, id);
+  }
+
+  public async create{{ModuleName}}(
+    workspaceId: string,
+    dto: Create{{ModuleName}}Dto,
+  ): Promise<{{entityName}}> {
+    const entity = this.{{entityVar}}Repository.create({
+      workspaceId,
+      name: dto.name,
+      description: dto.description ?? null,
+      isActive: dto.isActive ?? true,
+    });
+
+    const saved = await this.{{entityVar}}Repository.save(entity);
+
+    this.realtimeService.emit(Rooms.workspace(workspaceId), {
+      entity: RealtimeEntity.{{realtimeEntityKey}},
+      action: RealtimeAction.CREATED,
+      id: saved.id,
+      workspaceId,
+      version: saved.updatedAt,
+    });
+
+    return saved;
+  }
+
+  public async update{{ModuleName}}(
+    workspaceId: string,
+    id: string,
+    dto: Update{{ModuleName}}Dto,
+  ): Promise<{{entityName}}> {
+    const entity = await this.get{{ModuleName}}OrFail(workspaceId, id);
+
+    this.{{entityVar}}Repository.merge(entity, dto);
+    const saved = await this.{{entityVar}}Repository.save(entity);
+
+    this.realtimeService.emit(Rooms.workspace(workspaceId), {
+      entity: RealtimeEntity.{{realtimeEntityKey}},
+      action: RealtimeAction.UPDATED,
+      id: saved.id,
+      workspaceId,
+      version: saved.updatedAt,
+    });
+
+    return saved;
+  }
+
+  public async delete{{ModuleName}}(
+    workspaceId: string,
+    id: string,
+  ): Promise<boolean> {
+    const entity = await this.get{{ModuleName}}OrFail(workspaceId, id);
+
+    await this.{{entityVar}}Repository.softRemove(entity);
+
+    this.realtimeService.emit(Rooms.workspace(workspaceId), {
+      entity: RealtimeEntity.{{realtimeEntityKey}},
+      action: RealtimeAction.DELETED,
+      id: entity.id,
+      workspaceId,
+    });
+
+    return true;
+  }
+}

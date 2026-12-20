@@ -1,0 +1,51 @@
+import { Router } from "express";
+import { injectable } from "tsyringe";
+import { {{ModuleName}}Controller } from "./{{moduleName}}Controller.js";
+import { validate } from "../../middlewares/validateMiddleware.js";
+import { requirePermission } from "../../middlewares/permissionMiddleware.js";
+import {
+  create{{ModuleName}}Schema,
+  update{{ModuleName}}Schema,
+} from "./{{moduleName}}Schema.js";
+
+@injectable()
+export class {{ModuleName}}Routes {
+  public router: Router;
+
+  constructor(private {{moduleName}}Controller: {{ModuleName}}Controller) {
+    this.router = Router({ mergeParams: true });
+    this.initializeRoutes();
+  }
+
+  private initializeRoutes(): void {
+    this.router.get(
+      "/",
+      requirePermission("{{moduleName}}.view"),
+      this.{{moduleName}}Controller.get{{ModuleNamePlural}},
+    );
+    this.router.get(
+      "/:id",
+      requirePermission("{{moduleName}}.view"),
+      this.{{moduleName}}Controller.get{{ModuleName}}ById,
+    );
+    this.router.post(
+      "/",
+      requirePermission("{{moduleName}}.create"),
+      validate(create{{ModuleName}}Schema),
+      this.{{moduleName}}Controller.create{{ModuleName}},
+    );
+    this.router.put(
+      "/:id",
+      requirePermission("{{moduleName}}.edit"),
+      validate(update{{ModuleName}}Schema),
+      this.{{moduleName}}Controller.update{{ModuleName}},
+    );
+    this.router.delete(
+      "/:id",
+      requirePermission("{{moduleName}}.delete"),
+      this.{{moduleName}}Controller.delete{{ModuleName}},
+    );
+  }
+}
+
+export default {{ModuleName}}Routes;
