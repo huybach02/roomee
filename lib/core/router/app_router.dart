@@ -15,6 +15,8 @@ import 'package:roomee/features/auth/presentation/screens/login_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/otp_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/register_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/reset_password_screen.dart';
+import 'package:roomee/features/chat/presentation/bloc/conversation_bloc.dart';
+import 'package:roomee/features/chat/presentation/screens/conversation_screen.dart';
 import 'package:roomee/features/home/presentation/screens/home_listing_detail_screen.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
 import 'package:roomee/features/listing/presentation/screens/listing_form_screen.dart';
@@ -84,6 +86,7 @@ class AppRoutes {
   static const String editProfile = '/profile/edit';
   static const String changePassword = '/change-password';
   static const String notifications = '/notifications';
+  static const String conversation = '/conversation';
 }
 
 Page<void> _buildSlidePage(GoRouterState state, Widget child) {
@@ -545,6 +548,26 @@ GoRouter createAppRouter({
             child: const NotificationListScreen(),
           ),
         ),
+      ),
+      GoRoute(
+        path: AppRoutes.conversation,
+        name: 'conversation',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          return _buildSlidePage(
+            state,
+            BlocProvider<ConversationBloc>(
+              create: (context) => ConversationBloc(
+                conversationId: extra['conversationId'] as String?,
+                listingId: extra['listingId'] as String?,
+                realtimeClient: realtimeClientOf(context),
+              ),
+              child: const ConversationScreen(),
+            ),
+          );
+        },
       ),
     ],
   );

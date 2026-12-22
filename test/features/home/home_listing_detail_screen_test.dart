@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
+import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/features/home/data/home_listing_repository.dart';
 import 'package:roomee/features/home/data/models/home_listing_model.dart';
@@ -66,7 +68,7 @@ Future<void> _pump(WidgetTester tester, HomeListingDetailScreen screen) async {
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
-    MaterialApp(
+    MaterialApp.router(
       locale: const Locale('vi'),
       localizationsDelegates: const [
         AppLocalizations.delegate,
@@ -75,7 +77,15 @@ Future<void> _pump(WidgetTester tester, HomeListingDetailScreen screen) async {
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: const [Locale('vi'), Locale('en')],
-      home: screen,
+      routerConfig: GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => screen),
+          GoRoute(
+            path: AppRoutes.conversation,
+            builder: (_, state) => Text('chat ${state.extra}'),
+          ),
+        ],
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -121,8 +131,8 @@ void main() {
     expect(calls.last.mode, LaunchMode.externalApplication);
 
     await tester.tap(find.widgetWithText(AppButton, t('listingMessage')));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text(t('listingMessageComingSoon')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('chat {listingId: l-1}'), findsOneWidget);
   });
 
   testWidgets('mở ứng dụng thất bại hiển thị thông báo lỗi', (tester) async {

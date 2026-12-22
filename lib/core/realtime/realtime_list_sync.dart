@@ -55,6 +55,9 @@ class RealtimeListSync<T> {
   final void Function(RealtimeListPatch<T> patch) onPatch;
   final bool Function(RealtimeEvent event)? shouldHandle;
 
+  /// Tải lại cả danh sách khi một item đổi, dùng cho danh sách có thứ tự đổi theo nội dung (chat).
+  final bool reloadOnUpdate;
+
   late final RefreshCoalescer _refreshCoalescer;
   StreamSubscription<RealtimeEvent>? _realtimeSub;
   StreamSubscription<void>? _resyncSub;
@@ -72,6 +75,7 @@ class RealtimeListSync<T> {
     required this.fetchById,
     required this.onPatch,
     this.shouldHandle,
+    this.reloadOnUpdate = false,
     Duration coalescerWindow = const Duration(milliseconds: 500),
   }) {
     _refreshCoalescer = RefreshCoalescer(
@@ -91,6 +95,12 @@ class RealtimeListSync<T> {
   /// Vô hiệu hóa các request đồng bộ ngầm đang chạy dở khi người dùng load/loadMore thủ công.
   void invalidate() {
     _generation++;
+  }
+
+  /// Làm mới ngầm các trang đang hiển thị.
+  void refresh() {
+    if (_disposed || getSnapshot() == null) return;
+    _refreshCoalescer.trigger();
   }
 
   /// Áp dụng [patch] lên [current] theo đúng trạng thái mới nhất của Bloc.
@@ -145,6 +155,10 @@ class RealtimeListSync<T> {
         if (id == null) return;
         onPatch(RealtimeRemoveItem<T>(id));
       case RealtimeAction.updated:
+        if (reloadOnUpdate) {
+          _refreshCoalescer.trigger();
+          return;
+        }
         if (id == null) return;
         final existing =
             snapshot.items.where((item) => getId(item) == id).firstOrNull;

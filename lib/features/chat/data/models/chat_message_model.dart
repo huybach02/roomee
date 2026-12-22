@@ -1,0 +1,137 @@
+enum ChatMessageType {
+  text('text'),
+  listing('listing'),
+  system('system');
+
+  final String value;
+  const ChatMessageType(this.value);
+
+  static ChatMessageType fromValue(String? value) =>
+      values.firstWhere((e) => e.value == value, orElse: () => text);
+}
+
+enum ChatSenderRole {
+  tenant('tenant'),
+  staff('staff'),
+  landlord('landlord'),
+  system('system');
+
+  final String value;
+  const ChatSenderRole(this.value);
+
+  static ChatSenderRole fromValue(String? value) =>
+      values.firstWhere((e) => e.value == value, orElse: () => system);
+}
+
+enum ChatSystemEvent {
+  joined('joined'),
+  added('added'),
+  left('left'),
+  removed('removed');
+
+  final String value;
+  const ChatSystemEvent(this.value);
+
+  static ChatSystemEvent? fromValue(String? value) =>
+      values.where((e) => e.value == value).firstOrNull;
+}
+
+/// Bản chụp thông tin tin đăng tại lúc gửi.
+class ListingCardModel {
+  final String listingId;
+  final String? title;
+  final num rentPrice;
+  final String? coverImageUrl;
+  final double? area;
+
+  const ListingCardModel({
+    required this.listingId,
+    this.title,
+    this.rentPrice = 0,
+    this.coverImageUrl,
+    this.area,
+  });
+
+  factory ListingCardModel.fromJson(Map<String, dynamic> json) {
+    return ListingCardModel(
+      listingId: json['listingId']?.toString() ?? '',
+      title: json['title'] as String?,
+      rentPrice: num.tryParse(json['rentPrice']?.toString() ?? '') ?? 0,
+      coverImageUrl: json['coverImageUrl'] as String?,
+      area: double.tryParse(json['area']?.toString() ?? ''),
+    );
+  }
+}
+
+class ChatMessageModel {
+  final String id;
+
+  /// Thứ tự tin trong cuộc trò chuyện (API trả dạng chuỗi vì là bigint).
+  final int seq;
+  final String conversationId;
+  final ChatMessageType type;
+  final ChatSenderRole senderRole;
+  final String? senderName;
+  final String? content;
+  final ListingCardModel? listing;
+  final ChatSystemEvent? systemEvent;
+  final String? systemTargetName;
+  final String? clientId;
+  final DateTime? createdAt;
+
+  const ChatMessageModel({
+    required this.id,
+    required this.seq,
+    required this.conversationId,
+    this.type = ChatMessageType.text,
+    required this.senderRole,
+    this.senderName,
+    this.content,
+    this.listing,
+    this.systemEvent,
+    this.systemTargetName,
+    this.clientId,
+    this.createdAt,
+  });
+
+  factory ChatMessageModel.fromJson(Map<String, dynamic> json) {
+    final sender = json['sender'] as Map?;
+    final listing = json['listing'] as Map?;
+    final system = json['system'] as Map?;
+    return ChatMessageModel(
+      id: json['id']?.toString() ?? '',
+      seq: int.tryParse(json['seq']?.toString() ?? '') ?? 0,
+      conversationId: json['conversationId']?.toString() ?? '',
+      type: ChatMessageType.fromValue(json['type'] as String?),
+      senderRole: ChatSenderRole.fromValue(json['senderRole'] as String?),
+      senderName: sender?['name'] as String?,
+      content: json['content'] as String?,
+      listing: listing != null
+          ? ListingCardModel.fromJson(Map<String, dynamic>.from(listing))
+          : null,
+      systemEvent: ChatSystemEvent.fromValue(system?['event'] as String?),
+      systemTargetName: system?['targetName'] as String?,
+      clientId: json['clientId'] as String?,
+      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
+    );
+  }
+}
+
+class SendMessageResult {
+  final String conversationId;
+  final List<ChatMessageModel> messages;
+
+  const SendMessageResult({
+    required this.conversationId,
+    required this.messages,
+  });
+
+  factory SendMessageResult.fromJson(Map<String, dynamic> json) {
+    return SendMessageResult(
+      conversationId: json['conversationId']?.toString() ?? '',
+      messages: (json['messages'] as List<dynamic>? ?? [])
+          .map((e) => ChatMessageModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}

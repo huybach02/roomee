@@ -1,0 +1,138 @@
+import 'dart:async';
+
+import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/models/models.dart';
+import 'package:roomee/core/network/api_exceptions.dart';
+import 'package:roomee/features/chat/data/chat_remote_datasource.dart';
+import 'package:roomee/features/chat/data/models/chat_message_model.dart';
+import 'package:roomee/features/chat/data/models/conversation_model.dart';
+
+abstract class IChatRepository {
+  /// Phát sau khi chính thiết bị này gửi tin hoặc đánh dấu đã đọc.
+  /// Server không gửi realtime về thiết bị thao tác, nên danh sách cần nghe thêm luồng này.
+  Stream<void> get onLocalChange;
+
+  Future<PaginationModel<TenantConversationModel>> getConversations({
+    Map<String, dynamic>? queryParameters,
+  });
+  Future<TenantConversationModel> getConversationById(String id);
+  Future<ListingChatContextModel> getListingContext(String listingId);
+
+  /// Tin mới nhất trước; [before] là `seq` của tin cũ nhất đang có.
+  Future<List<ChatMessageModel>> getMessages(
+    String conversationId, {
+    int? before,
+    required int limit,
+  });
+  Future<SendMessageResult> sendMessage(
+    String conversationId, {
+    required String content,
+    required String clientId,
+    String? listingId,
+  });
+
+  /// Gửi khi chưa có cuộc trò chuyện: server tự tạo và kèm thẻ tin đăng.
+  Future<SendMessageResult> sendFromListing(
+    String listingId, {
+    required String content,
+    required String clientId,
+  });
+  Future<void> markRead(String conversationId, int seq);
+}
+
+class ChatRepository implements IChatRepository {
+  /// Dùng chung giữa các instance vì mỗi Bloc tự tạo repository.
+  static final StreamController<void> _localChanges =
+      StreamController<void>.broadcast();
+
+  final ChatRemoteDataSource _remoteDataSource;
+
+  ChatRepository({ChatRemoteDataSource? remoteDataSource})
+    : _remoteDataSource = remoteDataSource ?? ChatRemoteDataSource();
+
+  T _requireData<T>(T? data) {
+    if (data == null) {
+      throw ServerException(message: t('errors.invalidServerResponse'));
+    }
+    return data;
+  }
+
+  @override
+  Stream<void> get onLocalChange => _localChanges.stream;
+
+  @override
+  Future<PaginationModel<TenantConversationModel>> getConversations({
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    final response = await _remoteDataSource.getConversations(
+      queryParameters: queryParameters,
+    );
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<TenantConversationModel> getConversationById(String id) async {
+    final response = await _remoteDataSource.getConversationById(id);
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<ListingChatContextModel> getListingContext(String listingId) async {
+    final response = await _remoteDataSource.getListingContext(listingId);
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<List<ChatMessageModel>> getMessages(
+    String conversationId, {
+    int? before,
+    required int limit,
+  }) async {
+    final response = await _remoteDataSource.getMessages(
+      conversationId,
+      queryParameters: {
+        if (before != null) 'before': '$before',
+        'limit': limit,
+      },
+    );
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<SendMessageResult> sendMessage(
+    String conversationId, {
+    required String content,
+    required String clientId,
+    String? listingId,
+  }) async {
+    final response = await _remoteDataSource.sendMessage(conversationId, {
+      'content': content,
+      'clientId': clientId,
+      'listingId': ?listingId,
+    });
+    final result = _requireData(response.data);
+    _localChanges.add(null);
+    return result;
+  }
+
+  @override
+  Future<SendMessageResult> sendFromListing(
+    String listingId, {
+    required String content,
+    required String clientId,
+  }) async {
+    final response = await _remoteDataSource.sendFromListing(listingId, {
+      'content': content,
+      'clientId': clientId,
+    });
+    final result = _requireData(response.data);
+    _localChanges.add(null);
+    return result;
+  }
+
+  @override
+  Future<void> markRead(String conversationId, int seq) async {
+    await _remoteDataSource.markRead(conversationId, seq);
+    _localChanges.add(null);
+  }
+}

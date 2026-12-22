@@ -5,6 +5,7 @@ import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:roomee/features/chat/presentation/screens/tenant_conversation_list_screen.dart';
 import 'package:roomee/features/home/presentation/widgets/home_feed_view.dart';
 import 'package:roomee/features/menu/presentation/screens/menu_screen.dart';
 import 'package:roomee/features/notification/presentation/widgets/notification_badge.dart';
@@ -31,28 +32,6 @@ class _HomeScreenState extends State<HomeScreen> {
       default:
         return t('homeTitle');
     }
-  }
-
-  Widget _buildPlaceholderTab(String titleKey, IconData icon) {
-    return SafeArea(
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 64, color: DefaultColors.primary),
-            const SizedBox(height: 16),
-            Text(
-              t(titleKey),
-              style: const TextStyle(
-                fontSize: FontSizes.medium,
-                fontWeight: FontWeight.bold,
-                color: DefaultColors.textPrimary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   @override
@@ -83,7 +62,7 @@ class _HomeScreenState extends State<HomeScreen> {
           index: _selectedIndex,
           children: [
             const HomeFeedView(),
-            _buildPlaceholderTab('navMessages', Icons.chat_bubble_outline),
+            const TenantConversationListScreen(),
             const MenuScreen(),
           ],
         ),

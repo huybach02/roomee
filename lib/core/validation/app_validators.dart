@@ -29,6 +29,7 @@ class ValidationConfig {
   static const int listingDescriptionMax = 2000;
   static const int listingPriceMax = 1000000000;
   static const int listingMinLeaseMonthsMax = 60;
+  static const int chatMessageMax = 2000;
 }
 
 /// Tầng 1 — rule nguyên tử, mỗi rule chỉ kiểm tra MỘT điều.

@@ -523,7 +523,6 @@
   "listingMinLeaseValue": "{count} tháng",
   "listingCall": "Gọi điện",
   "listingMessage": "Tin nhắn",
-  "listingMessageComingSoon": "Tính năng nhắn tin đang phát triển",
   "serviceFeeTitle": "Phí dịch vụ",
   "serviceFeeCount": "Phí dịch vụ ({count})",
   "serviceFeeManagement": "Quản lý phí dịch vụ",
@@ -666,5 +665,18 @@
   "notificationEmpty": "Chưa có thông báo nào",
   "notificationWorkspaceNoAccess": "Bạn không còn quyền truy cập khu trọ của thông báo này",
   "notificationWorkspaceDeleted": "đã xoá",
-  "notificationChannelName": "Thông báo"
+  "notificationChannelName": "Thông báo",
+  "chatEmpty": "Chưa có cuộc trò chuyện nào",
+  "chatEmptyHint": "Mở một tin đăng và bấm \"Tin nhắn\" để hỏi khu trọ.",
+  "chatStart": "Bắt đầu trò chuyện với {name}",
+  "chatInputHint": "Nhập tin nhắn...",
+  "chatYou": "Bạn: {content}",
+  "chatListingCard": "Tin đăng",
+  "chatListingUnavailable": "Tin đăng này không còn hiển thị",
+  "chatOwnerBadge": "Chủ trọ",
+  "chatStaff": "Nhân viên",
+  "chatSystemJoinedTenant": "{name} · {workspace} đã tham gia hỗ trợ",
+  "chatSending": "Đang gửi...",
+  "chatRetry": "Chạm để gửi lại",
+  "chatWorkspaceInactive": "Khu trọ đã ngưng hoạt động"
 }

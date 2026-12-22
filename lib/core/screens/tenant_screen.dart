@@ -5,6 +5,7 @@ import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:roomee/features/chat/presentation/screens/tenant_conversation_list_screen.dart';
 import 'package:roomee/features/home/presentation/widgets/home_feed_view.dart';
 import 'package:roomee/features/menu/presentation/screens/menu_screen.dart';
 import 'package:roomee/features/notification/presentation/widgets/notification_badge.dart';
@@ -88,7 +89,7 @@ class _TenantScreenState extends State<TenantScreen> {
           children: [
             const HomeFeedView(),
             _buildPlaceholderTab('navMyRental', Icons.meeting_room_outlined),
-            _buildPlaceholderTab('navMessages', Icons.chat_bubble_outline),
+            const TenantConversationListScreen(),
             const MenuScreen(),
           ],
         ),

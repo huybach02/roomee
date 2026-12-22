@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
+import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
@@ -103,7 +105,10 @@ class _HomeListingDetailScreenState extends State<HomeListingDetailScreen> {
   }
 
   void _handleMessage() {
-    AppNotification.showInfo(context, t('listingMessageComingSoon'));
+    context.push(
+      AppRoutes.conversation,
+      extra: <String, dynamic>{'listingId': widget.listingId},
+    );
   }
 
   Widget _buildBody() {

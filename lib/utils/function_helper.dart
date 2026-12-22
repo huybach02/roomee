@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
@@ -29,6 +31,21 @@ class FunctionHelper {
     return DateFormat(pattern).format(dateTime);
   }
 
+  /// Hôm nay chỉ hiện giờ, ngày khác hiện theo [otherDayPattern].
+  static String? formatTimeOrDate(
+    DateTime? dateTime, {
+    String otherDayPattern = 'dd/MM/yyyy',
+  }) {
+    if (dateTime == null) return null;
+    final local = dateTime.toLocal();
+    final now = DateTime.now();
+    final isToday =
+        local.year == now.year &&
+        local.month == now.month &&
+        local.day == now.day;
+    return formatDateTime(local, pattern: isToday ? 'HH:mm' : otherDayPattern);
+  }
+
   static String formatCurrency(
     num? amount, {
     String suffix = 'đ',
@@ -51,6 +68,17 @@ class FunctionHelper {
     final digits = (text ?? '').replaceAll(RegExp(r'[^\d]'), '');
     if (digits.isEmpty) return null;
     return int.tryParse(digits);
+  }
+
+  /// Sinh UUID v4.
+  static String generateUuid() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 
   /// Loại bỏ dấu tiếng Việt để phục vụ tìm kiếm không dấu và tạo mã viết tắt.

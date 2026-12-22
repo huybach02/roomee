@@ -523,7 +523,6 @@
   "listingMinLeaseValue": "{count} month(s)",
   "listingCall": "Call",
   "listingMessage": "Message",
-  "listingMessageComingSoon": "Messaging is coming soon",
   "serviceFeeTitle": "Service fees",
   "serviceFeeCount": "Service fees ({count})",
   "serviceFeeManagement": "Service fee management",
@@ -666,5 +665,18 @@
   "notificationEmpty": "No notifications yet",
   "notificationWorkspaceNoAccess": "You no longer have access to this notification's property",
   "notificationWorkspaceDeleted": "deleted",
-  "notificationChannelName": "Notifications"
+  "notificationChannelName": "Notifications",
+  "chatEmpty": "No conversations yet",
+  "chatEmptyHint": "Open a listing and tap \"Message\" to contact the property.",
+  "chatStart": "Start a conversation with {name}",
+  "chatInputHint": "Type a message...",
+  "chatYou": "You: {content}",
+  "chatListingCard": "Listing",
+  "chatListingUnavailable": "This listing is no longer available",
+  "chatOwnerBadge": "Landlord",
+  "chatStaff": "Staff",
+  "chatSystemJoinedTenant": "{name} · {workspace} joined to help you",
+  "chatSending": "Sending...",
+  "chatRetry": "Tap to resend",
+  "chatWorkspaceInactive": "This property is no longer active"
 }
