@@ -39,6 +39,20 @@ export class WorkspaceStaffRepository extends Repository<WorkspaceStaff> {
     return staffs.map((staff) => staff.workspaceId);
   }
 
+  public async findOnLeaveWorkspaceIdsByUser(
+    userId: string,
+  ): Promise<string[]> {
+    const staffs = await this.createQueryBuilder("staff")
+      .select(["staff.workspaceId"])
+      .where("staff.userId = :userId", { userId })
+      .andWhere("staff.employeeStatus = :status", {
+        status: StaffEmploymentStatus.ON_LEAVE,
+      })
+      .getMany();
+
+    return staffs.map((staff) => staff.workspaceId);
+  }
+
   public async findUserIdsByWorkspace(workspaceId: string): Promise<string[]> {
     const staffs = await this.createQueryBuilder("staff")
       .select(["staff.userId"])

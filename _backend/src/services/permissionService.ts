@@ -77,15 +77,19 @@ export class PermissionService {
   }
 
   private async compute(userId: string): Promise<ComputedPermissions> {
-    const [ownedIds, memberIds, rows] = await Promise.all([
+    const [ownedIds, memberIds, onLeaveIds, rows] = await Promise.all([
       this.workspaceRepository.findIdsByOwner(userId),
       this.workspaceStaffRepository.findWorkspaceIdsByUser(userId),
+      this.workspaceStaffRepository.findOnLeaveWorkspaceIdsByUser(userId),
       this.roleAssignmentRepository.findEffectiveByUser(userId),
     ]);
 
-    // Nhân sự không còn đang làm việc (vd. tạm nghỉ) → bỏ qua mọi vai trò (chính + tạm).
-    const activeIds = new Set(memberIds);
-    const assignments = rows.filter((a) => activeIds.has(a.role.workspaceId));
+    // Không còn làm việc ở đâu → bỏ mọi vai trò; tạm nghỉ ở workspace nào → bỏ vai trò tại đó.
+    const onLeave = new Set(onLeaveIds);
+    const assignments =
+      memberIds.length > 0
+        ? rows.filter((a) => !onLeave.has(a.role.workspaceId))
+        : [];
 
     const now = Date.now();
     const keys: Record<string, Set<PermissionKey>> = {};
