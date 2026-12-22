@@ -81,6 +81,27 @@ export class ConversationController {
     }
   };
 
+  public getMentionables = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = parseInput(
+        workspaceConversationParamSchema,
+        req.params,
+      );
+      const result = await this.chatService.getMentionables(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   public sendMessage = async (
     req: Request,
     res: Response,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
+import 'package:roomee/features/chat/chat_formatter.dart';
 import 'package:roomee/features/chat/data/models/chat_message_model.dart';
 import 'package:roomee/features/chat/presentation/widgets/listing_card_bubble.dart';
 
@@ -9,6 +10,7 @@ import 'package:roomee/features/chat/presentation/widgets/listing_card_bubble.da
 class MessageBubble extends StatelessWidget {
   final bool isMine;
   final String? content;
+  final List<ChatMentionModel> mentions;
   final ListingCardModel? listing;
   final String? senderName;
   final bool isOwner;
@@ -26,6 +28,7 @@ class MessageBubble extends StatelessWidget {
     super.key,
     required this.isMine,
     this.content,
+    this.mentions = const [],
     this.listing,
     this.senderName,
     this.isOwner = false,
@@ -56,10 +59,7 @@ class MessageBubble extends StatelessWidget {
           ),
           if (isOwner) ...[
             const SizedBox(width: 6),
-            AppBadge(
-              text: t('chatOwnerBadge'),
-              color: DefaultColors.secondary,
-            ),
+            AppBadge(text: t('chatOwnerBadge'), color: DefaultColors.secondary),
           ],
         ],
       ),
@@ -74,8 +74,21 @@ class MessageBubble extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: isMine ? null : Border.all(color: DefaultColors.border),
       ),
-      child: Text(
-        content!,
+      child: Text.rich(
+        TextSpan(
+          children: [
+            for (final part in ChatFormatter.splitMentions(content!, mentions))
+              TextSpan(
+                text: part.text,
+                style: part.isMention
+                    ? const TextStyle(
+                        color: DefaultColors.secondary,
+                        fontWeight: FontWeight.w600,
+                      )
+                    : null,
+              ),
+          ],
+        ),
         style: TextStyle(
           fontSize: FontSizes.standard,
           height: 1.35,

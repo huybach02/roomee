@@ -34,6 +34,11 @@ export class ConversationRoutes {
       requirePermission("chat.view"),
       this.conversationController.getMessages,
     );
+    this.router.get(
+      "/:id/mentionables",
+      requirePermission("chat.reply"),
+      this.conversationController.getMentionables,
+    );
     this.router.post(
       "/:id/messages",
       requirePermission("chat.reply"),

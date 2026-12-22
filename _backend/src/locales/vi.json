@@ -198,7 +198,9 @@
     "notMember": "Bạn cần tham gia cuộc trò chuyện trước khi gửi tin nhắn.",
     "cannotLeave": "Bạn không thể rời cuộc trò chuyện này.",
     "cannotRemoveOwner": "Không thể gỡ chủ trọ khỏi cuộc trò chuyện.",
-    "memberNotFound": "Người này không tham gia cuộc trò chuyện."
+    "memberNotFound": "Người này không tham gia cuộc trò chuyện.",
+    "invalidMention": "Bạn không thể nhắc người này trong cuộc trò chuyện.",
+    "unnamedTenant": "Người thuê"
   },
   "notification": {
     "notFound": "Không tìm thấy thông báo."
@@ -214,6 +216,12 @@
       "created": {
         "title": "Nhân sự mới",
         "body": "{staffName} vừa được thêm vào {workspaceName}."
+      }
+    },
+    "chat": {
+      "mention": {
+        "title": "Bạn được nhắc đến",
+        "body": "{senderName} nhắc đến bạn trong cuộc trò chuyện với {tenantName}."
       }
     }
   }

@@ -20,8 +20,9 @@ class ConversationRefreshEvent extends ConversationEvent {
 
 class ConversationSendEvent extends ConversationEvent {
   final String content;
+  final List<ChatMentionModel> mentions;
 
-  const ConversationSendEvent(this.content);
+  const ConversationSendEvent(this.content, {this.mentions = const []});
 }
 
 class ConversationRetryEvent extends ConversationEvent {

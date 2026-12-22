@@ -422,6 +422,21 @@ void main() {
       expect(PushPayload.tryParseJson('not-json'), isNull);
     });
 
+    test('chat.mention mở đúng cuộc trò chuyện', () async {
+      final target = await notificationRoutes['chat.mention']!(
+        const NotificationModel(
+          id: 'n-1',
+          type: 'chat.mention',
+          title: '',
+          body: '',
+          entityId: 'c-1',
+          workspace: NotificationWorkspaceModel(id: 'ws-1', name: '', code: ''),
+        ),
+      );
+      expect(target!.location, AppRoutes.conversation);
+      expect(target.extra, {'workspaceId': 'ws-1', 'conversationId': 'c-1'});
+    });
+
     testWidgets(
       'D15: mở push có type lạ → đánh dấu đã đọc và mở màn danh sách thông báo',
       (tester) async {

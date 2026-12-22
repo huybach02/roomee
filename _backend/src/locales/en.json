@@ -198,7 +198,9 @@
     "notMember": "Join the conversation before sending messages.",
     "cannotLeave": "You cannot leave this conversation.",
     "cannotRemoveOwner": "The landlord cannot be removed from the conversation.",
-    "memberNotFound": "This person is not in the conversation."
+    "memberNotFound": "This person is not in the conversation.",
+    "invalidMention": "You cannot mention this person in the conversation.",
+    "unnamedTenant": "Tenant"
   },
   "notification": {
     "notFound": "Notification not found."
@@ -214,6 +216,12 @@
       "created": {
         "title": "New staff member",
         "body": "{staffName} has been added to {workspaceName}."
+      }
+    },
+    "chat": {
+      "mention": {
+        "title": "You were mentioned",
+        "body": "{senderName} mentioned you in the conversation with {tenantName}."
       }
     }
   }

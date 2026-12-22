@@ -251,6 +251,7 @@ class _FakeChatRepository implements IChatRepository {
   List<ChatWorkspaceSummaryModel> summaries = const [];
   final List<Map<String, dynamic>?> queries = [];
   final List<String> actions = [];
+  List<ChatMentionModel> mentionables = const [];
   Object? actionError;
 
   @override
@@ -298,6 +299,12 @@ class _FakeChatRepository implements IChatRepository {
     canLeave: canLeave,
     members: members,
   );
+
+  @override
+  Future<List<ChatMentionModel>> getMentionables(
+    String workspaceId,
+    String id,
+  ) async => mentionables;
 
   @override
   Future<void> join(String workspaceId, String id) async {
@@ -878,6 +885,46 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 2));
       expect(repo.reads, [1, 2]);
+    });
+
+    testWidgets('nhắc tên: tin đang gửi và tin nhận về đều hiện tên', (
+      tester,
+    ) async {
+      allow(isOwner: true);
+      const lanId = '11111111-1111-4111-8111-111111111111';
+      final repo = _FakeChatRepository()
+        ..mentionables = const [ChatMentionModel(userId: lanId, name: 'Lan')]
+        ..sendGate = Completer<void>();
+      final realtime = _FakeRealtimeClient();
+      await pumpChat(tester, repo, realtime);
+
+      await tester.enterText(find.byType(TextField), '@la');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lan'));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await tester.pumpAndSettle();
+      expect(repo.sent.single.content, '@[$lanId]');
+      expect(find.textContaining('@Lan', findRichText: true), findsOneWidget);
+      repo.sendGate!.complete();
+      await tester.pumpAndSettle();
+
+      realtime.emitMessage({
+        'id': 'm-9',
+        'seq': '9',
+        'conversationId': 'c-1',
+        'type': 'text',
+        'senderRole': 'staff',
+        'content': 'Hỏi @[$lanId] nhé',
+        'mentions': [
+          {'userId': lanId, 'name': 'Lan Anh', 'isOwner': false},
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Hỏi @Lan Anh nhé', findRichText: true),
+        findsOneWidget,
+      );
     });
 
     testWidgets('chủ trọ trả lời được ngay', (tester) async {

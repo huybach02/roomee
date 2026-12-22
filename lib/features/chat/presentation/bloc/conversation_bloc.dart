@@ -98,6 +98,10 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     }
   }
 
+  /// Những người nhắc được, chỉ dùng ở phía khu trọ.
+  Future<List<ChatMentionModel>> getMentionables() =>
+      _repository.getMentionables(_workspaceId!, state.conversationId!);
+
   Future<List<ChatMessageModel>> _fetchMessages(String id, {int? before}) =>
       _repository.getMessages(
         id,
@@ -299,6 +303,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     final message = PendingMessage(
       clientId: FunctionHelper.generateUuid(),
       content: event.content,
+      mentions: event.mentions,
       listing: state.attachedListing,
     );
     emit(
@@ -388,6 +393,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     final next = PendingMessage(
       clientId: message.clientId,
       content: message.content,
+      mentions: message.mentions,
       listing: listing,
       error: error,
     );

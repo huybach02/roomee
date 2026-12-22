@@ -23,6 +23,32 @@ class ChatFormatter {
     return trimmed.isEmpty ? t('chatStaff') : trimmed;
   }
 
+  static final RegExp _mentionToken = RegExp(r'@\[([0-9a-fA-F-]{36})\]');
+
+  static String mentionToken(String userId) => '@[$userId]';
+
+  static String mentionLabel(ChatMentionModel mention) =>
+      '@${mention.isOwner ? t('chatMentionOwner') : memberName(mention.name)}';
+
+  /// Tách [content] thành từng đoạn, token nhắc người có trong [mentions] được thay bằng tên.
+  static List<({String text, bool isMention})> splitMentions(
+    String content,
+    List<ChatMentionModel> mentions,
+  ) {
+    final parts = <({String text, bool isMention})>[];
+    var offset = 0;
+    for (final match in _mentionToken.allMatches(content)) {
+      final userId = match.group(1)!.toLowerCase();
+      final mention = mentions.where((m) => m.userId == userId).firstOrNull;
+      if (mention == null) continue;
+      parts
+        ..add((text: content.substring(offset, match.start), isMention: false))
+        ..add((text: mentionLabel(mention), isMention: true));
+      offset = match.end;
+    }
+    return parts..add((text: content.substring(offset), isMention: false));
+  }
+
   /// Nội dung tin hệ thống phía khu trọ nhìn thấy.
   static String workspaceSystemText(ChatMessageModel message) {
     final key = switch (message.systemEvent) {
@@ -76,5 +102,8 @@ class ChatFormatter {
   static String _content(ChatMessageModel message) =>
       message.type == ChatMessageType.listing
       ? '[${t('chatListingCard')}] ${message.listing?.title ?? ''}'.trim()
-      : message.content ?? '';
+      : splitMentions(
+          message.content ?? '',
+          message.mentions,
+        ).map((part) => part.text).join();
 }

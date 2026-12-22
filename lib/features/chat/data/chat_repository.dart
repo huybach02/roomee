@@ -28,6 +28,9 @@ abstract class IChatRepository {
     String workspaceId,
     String id,
   );
+
+  /// Những người người dùng nhắc được trong cuộc trò chuyện.
+  Future<List<ChatMentionModel>> getMentionables(String workspaceId, String id);
   Future<void> join(String workspaceId, String id);
   Future<void> leave(String workspaceId, String id);
   Future<void> removeMember(String workspaceId, String id, String userId);
@@ -196,6 +199,15 @@ class ChatRepository implements IChatRepository {
       workspaceId,
       id,
     );
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<List<ChatMentionModel>> getMentionables(
+    String workspaceId,
+    String id,
+  ) async {
+    final response = await _remoteDataSource.getMentionables(workspaceId, id);
     return _requireData(response.data);
   }
 

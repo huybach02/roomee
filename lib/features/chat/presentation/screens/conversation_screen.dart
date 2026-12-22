@@ -79,8 +79,8 @@ class _ConversationScreenState extends State<ConversationScreen>
     }
   }
 
-  void _send(String content) {
-    _bloc.add(ConversationSendEvent(content));
+  void _send(String content, List<ChatMentionModel> mentions) {
+    _bloc.add(ConversationSendEvent(content, mentions: mentions));
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
@@ -157,6 +157,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     return MessageBubble(
       isMine: isMine,
       content: message.content,
+      mentions: message.mentions,
       listing: listing,
       senderName: isMine
           ? null
@@ -192,6 +193,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     return MessageBubble(
       isMine: isMine,
       content: message.content,
+      mentions: message.mentions,
       listing: listing,
       senderName: isMine
           ? null
@@ -222,6 +224,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     return MessageBubble(
       isMine: true,
       content: message.content,
+      mentions: message.mentions,
       listing: message.listing,
       caption: t('chatSending'),
       error: message.error,
@@ -274,7 +277,10 @@ class _ConversationScreenState extends State<ConversationScreen>
     final canReply = permissions.can(workspaceId, Perm.chatReply);
 
     if (isOwner || (canReply && detail.isMember)) {
-      return ChatComposer(onSend: _send);
+      return ChatComposer(
+        onSend: _send,
+        loadMentionables: _bloc.getMentionables,
+      );
     }
     return Container(
       width: double.infinity,

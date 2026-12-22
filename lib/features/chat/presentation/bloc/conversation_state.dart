@@ -7,6 +7,7 @@ enum ConversationStatus { loading, loaded, failure }
 class PendingMessage {
   final String clientId;
   final String content;
+  final List<ChatMentionModel> mentions;
   final ListingCardModel? listing;
 
   /// Lý do gửi lỗi; null là đang gửi.
@@ -15,6 +16,7 @@ class PendingMessage {
   const PendingMessage({
     required this.clientId,
     required this.content,
+    this.mentions = const [],
     this.listing,
     this.error,
   });

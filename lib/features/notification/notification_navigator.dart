@@ -36,6 +36,15 @@ notificationRoutes = {
       extra: {'workspaceId': workspaceId, 'staff': staff},
     );
   },
+  'chat.mention': (n) async {
+    final workspaceId = n.workspace?.id;
+    final conversationId = n.entityId;
+    if (workspaceId == null || conversationId == null) return null;
+    return NotificationTarget(
+      AppRoutes.conversation,
+      extra: {'workspaceId': workspaceId, 'conversationId': conversationId},
+    );
+  },
 };
 
 abstract final class NotificationNavigator {

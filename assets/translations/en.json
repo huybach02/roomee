@@ -695,6 +695,7 @@
   "chatUnnamedTenant": "Tenant",
   "chatJoin": "Join",
   "chatViewOnly": "You can only view this conversation",
+  "chatMentionOwner": "Landlord",
   "chatMembers": "Support members",
   "chatMembersEmpty": "No one has joined yet",
   "chatAssignedBadge": "Assigned",

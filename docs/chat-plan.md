@@ -2,7 +2,7 @@
 
 > Phạm vi: người thuê (TENANT) nhắn tin với một khu trọ (workspace). Mỗi cặp người thuê ↔ workspace có đúng một cuộc trò chuyện (conversation), hoạt động như một group chat: phía khu trọ có chủ trọ và các nhân sự cùng tham gia trả lời.
 >
-> Trạng thái: **Đã làm Cụm 1–4. Cụm 5–6 chưa làm.**
+> Trạng thái: **Đã làm Cụm 1–5. Cụm 6 chưa làm.**
 >
 > 👉 **Làm việc theo mục 8**: 6 cụm, mỗi cụm chạy và kiểm tra được ngay. Mục 1–7 là đặc tả để tra cứu.
 

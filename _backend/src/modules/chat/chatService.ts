@@ -9,6 +9,7 @@ import {
   Message,
   SystemMessagePayload,
 } from "../../entities/message.js";
+import { MessageMention } from "../../entities/messageMention.js";
 import { User } from "../../entities/user.js";
 import { Workspace } from "../../entities/workspace.js";
 import { Rooms } from "../../realtime/realtimeRooms.js";
@@ -23,7 +24,9 @@ import {
   ConversationRepository,
 } from "../../repositories/conversationRepository.js";
 import { ListingRepository } from "../../repositories/listingRepository.js";
+import { MessageMentionRepository } from "../../repositories/messageMentionRepository.js";
 import { MessageRepository } from "../../repositories/messageRepository.js";
+import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
 import { UserRepository } from "../../repositories/userRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import { ImageService } from "../../services/imageService.js";
@@ -40,6 +43,7 @@ import {
 import { t } from "../../utils/i18n.js";
 import { PaginationResult, QueryHelper } from "../../utils/queryHelper.js";
 import { todayInVietnam } from "../listing/listingService.js";
+import { NotificationService } from "../notification/notificationService.js";
 import {
   MessageQueryDto,
   SendMessageDto,
@@ -47,6 +51,12 @@ import {
   TenantConversationQueryDto,
   WorkspaceConversationQueryDto,
 } from "./chatSchema.js";
+
+export interface MentionDto {
+  userId: string;
+  name: string | null;
+  isOwner: boolean;
+}
 
 export interface MessageDto {
   id: string;
@@ -57,7 +67,7 @@ export interface MessageDto {
   senderRole: MessageSenderRole;
   sender: { id: string; name: string | null } | null;
   content: string | null;
-  mentions: { userId: string; name: string | null; isOwner: boolean }[];
+  mentions: MentionDto[];
   listing: ListingCardPayload | null;
   system: {
     event: SystemMessagePayload["event"];
@@ -126,6 +136,26 @@ export interface ChatWorkspaceSummary extends ConversationCounters {
 
 type NewMessage = Pick<Message, "type" | "senderRole"> & Partial<Message>;
 
+/** Các tin chèn quanh tin văn bản trong cùng một lần gửi. */
+interface ExtraMessages {
+  before?: NewMessage[];
+  after?: NewMessage[];
+}
+
+/** Nội dung tin lưu người được nhắc dạng `@[userId]`. */
+const MENTION_TOKEN =
+  /@\[([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\]/gi;
+
+function parseMentionIds(content: string): string[] {
+  return [
+    ...new Set(
+      [...content.matchAll(MENTION_TOKEN)].map((match) =>
+        match[1].toLowerCase(),
+      ),
+    ),
+  ];
+}
+
 /** Kết quả của một transaction ghi tin, dùng để báo realtime sau commit. */
 interface WriteResult {
   conversation: Conversation;
@@ -147,13 +177,16 @@ export class ChatService {
   constructor(
     private conversationRepository: ConversationRepository,
     private messageRepository: MessageRepository,
+    private mentionRepository: MessageMentionRepository,
     private memberRepository: ConversationMemberRepository,
+    private roleAssignmentRepository: RoleAssignmentRepository,
     private listingRepository: ListingRepository,
     private workspaceRepository: WorkspaceRepository,
     private userRepository: UserRepository,
     private imageService: ImageService,
     private permissionService: PermissionService,
     private realtimeService: RealtimeService,
+    private notificationService: NotificationService,
   ) {}
 
   // ─── Phía người thuê ─────────────────────────────────────────
@@ -369,7 +402,11 @@ export class ChatService {
     dto: SendMessageDto,
   ): Promise<SendMessageResult> {
     const workspace = await this.getWorkspaceOrFail(workspaceId);
-    await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
+    const { tenant } = await this.getWorkspaceConversationOrFail(
+      workspaceId,
+      userId,
+      id,
+    );
 
     const isOwner = workspace.userId === userId;
     if (!isOwner) {
@@ -382,19 +419,70 @@ export class ChatService {
       }
     }
 
-    return this.sendMessage({
+    const mentionedIds = parseMentionIds(dto.content).filter(
+      (mentionedId) => mentionedId !== userId,
+    );
+    if (mentionedIds.length > 0) {
+      const allowed = await this.findMentionableIds(workspace, userId, id);
+      if (mentionedIds.some((mentionedId) => !allowed.has(mentionedId))) {
+        throw AppError.badRequest(t("chat.invalidMention"));
+      }
+    }
+
+    const { result, isRetry } = await this.sendMessage({
       senderId: userId,
       senderRole: isOwner
         ? MessageSenderRole.LANDLORD
         : MessageSenderRole.STAFF,
       dto,
+      mentionedIds,
       resolveConversationId: async () => id,
       beforeSave: async (manager) => {
+        if (!isOwner) return {};
         // Chủ trọ không cần bấm Tham gia, trả lời là thành thành viên.
-        if (isOwner) await this.addSelfMember(manager, id, userId);
-        return [];
+        await this.addSelfMember(manager, id, userId);
+        return { after: await this.assignMembers(manager, id, mentionedIds) };
       },
     });
+
+    if (!isRetry && mentionedIds.length > 0) {
+      const sender = result.messages.find((message) => message.sender)?.sender;
+      await this.notificationService.notify({
+        type: "chat.mention",
+        to: { users: mentionedIds },
+        workspaceId,
+        entityId: id,
+        params: {
+          senderName: sender?.name ?? workspace.name,
+          tenantName: tenant.fullName ?? t("chat.unnamedTenant"),
+        },
+      });
+    }
+    return result;
+  }
+
+  /** Những người `userId` nhắc được trong cuộc trò chuyện, chủ trọ đứng đầu. */
+  public async getMentionables(
+    workspaceId: string,
+    userId: string,
+    id: string,
+  ): Promise<MentionDto[]> {
+    const workspace = await this.getWorkspaceOrFail(workspaceId);
+    await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
+
+    const ids = [...(await this.findMentionableIds(workspace, userId, id))];
+    const names = await this.findUserNames(ids);
+    return ids
+      .map((mentionableId) => ({
+        userId: mentionableId,
+        name: names.get(mentionableId) ?? null,
+        isOwner: mentionableId === workspace.userId,
+      }))
+      .sort(
+        (a, b) =>
+          Number(b.isOwner) - Number(a.isOwner) ||
+          (a.name ?? "").localeCompare(b.name ?? "", "vi"),
+      );
   }
 
   public async join(
@@ -549,49 +637,52 @@ export class ChatService {
 
   // ─── Ghi tin ─────────────────────────────────────────────────
 
-  private sendAsTenant(
+  private async sendAsTenant(
     tenantId: string,
     dto: SendMessageDto,
     listingCard: ListingCardPayload | null,
     resolveConversationId: (manager: EntityManager) => Promise<string>,
   ): Promise<SendMessageResult> {
-    return this.sendMessage({
+    const { result } = await this.sendMessage({
       senderId: tenantId,
       senderRole: MessageSenderRole.TENANT,
       dto,
       resolveConversationId,
       beforeSave: async (manager, conversationId) => {
-        if (!listingCard) return [];
+        if (!listingCard) return {};
         const latestListingId =
           await this.messageRepository.findLatestListingId(
             conversationId,
             manager,
           );
-        if (latestListingId === listingCard.listingId) return [];
-        return [
-          {
-            type: MessageType.LISTING,
-            senderRole: MessageSenderRole.TENANT,
-            senderId: tenantId,
-            payload: listingCard,
-          },
-        ];
+        if (latestListingId === listingCard.listingId) return {};
+        return {
+          before: [
+            {
+              type: MessageType.LISTING,
+              senderRole: MessageSenderRole.TENANT,
+              senderId: tenantId,
+              payload: listingCard,
+            },
+          ],
+        };
       },
     });
+    return result;
   }
 
   private async sendMessage(input: {
     senderId: string;
     senderRole: MessageSenderRole;
     dto: SendMessageDto;
+    mentionedIds?: string[];
     resolveConversationId: (manager: EntityManager) => Promise<string>;
-    /** Trả về các tin cần chèn trước tin văn bản. */
     beforeSave: (
       manager: EntityManager,
       conversationId: string,
-    ) => Promise<NewMessage[]>;
-  }): Promise<SendMessageResult> {
-    const { senderId, senderRole, dto } = input;
+    ) => Promise<ExtraMessages>;
+  }): Promise<{ result: SendMessageResult; isRetry: boolean }> {
+    const { senderId, senderRole, dto, mentionedIds = [] } = input;
 
     const result = await AppDataSource.transaction(async (manager) => {
       const conversation = await this.lockOrFail(
@@ -615,8 +706,12 @@ export class ChatService {
         return { conversation, messages, isRetry: true };
       }
 
+      const { before = [], after = [] } = await input.beforeSave(
+        manager,
+        conversation.id,
+      );
       const messages = await this.saveMessages(manager, conversation.id, [
-        ...(await input.beforeSave(manager, conversation.id)),
+        ...before,
         {
           type: MessageType.TEXT,
           senderRole,
@@ -624,7 +719,20 @@ export class ChatService {
           content: dto.content,
           clientId: dto.clientId,
         },
+        ...after,
       ]);
+      const { id: messageId, seq } = messages[before.length];
+      await manager.save(
+        MessageMention,
+        mentionedIds.map((userId) =>
+          manager.create(MessageMention, {
+            messageId,
+            userId,
+            conversationId: conversation.id,
+            seq,
+          }),
+        ),
+      );
       await this.conversationRepository.markRead(
         conversation.id,
         senderId,
@@ -636,7 +744,10 @@ export class ChatService {
 
     const messages = await this.toMessageDtos(result.messages);
     if (!result.isRetry) this.emitWritten(result.conversation, messages);
-    return { conversationId: result.conversation.id, messages };
+    return {
+      result: { conversationId: result.conversation.id, messages },
+      isRetry: result.isRetry,
+    };
   }
 
   /** Đổi thành viên và ghi tin hệ thống kèm theo; `change` trả về null nghĩa là không có gì đổi. */
@@ -743,6 +854,30 @@ export class ChatService {
       }),
     );
     return true;
+  }
+
+  /** Thêm người được chủ trọ nhắc làm thành viên được giao, trả về các tin hệ thống cần ghi. */
+  private async assignMembers(
+    manager: EntityManager,
+    conversationId: string,
+    userIds: string[],
+  ): Promise<NewMessage[]> {
+    const messages: NewMessage[] = [];
+    for (const userId of userIds) {
+      const isNew = await this.addSelfMember(manager, conversationId, userId);
+      await manager.update(
+        ConversationMember,
+        { conversationId, userId },
+        { joinedVia: ConversationJoinedVia.ASSIGNED },
+      );
+      if (isNew) {
+        messages.push(
+          this.systemMessage("added", userId, MessageVisibility.INTERNAL),
+          this.systemMessage("joined", userId, MessageVisibility.ALL),
+        );
+      }
+    }
+    return messages;
   }
 
   private systemMessage(
@@ -908,6 +1043,33 @@ export class ChatService {
     return members.filter((member) => activeIds.has(member.userId));
   }
 
+  /** Chủ trọ nhắc được mọi người có quyền trả lời, nhân sự chỉ nhắc được chủ trọ và thành viên. */
+  private async findMentionableIds(
+    workspace: Workspace,
+    userId: string,
+    conversationId: string,
+  ): Promise<Set<string>> {
+    let ids: Set<string>;
+    if (workspace.userId === userId) {
+      ids = await this.filterCanReply(
+        workspace.id,
+        await this.roleAssignmentRepository.findActiveUserIdsByWorkspace(
+          workspace.id,
+        ),
+      );
+    } else {
+      const members = await this.findActiveMembers(workspace.id, [
+        conversationId,
+      ]);
+      ids = new Set([
+        workspace.userId,
+        ...members.map((member) => member.userId),
+      ]);
+    }
+    ids.delete(userId);
+    return ids;
+  }
+
   // ─── Dựng DTO ────────────────────────────────────────────────
 
   private async toMessageDtos(messages: Message[]): Promise<MessageDto[]> {
@@ -916,9 +1078,13 @@ export class ChatService {
         ? (message.payload as SystemMessagePayload).targetUserId
         : null;
 
-    const names = await this.findUserNames(
-      messages.flatMap((message) => [message.senderId, targetIdOf(message)]),
+    const mentions = await this.mentionRepository.findByMessages(
+      messages.map((message) => message.id),
     );
+    const names = await this.findUserNames([
+      ...messages.flatMap((message) => [message.senderId, targetIdOf(message)]),
+      ...mentions.map((mention) => mention.userId),
+    ]);
 
     return messages.map((message) => {
       const targetId = targetIdOf(message);
@@ -933,7 +1099,13 @@ export class ChatService {
           ? { id: message.senderId, name: names.get(message.senderId) ?? null }
           : null,
         content: message.content ?? null,
-        mentions: [],
+        mentions: mentions
+          .filter((mention) => mention.messageId === message.id)
+          .map(({ userId, isOwner }) => ({
+            userId,
+            name: names.get(userId) ?? null,
+            isOwner,
+          })),
         listing:
           message.type === MessageType.LISTING
             ? (message.payload as ListingCardPayload)

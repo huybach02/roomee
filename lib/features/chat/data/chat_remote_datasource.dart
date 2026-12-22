@@ -133,6 +133,18 @@ class ChatRemoteDataSource extends BaseService {
     );
   }
 
+  Future<ApiResponse<List<ChatMentionModel>>> getMentionables(
+    String workspaceId,
+    String id,
+  ) {
+    return getDataAll<List<ChatMentionModel>>(
+      '${_conversationPath(id, workspaceId)}/mentionables',
+      fromJsonT: (json) => (json as List<dynamic>)
+          .map((e) => ChatMentionModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
   Future<ApiResponse<void>> join(String workspaceId, String id) {
     return postData<void>('${_conversationPath(id, workspaceId)}/join');
   }

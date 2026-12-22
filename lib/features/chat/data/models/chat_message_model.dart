@@ -63,6 +63,27 @@ class ListingCardModel {
   }
 }
 
+/// Người được nhắc trong tin, hoặc người có thể nhắc.
+class ChatMentionModel {
+  final String userId;
+  final String? name;
+  final bool isOwner;
+
+  const ChatMentionModel({
+    required this.userId,
+    this.name,
+    this.isOwner = false,
+  });
+
+  factory ChatMentionModel.fromJson(Map<String, dynamic> json) {
+    return ChatMentionModel(
+      userId: json['userId']?.toString() ?? '',
+      name: json['name'] as String?,
+      isOwner: json['isOwner'] as bool? ?? false,
+    );
+  }
+}
+
 class ChatMessageModel {
   final String id;
 
@@ -74,6 +95,7 @@ class ChatMessageModel {
   final String? senderId;
   final String? senderName;
   final String? content;
+  final List<ChatMentionModel> mentions;
   final ListingCardModel? listing;
   final ChatSystemEvent? systemEvent;
   final String? systemTargetName;
@@ -89,6 +111,7 @@ class ChatMessageModel {
     this.senderId,
     this.senderName,
     this.content,
+    this.mentions = const [],
     this.listing,
     this.systemEvent,
     this.systemTargetName,
@@ -109,6 +132,12 @@ class ChatMessageModel {
       senderId: sender?['id'] as String?,
       senderName: sender?['name'] as String?,
       content: json['content'] as String?,
+      mentions: (json['mentions'] as List<dynamic>? ?? [])
+          .map(
+            (e) =>
+                ChatMentionModel.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList(),
       listing: listing != null
           ? ListingCardModel.fromJson(Map<String, dynamic>.from(listing))
           : null,
