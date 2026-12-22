@@ -190,6 +190,16 @@
       "reply": "Trả lời"
     }
   },
+  "chat": {
+    "notFound": "Không tìm thấy cuộc trò chuyện.",
+    "tenantOnly": "Chỉ người thuê mới nhắn tin được từ tin đăng.",
+    "listingUnavailable": "Tin đăng này không còn hiển thị.",
+    "workspaceInactive": "Khu trọ đã ngưng hoạt động nên không thể gửi tin nhắn.",
+    "notMember": "Bạn cần tham gia cuộc trò chuyện trước khi gửi tin nhắn.",
+    "cannotLeave": "Bạn không thể rời cuộc trò chuyện này.",
+    "cannotRemoveOwner": "Không thể gỡ chủ trọ khỏi cuộc trò chuyện.",
+    "memberNotFound": "Người này không tham gia cuộc trò chuyện."
+  },
   "notification": {
     "notFound": "Không tìm thấy thông báo."
   },

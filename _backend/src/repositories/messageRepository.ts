@@ -45,6 +45,44 @@ export class MessageRepository extends Repository<Message> {
       .getOne();
   }
 
+  /**
+   * Mọi tin được tạo trong cùng lần gửi với tin `id`, theo thứ tự gửi.
+   * Các tin trong một transaction có `createdAt` trùng nhau; so ở DB để không mất phần micro giây.
+   */
+  public async findSentTogether(
+    manager: EntityManager,
+    conversationId: string,
+    id: string,
+    publicOnly: boolean,
+  ): Promise<Message[]> {
+    const qb = manager
+      .createQueryBuilder(Message, "message")
+      .innerJoin(
+        Message,
+        "origin",
+        "origin.id = :id AND origin.createdAt = message.createdAt",
+        { id },
+      )
+      .where("message.conversationId = :conversationId", { conversationId })
+      .orderBy("message.seq", "ASC");
+
+    if (publicOnly) {
+      qb.andWhere("message.visibility = :visibility", {
+        visibility: MessageVisibility.ALL,
+      });
+    }
+
+    return qb.getMany();
+  }
+
+  public async findByIds(ids: string[]): Promise<Message[]> {
+    if (ids.length === 0) return [];
+
+    return this.createQueryBuilder("message")
+      .where("message.id IN (:...ids)", { ids })
+      .getMany();
+  }
+
   /** Tin đăng của thẻ gần nhất trong cuộc trò chuyện. */
   public async findLatestListingId(
     conversationId: string,

@@ -25,6 +25,23 @@ export class ConversationMemberRepository extends Repository<ConversationMember>
       .getMany();
   }
 
+  /** workspaceId → những người đang có tên trong ít nhất 1 cuộc trò chuyện, chưa lọc theo quyền. */
+  public async findUserIdsByWorkspaces(
+    workspaceIds: string[],
+  ): Promise<Map<string, string[]>> {
+    if (workspaceIds.length === 0) return new Map();
+
+    const rows = await this.createQueryBuilder("member")
+      .innerJoin("member.conversation", "conversation")
+      .select("conversation.workspaceId", "workspaceId")
+      .addSelect("ARRAY_AGG(DISTINCT CAST(member.userId AS text))", "userIds")
+      .where("conversation.workspaceId IN (:...workspaceIds)", { workspaceIds })
+      .groupBy("conversation.workspaceId")
+      .getRawMany<{ workspaceId: string; userIds: string[] }>();
+
+    return new Map(rows.map((row) => [row.workspaceId, row.userIds]));
+  }
+
   public async findMember(
     conversationId: string,
     userId: string,

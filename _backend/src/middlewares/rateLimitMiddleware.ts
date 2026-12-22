@@ -61,3 +61,9 @@ export const uploadRateLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   max: 30,
 });
+
+// Rate limiter cho gửi tin nhắn: tối đa 30 lần / phút
+export const chatSendRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 30,
+});

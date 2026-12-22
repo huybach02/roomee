@@ -6,6 +6,7 @@ import AmenityRoutes from "./modules/amenity/amenityRoutes.js";
 import WorkspaceRoutes from "./modules/workspace/workspaceRoutes.js";
 import NotificationRoutes from "./modules/notification/notificationRoutes.js";
 import HomeListingRoutes from "./modules/homeListing/homeListingRoutes.js";
+import ChatRoutes from "./modules/chat/chatRoutes.js";
 import { API_PREFIX } from "./utils/constanst.js";
 
 @injectable()
@@ -17,6 +18,7 @@ export class Routes {
     private workspaceRoutes: WorkspaceRoutes,
     private notificationRoutes: NotificationRoutes,
     private homeListingRoutes: HomeListingRoutes,
+    private chatRoutes: ChatRoutes,
   ) {}
 
   public register(app: Application): void {
@@ -29,5 +31,6 @@ export class Routes {
     apiRouter.use("/workspaces", this.workspaceRoutes.router);
     apiRouter.use("/notifications", this.notificationRoutes.router);
     apiRouter.use("/listings", this.homeListingRoutes.router);
+    apiRouter.use("/chat", this.chatRoutes.router);
   }
 }

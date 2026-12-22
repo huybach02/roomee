@@ -190,6 +190,16 @@
       "reply": "Reply"
     }
   },
+  "chat": {
+    "notFound": "Conversation not found.",
+    "tenantOnly": "Only tenants can send messages from a listing.",
+    "listingUnavailable": "This listing is no longer available.",
+    "workspaceInactive": "This property is no longer active, so messages cannot be sent.",
+    "notMember": "Join the conversation before sending messages.",
+    "cannotLeave": "You cannot leave this conversation.",
+    "cannotRemoveOwner": "The landlord cannot be removed from the conversation.",
+    "memberNotFound": "This person is not in the conversation."
+  },
   "notification": {
     "notFound": "Notification not found."
   },

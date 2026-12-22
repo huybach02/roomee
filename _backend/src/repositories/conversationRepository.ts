@@ -1,6 +1,7 @@
 import { injectable } from "tsyringe";
 import { EntityManager, Repository, SelectQueryBuilder } from "typeorm";
 import { Conversation } from "../entities/conversation.js";
+import { ConversationMember } from "../entities/conversationMember.js";
 import { ConversationRead } from "../entities/conversationRead.js";
 import { MessageMention } from "../entities/messageMention.js";
 import { AppDataSource } from "../config/data-source.js";
@@ -112,6 +113,62 @@ export class ConversationRepository extends Repository<Conversation> {
     return new Map(
       rows.map(({ workspaceId, ...counters }) => [workspaceId, counters]),
     );
+  }
+
+  /**
+   * Số cuộc trò chuyện chưa đọc mà `userId` cần xử lý: đang tham gia, được nhắc,
+   * hoặc khách đang chờ mà chưa ai tham gia.
+   */
+  public async countAttention(
+    workspaceId: string,
+    userId: string,
+    options: {
+      canReply: boolean;
+      isOwner: boolean;
+      /** Người từng tham gia và hiện còn quyền trả lời. */
+      activeMemberIds: string[];
+    },
+  ): Promise<number> {
+    const qb = this.queryWithRead(userId);
+    const memberExists = (condition: string): string =>
+      `EXISTS ${qb
+        .subQuery()
+        .select("1")
+        .from(ConversationMember, "member")
+        .where("member.conversationId = conversation.id")
+        .andWhere(condition)
+        .getQuery()}`;
+
+    const reasons = [this.mentionedCondition(qb)];
+    if (options.canReply) reasons.push(memberExists("member.userId = :userId"));
+    if (options.canReply && !options.isOwner) {
+      reasons.push(
+        `(conversation.awaitingReply = true AND NOT ${memberExists("member.userId = ANY(:activeMemberIds)")})`,
+      );
+      qb.setParameter("activeMemberIds", options.activeMemberIds);
+    }
+
+    return qb
+      .where("conversation.workspaceId = :workspaceId", { workspaceId })
+      .andWhere(UNREAD_CONDITION)
+      .andWhere(`(${reasons.join(" OR ")})`)
+      .getCount();
+  }
+
+  /** Các cuộc trò chuyện (trong `ids`) có lượt nhắc `userId` chưa đọc. */
+  public async findMentionedIds(
+    ids: string[],
+    userId: string,
+  ): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+
+    const qb = this.queryWithRead(userId);
+    const conversations = await qb
+      .select("conversation.id")
+      .where("conversation.id IN (:...ids)", { ids })
+      .andWhere(this.mentionedCondition(qb))
+      .getMany();
+    return new Set(conversations.map((conversation) => conversation.id));
   }
 
   /** Số cuộc trò chuyện người thuê chưa đọc. */

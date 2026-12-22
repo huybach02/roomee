@@ -1,0 +1,60 @@
+import { Router } from "express";
+import { injectable } from "tsyringe";
+import { ChatController } from "./chatController.js";
+import { authMiddleware } from "../../middlewares/authMiddleware.js";
+import { chatSendRateLimiter } from "../../middlewares/rateLimitMiddleware.js";
+import { validate } from "../../middlewares/validateMiddleware.js";
+import {
+  markReadSchema,
+  sendMessageSchema,
+  sendTenantMessageSchema,
+} from "./chatSchema.js";
+
+@injectable()
+export class ChatRoutes {
+  public router: Router;
+
+  constructor(private chatController: ChatController) {
+    this.router = Router();
+    this.initializeRoutes();
+  }
+
+  private initializeRoutes(): void {
+    this.router.use(authMiddleware);
+
+    this.router.get("/badge", this.chatController.getBadge);
+    this.router.get("/workspaces", this.chatController.getWorkspaceSummaries);
+    this.router.get(
+      "/listings/:listingId/conversation",
+      this.chatController.getListingContext,
+    );
+    this.router.post(
+      "/listings/:listingId/messages",
+      chatSendRateLimiter,
+      validate(sendMessageSchema),
+      this.chatController.sendFromListing,
+    );
+    this.router.get("/conversations", this.chatController.getConversations);
+    this.router.get(
+      "/conversations/:id",
+      this.chatController.getConversationById,
+    );
+    this.router.get(
+      "/conversations/:id/messages",
+      this.chatController.getMessages,
+    );
+    this.router.post(
+      "/conversations/:id/messages",
+      chatSendRateLimiter,
+      validate(sendTenantMessageSchema),
+      this.chatController.sendMessage,
+    );
+    this.router.post(
+      "/conversations/:id/read",
+      validate(markReadSchema),
+      this.chatController.markRead,
+    );
+  }
+}
+
+export default ChatRoutes;

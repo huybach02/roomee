@@ -1,0 +1,192 @@
+import { Request, Response, NextFunction } from "express";
+import { injectable } from "tsyringe";
+import { ChatService } from "./chatService.js";
+import {
+  conversationMemberParamSchema,
+  MarkReadDto,
+  messageQuerySchema,
+  parseInput,
+  SendMessageDto,
+  workspaceConversationParamSchema,
+  workspaceConversationQuerySchema,
+  workspaceParamSchema,
+} from "./chatSchema.js";
+import { CustomResponse } from "../../utils/customResponse.js";
+import { t } from "../../utils/i18n.js";
+
+@injectable()
+export class ConversationController {
+  constructor(private chatService: ChatService) {}
+
+  public getConversations = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId } = parseInput(workspaceParamSchema, req.params);
+      const query = parseInput(workspaceConversationQuerySchema, req.query);
+      const result = await this.chatService.getWorkspaceConversations(
+        workspaceId,
+        req.user?.sub as string,
+        query,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public getConversationById = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = parseInput(
+        workspaceConversationParamSchema,
+        req.params,
+      );
+      const result = await this.chatService.getWorkspaceConversation(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public getMessages = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = parseInput(
+        workspaceConversationParamSchema,
+        req.params,
+      );
+      const query = parseInput(messageQuerySchema, req.query);
+      const result = await this.chatService.getWorkspaceMessages(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+        query,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public sendMessage = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = parseInput(
+        workspaceConversationParamSchema,
+        req.params,
+      );
+      const result = await this.chatService.sendWorkspaceMessage(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+        req.body as SendMessageDto,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public join = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = parseInput(
+        workspaceConversationParamSchema,
+        req.params,
+      );
+      const result = await this.chatService.join(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public leave = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = parseInput(
+        workspaceConversationParamSchema,
+        req.params,
+      );
+      await this.chatService.leave(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+      );
+      CustomResponse.success(res, null, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public removeMember = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id, userId } = parseInput(
+        conversationMemberParamSchema,
+        req.params,
+      );
+      const result = await this.chatService.removeMember(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+        userId,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public markRead = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = parseInput(
+        workspaceConversationParamSchema,
+        req.params,
+      );
+      const { seq } = req.body as MarkReadDto;
+      await this.chatService.markWorkspaceRead(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+        seq,
+      );
+      CustomResponse.success(res, null, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+}

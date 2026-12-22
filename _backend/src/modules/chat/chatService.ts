@@ -1,0 +1,1041 @@
+import { injectable } from "tsyringe";
+import { EntityManager } from "typeorm";
+import { AppDataSource } from "../../config/data-source.js";
+import { Conversation } from "../../entities/conversation.js";
+import { ConversationMember } from "../../entities/conversationMember.js";
+import { Listing } from "../../entities/listing.js";
+import {
+  ListingCardPayload,
+  Message,
+  SystemMessagePayload,
+} from "../../entities/message.js";
+import { User } from "../../entities/user.js";
+import { Workspace } from "../../entities/workspace.js";
+import { Rooms } from "../../realtime/realtimeRooms.js";
+import { RealtimeService } from "../../realtime/realtimeService.js";
+import {
+  RealtimeAction,
+  RealtimeEntity,
+} from "../../realtime/realtimeTypes.js";
+import { ConversationMemberRepository } from "../../repositories/conversationMemberRepository.js";
+import {
+  ConversationCounters,
+  ConversationRepository,
+} from "../../repositories/conversationRepository.js";
+import { ListingRepository } from "../../repositories/listingRepository.js";
+import { MessageRepository } from "../../repositories/messageRepository.js";
+import { UserRepository } from "../../repositories/userRepository.js";
+import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
+import { ImageService } from "../../services/imageService.js";
+import { PermissionService } from "../../services/permissionService.js";
+import { AppError } from "../../utils/appError.js";
+import {
+  ConversationJoinedVia,
+  ImageEntityType,
+  MessageSenderRole,
+  MessageType,
+  MessageVisibility,
+  UserRole,
+} from "../../utils/constanst.js";
+import { t } from "../../utils/i18n.js";
+import { PaginationResult, QueryHelper } from "../../utils/queryHelper.js";
+import { todayInVietnam } from "../listing/listingService.js";
+import {
+  MessageQueryDto,
+  SendMessageDto,
+  SendTenantMessageDto,
+  TenantConversationQueryDto,
+  WorkspaceConversationQueryDto,
+} from "./chatSchema.js";
+
+export interface MessageDto {
+  id: string;
+  seq: string;
+  conversationId: string;
+  type: MessageType;
+  visibility: MessageVisibility;
+  senderRole: MessageSenderRole;
+  sender: { id: string; name: string | null } | null;
+  content: string | null;
+  mentions: { userId: string; name: string | null; isOwner: boolean }[];
+  listing: ListingCardPayload | null;
+  system: {
+    event: SystemMessagePayload["event"];
+    targetName: string | null;
+  } | null;
+  clientId: string | null;
+  createdAt: Date;
+}
+
+export interface SendMessageResult {
+  conversationId: string;
+  messages: MessageDto[];
+}
+
+interface ChatWorkspaceDto {
+  id: string;
+  name: string;
+  code: string;
+  icon: string | null;
+  color: string | null;
+}
+
+export interface TenantConversationDto {
+  id: string;
+  workspace: ChatWorkspaceDto & { isDeleted: boolean };
+  lastMessage: MessageDto | null;
+  unreadCount: number;
+}
+
+export interface WorkspaceConversationDto {
+  id: string;
+  workspaceId: string;
+  tenant: { id: string; name: string | null; avatarUrl: string | null };
+  lastMessage: MessageDto | null;
+  awaitingReply: boolean;
+  unreadCount: number;
+  mentionedMe: boolean;
+  isMember: boolean;
+  memberCount: number;
+}
+
+export interface WorkspaceConversationDetailDto
+  extends WorkspaceConversationDto {
+  workspace: ChatWorkspaceDto;
+  members: {
+    userId: string;
+    name: string | null;
+    joinedVia: ConversationJoinedVia;
+    isOwner: boolean;
+  }[];
+  canLeave: boolean;
+}
+
+export interface ListingChatContext {
+  workspace: Omit<ChatWorkspaceDto, "code">;
+  conversation: TenantConversationDto | null;
+  listingCard: ListingCardPayload;
+  /** false nếu thẻ gần nhất trong cuộc trò chuyện đã là tin đăng này. */
+  attachListing: boolean;
+}
+
+export interface ChatWorkspaceSummary extends ConversationCounters {
+  workspace: ChatWorkspaceDto;
+  attention: number;
+}
+
+type NewMessage = Pick<Message, "type" | "senderRole"> & Partial<Message>;
+
+/** Kết quả của một transaction ghi tin, dùng để báo realtime sau commit. */
+interface WriteResult {
+  conversation: Conversation;
+  messages: Message[];
+}
+
+function toWorkspaceDto(workspace: Workspace): ChatWorkspaceDto {
+  return {
+    id: workspace.id,
+    name: workspace.name,
+    code: workspace.code,
+    icon: workspace.icon,
+    color: workspace.color,
+  };
+}
+
+@injectable()
+export class ChatService {
+  constructor(
+    private conversationRepository: ConversationRepository,
+    private messageRepository: MessageRepository,
+    private memberRepository: ConversationMemberRepository,
+    private listingRepository: ListingRepository,
+    private workspaceRepository: WorkspaceRepository,
+    private userRepository: UserRepository,
+    private imageService: ImageService,
+    private permissionService: PermissionService,
+    private realtimeService: RealtimeService,
+  ) {}
+
+  // ─── Phía người thuê ─────────────────────────────────────────
+
+  public async getTenantConversations(
+    tenantId: string,
+    query: TenantConversationQueryDto,
+  ): Promise<PaginationResult<TenantConversationDto>> {
+    const result = await QueryHelper.paginate(
+      this.conversationRepository.queryByTenant(tenantId),
+      query.page,
+      query.limit,
+    );
+    return {
+      ...result,
+      data: await this.toTenantConversationDtos(result.data, tenantId),
+    };
+  }
+
+  public async getTenantConversation(
+    tenantId: string,
+    id: string,
+  ): Promise<TenantConversationDto> {
+    const conversation = await this.getTenantConversationOrFail(tenantId, id);
+    return (await this.toTenantConversationDtos([conversation], tenantId))[0];
+  }
+
+  public async getTenantMessages(
+    tenantId: string,
+    id: string,
+    query: MessageQueryDto,
+  ): Promise<MessageDto[]> {
+    await this.getTenantConversationOrFail(tenantId, id);
+    return this.toMessageDtos(
+      await this.messageRepository.findPage(id, { ...query, publicOnly: true }),
+    );
+  }
+
+  public async getListingChatContext(
+    tenantId: string,
+    userRole: string,
+    listingId: string,
+  ): Promise<ListingChatContext> {
+    this.assertTenant(userRole);
+    const listing = await this.getPublicListingOrFail(listingId);
+
+    const conversation = await this.conversationRepository
+      .queryByTenant(tenantId)
+      .andWhere("conversation.workspaceId = :workspaceId", {
+        workspaceId: listing.workspaceId,
+      })
+      .getOne();
+
+    const [listingCard, conversationDtos, latestListingId] = await Promise.all([
+      this.buildListingCard(listing),
+      this.toTenantConversationDtos(
+        conversation ? [conversation] : [],
+        tenantId,
+      ),
+      conversation
+        ? this.messageRepository.findLatestListingId(conversation.id)
+        : null,
+    ]);
+
+    const { id, name, icon, color } = listing.workspace;
+    return {
+      workspace: { id, name, icon, color },
+      conversation: conversationDtos[0] ?? null,
+      listingCard,
+      attachListing: latestListingId !== listingId,
+    };
+  }
+
+  /** Nhắn từ tin đăng; tạo cuộc trò chuyện nếu người thuê chưa từng nhắn khu trọ này. */
+  public async sendFromListing(
+    tenantId: string,
+    userRole: string,
+    listingId: string,
+    dto: SendMessageDto,
+  ): Promise<SendMessageResult> {
+    this.assertTenant(userRole);
+    const listing = await this.getPublicListingOrFail(listingId);
+    const listingCard = await this.buildListingCard(listing);
+
+    return this.sendAsTenant(tenantId, dto, listingCard, (manager) =>
+      this.conversationRepository.ensure(
+        manager,
+        listing.workspaceId,
+        tenantId,
+      ),
+    );
+  }
+
+  public async sendTenantMessage(
+    tenantId: string,
+    id: string,
+    dto: SendTenantMessageDto,
+  ): Promise<SendMessageResult> {
+    const conversation = await this.getTenantConversationOrFail(tenantId, id);
+    if (conversation.workspace.deletedAt) {
+      throw AppError.conflict(t("chat.workspaceInactive"));
+    }
+
+    let listingCard: ListingCardPayload | null = null;
+    if (dto.listingId) {
+      const listing = await this.getPublicListingOrFail(dto.listingId);
+      if (listing.workspaceId !== conversation.workspaceId) {
+        throw AppError.conflict(t("chat.listingUnavailable"));
+      }
+      listingCard = await this.buildListingCard(listing);
+    }
+
+    return this.sendAsTenant(tenantId, dto, listingCard, async () => id);
+  }
+
+  public async markTenantRead(
+    tenantId: string,
+    id: string,
+    seq: string,
+  ): Promise<void> {
+    const conversation = await this.getTenantConversationOrFail(tenantId, id);
+    await this.markRead(
+      conversation,
+      tenantId,
+      seq,
+      conversation.lastPublicMessageSeq,
+    );
+  }
+
+  // ─── Phía khu trọ ────────────────────────────────────────────
+
+  public async getWorkspaceConversations(
+    workspaceId: string,
+    userId: string,
+    query: WorkspaceConversationQueryDto,
+  ): Promise<PaginationResult<WorkspaceConversationDto>> {
+    const qb = this.conversationRepository.queryByWorkspace(
+      workspaceId,
+      userId,
+      query.filter,
+    );
+    QueryHelper.applySearch(qb, query.search, ["tenant.fullName"]);
+
+    const result = await QueryHelper.paginate(qb, query.page, query.limit);
+    const members = await this.findActiveMembers(
+      workspaceId,
+      result.data.map((conversation) => conversation.id),
+    );
+    return {
+      ...result,
+      data: await this.toWorkspaceConversationDtos(
+        result.data,
+        userId,
+        members,
+      ),
+    };
+  }
+
+  public async getWorkspaceConversation(
+    workspaceId: string,
+    userId: string,
+    id: string,
+  ): Promise<WorkspaceConversationDetailDto> {
+    const [workspace, conversation] = await Promise.all([
+      this.getWorkspaceOrFail(workspaceId),
+      this.getWorkspaceConversationOrFail(workspaceId, userId, id),
+    ]);
+    const members = await this.findActiveMembers(workspaceId, [id]);
+    const [dto] = await this.toWorkspaceConversationDtos(
+      [conversation],
+      userId,
+      members,
+    );
+
+    return {
+      ...dto,
+      workspace: toWorkspaceDto(workspace),
+      members: members.map((member) => ({
+        userId: member.userId,
+        name: member.user.fullName,
+        joinedVia: member.joinedVia,
+        isOwner: member.userId === workspace.userId,
+      })),
+      canLeave:
+        userId !== workspace.userId &&
+        members.some(
+          (member) =>
+            member.userId === userId &&
+            member.joinedVia === ConversationJoinedVia.SELF,
+        ),
+    };
+  }
+
+  public async getWorkspaceMessages(
+    workspaceId: string,
+    userId: string,
+    id: string,
+    query: MessageQueryDto,
+  ): Promise<MessageDto[]> {
+    await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
+    return this.toMessageDtos(
+      await this.messageRepository.findPage(id, {
+        ...query,
+        publicOnly: false,
+      }),
+    );
+  }
+
+  public async sendWorkspaceMessage(
+    workspaceId: string,
+    userId: string,
+    id: string,
+    dto: SendMessageDto,
+  ): Promise<SendMessageResult> {
+    const workspace = await this.getWorkspaceOrFail(workspaceId);
+    await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
+
+    const isOwner = workspace.userId === userId;
+    if (!isOwner) {
+      const [member, canReply] = await Promise.all([
+        this.memberRepository.findMember(id, userId),
+        this.canReply(workspaceId, userId),
+      ]);
+      if (!member || !canReply) {
+        throw AppError.forbidden(t("chat.notMember"));
+      }
+    }
+
+    return this.sendMessage({
+      senderId: userId,
+      senderRole: isOwner
+        ? MessageSenderRole.LANDLORD
+        : MessageSenderRole.STAFF,
+      dto,
+      resolveConversationId: async () => id,
+      beforeSave: async (manager) => {
+        // Chủ trọ không cần bấm Tham gia, trả lời là thành thành viên.
+        if (isOwner) await this.addSelfMember(manager, id, userId);
+        return [];
+      },
+    });
+  }
+
+  public async join(
+    workspaceId: string,
+    userId: string,
+    id: string,
+  ): Promise<WorkspaceConversationDetailDto> {
+    const workspace = await this.getWorkspaceOrFail(workspaceId);
+    await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
+
+    if (workspace.userId !== userId) {
+      if (!(await this.canReply(workspaceId, userId))) {
+        throw AppError.forbidden(t("permission.forbidden"));
+      }
+      await this.changeMembers(id, async (manager) =>
+        (await this.addSelfMember(manager, id, userId))
+          ? this.systemMessage("joined", userId, MessageVisibility.ALL)
+          : null,
+      );
+    }
+
+    return this.getWorkspaceConversation(workspaceId, userId, id);
+  }
+
+  public async leave(
+    workspaceId: string,
+    userId: string,
+    id: string,
+  ): Promise<void> {
+    const workspace = await this.getWorkspaceOrFail(workspaceId);
+    await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
+    if (workspace.userId === userId) {
+      throw AppError.forbidden(t("chat.cannotLeave"));
+    }
+
+    await this.changeMembers(id, async (manager) => {
+      const member = await this.memberRepository.findMember(
+        id,
+        userId,
+        manager,
+      );
+      if (!member) return null;
+      if (member.joinedVia === ConversationJoinedVia.ASSIGNED) {
+        throw AppError.forbidden(t("chat.cannotLeave"));
+      }
+      await manager.remove(ConversationMember, member);
+      return this.systemMessage("left", userId, MessageVisibility.INTERNAL);
+    });
+  }
+
+  public async removeMember(
+    workspaceId: string,
+    userId: string,
+    id: string,
+    memberUserId: string,
+  ): Promise<WorkspaceConversationDetailDto> {
+    const workspace = await this.getWorkspaceOrFail(workspaceId);
+    await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
+    if (workspace.userId === memberUserId) {
+      throw AppError.badRequest(t("chat.cannotRemoveOwner"));
+    }
+
+    await this.changeMembers(id, async (manager) => {
+      const member = await this.memberRepository.findMember(
+        id,
+        memberUserId,
+        manager,
+      );
+      if (!member) throw AppError.notFound(t("chat.memberNotFound"));
+      await manager.remove(ConversationMember, member);
+      return this.systemMessage(
+        "removed",
+        memberUserId,
+        MessageVisibility.INTERNAL,
+      );
+    });
+
+    return this.getWorkspaceConversation(workspaceId, userId, id);
+  }
+
+  public async markWorkspaceRead(
+    workspaceId: string,
+    userId: string,
+    id: string,
+    seq: string,
+  ): Promise<void> {
+    const conversation = await this.getWorkspaceConversationOrFail(
+      workspaceId,
+      userId,
+      id,
+    );
+    await this.markRead(conversation, userId, seq, conversation.lastMessageSeq);
+  }
+
+  // ─── Bộ đếm ──────────────────────────────────────────────────
+
+  public async getWorkspaceSummaries(
+    userId: string,
+  ): Promise<ChatWorkspaceSummary[]> {
+    const permissionMap =
+      await this.permissionService.getUserPermissions(userId);
+    const workspaceIds = Object.keys(permissionMap).filter((workspaceId) =>
+      permissionMap[workspaceId].includes("chat.view"),
+    );
+    if (workspaceIds.length === 0) return [];
+
+    const [workspaces, counters, memberIds] = await Promise.all([
+      this.workspaceRepository
+        .createQueryBuilder("workspace")
+        .where("workspace.id IN (:...workspaceIds)", { workspaceIds })
+        .orderBy("workspace.name", "ASC")
+        .getMany(),
+      this.conversationRepository.countByWorkspaces(workspaceIds, userId),
+      this.memberRepository.findUserIdsByWorkspaces(workspaceIds),
+    ]);
+
+    return Promise.all(
+      workspaces.map(async (workspace) => {
+        const activeMemberIds = await this.filterCanReply(
+          workspace.id,
+          memberIds.get(workspace.id) ?? [],
+        );
+        return {
+          workspace: toWorkspaceDto(workspace),
+          ...(counters.get(workspace.id) ?? {
+            total: 0,
+            awaiting: 0,
+            mentioned: 0,
+            unread: 0,
+          }),
+          attention: await this.conversationRepository.countAttention(
+            workspace.id,
+            userId,
+            {
+              canReply: permissionMap[workspace.id].includes("chat.reply"),
+              isOwner: workspace.userId === userId,
+              activeMemberIds: [...activeMemberIds],
+            },
+          ),
+        };
+      }),
+    );
+  }
+
+  public async getBadge(userId: string, userRole: string): Promise<number> {
+    if (userRole === UserRole.TENANT) {
+      return this.conversationRepository.countUnreadByTenant(userId);
+    }
+    const summaries = await this.getWorkspaceSummaries(userId);
+    return summaries.reduce((sum, summary) => sum + summary.attention, 0);
+  }
+
+  // ─── Ghi tin ─────────────────────────────────────────────────
+
+  private sendAsTenant(
+    tenantId: string,
+    dto: SendMessageDto,
+    listingCard: ListingCardPayload | null,
+    resolveConversationId: (manager: EntityManager) => Promise<string>,
+  ): Promise<SendMessageResult> {
+    return this.sendMessage({
+      senderId: tenantId,
+      senderRole: MessageSenderRole.TENANT,
+      dto,
+      resolveConversationId,
+      beforeSave: async (manager, conversationId) => {
+        if (!listingCard) return [];
+        const latestListingId =
+          await this.messageRepository.findLatestListingId(
+            conversationId,
+            manager,
+          );
+        if (latestListingId === listingCard.listingId) return [];
+        return [
+          {
+            type: MessageType.LISTING,
+            senderRole: MessageSenderRole.TENANT,
+            senderId: tenantId,
+            payload: listingCard,
+          },
+        ];
+      },
+    });
+  }
+
+  private async sendMessage(input: {
+    senderId: string;
+    senderRole: MessageSenderRole;
+    dto: SendMessageDto;
+    resolveConversationId: (manager: EntityManager) => Promise<string>;
+    /** Trả về các tin cần chèn trước tin văn bản. */
+    beforeSave: (
+      manager: EntityManager,
+      conversationId: string,
+    ) => Promise<NewMessage[]>;
+  }): Promise<SendMessageResult> {
+    const { senderId, senderRole, dto } = input;
+
+    const result = await AppDataSource.transaction(async (manager) => {
+      const conversation = await this.lockOrFail(
+        manager,
+        await input.resolveConversationId(manager),
+      );
+
+      // Kiểm tra sau khi khoá để hai lần gửi lại cùng lúc không cùng ghi.
+      const sent = await this.messageRepository.findByClientId(
+        manager,
+        conversation.id,
+        dto.clientId,
+      );
+      if (sent) {
+        const messages = await this.messageRepository.findSentTogether(
+          manager,
+          conversation.id,
+          sent.id,
+          senderRole === MessageSenderRole.TENANT,
+        );
+        return { conversation, messages, isRetry: true };
+      }
+
+      const messages = await this.saveMessages(manager, conversation.id, [
+        ...(await input.beforeSave(manager, conversation.id)),
+        {
+          type: MessageType.TEXT,
+          senderRole,
+          senderId,
+          content: dto.content,
+          clientId: dto.clientId,
+        },
+      ]);
+      await this.conversationRepository.markRead(
+        conversation.id,
+        senderId,
+        messages[messages.length - 1].seq,
+        manager,
+      );
+      return { conversation, messages, isRetry: false };
+    });
+
+    const messages = await this.toMessageDtos(result.messages);
+    if (!result.isRetry) this.emitWritten(result.conversation, messages);
+    return { conversationId: result.conversation.id, messages };
+  }
+
+  /** Đổi thành viên và ghi tin hệ thống kèm theo; `change` trả về null nghĩa là không có gì đổi. */
+  private async changeMembers(
+    conversationId: string,
+    change: (manager: EntityManager) => Promise<NewMessage | null>,
+  ): Promise<void> {
+    const result = await AppDataSource.transaction(
+      async (manager): Promise<WriteResult | null> => {
+        const conversation = await this.lockOrFail(manager, conversationId);
+        const message = await change(manager);
+        if (!message) return null;
+        return {
+          conversation,
+          messages: await this.saveMessages(manager, conversationId, [message]),
+        };
+      },
+    );
+    if (!result) return;
+
+    this.emitWritten(
+      result.conversation,
+      await this.toMessageDtos(result.messages),
+    );
+  }
+
+  /** Lưu lần lượt để thứ tự `seq` đúng thứ tự trong mảng, rồi cập nhật tin cuối của cuộc trò chuyện. */
+  private async saveMessages(
+    manager: EntityManager,
+    conversationId: string,
+    inputs: NewMessage[],
+  ): Promise<Message[]> {
+    const messages: Message[] = [];
+    for (const input of inputs) {
+      messages.push(
+        await manager.save(
+          Message,
+          manager.create(Message, {
+            visibility: MessageVisibility.ALL,
+            ...input,
+            conversationId,
+          }),
+        ),
+      );
+    }
+
+    const newestFirst = [...messages].reverse();
+    const last = newestFirst[0];
+    const lastPublic = newestFirst.find(
+      (message) => message.visibility === MessageVisibility.ALL,
+    );
+    const lastByUser = newestFirst.find(
+      (message) => message.type !== MessageType.SYSTEM,
+    );
+    await this.conversationRepository.updateLastMessage(
+      manager,
+      conversationId,
+      {
+        lastMessageId: last.id,
+        lastMessageSeq: last.seq,
+        ...(lastPublic && {
+          lastPublicMessageId: lastPublic.id,
+          lastPublicMessageSeq: lastPublic.seq,
+        }),
+        ...(lastByUser && {
+          awaitingReply: lastByUser.senderRole === MessageSenderRole.TENANT,
+        }),
+      },
+    );
+    return messages;
+  }
+
+  private async lockOrFail(
+    manager: EntityManager,
+    id: string,
+  ): Promise<Conversation> {
+    const conversation = await this.conversationRepository.lockById(
+      manager,
+      id,
+    );
+    if (!conversation) throw AppError.notFound(t("chat.notFound"));
+    return conversation;
+  }
+
+  /** false nếu đã là thành viên. */
+  private async addSelfMember(
+    manager: EntityManager,
+    conversationId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const member = await this.memberRepository.findMember(
+      conversationId,
+      userId,
+      manager,
+    );
+    if (member) return false;
+
+    await manager.save(
+      ConversationMember,
+      manager.create(ConversationMember, {
+        conversationId,
+        userId,
+        joinedVia: ConversationJoinedVia.SELF,
+      }),
+    );
+    return true;
+  }
+
+  private systemMessage(
+    event: SystemMessagePayload["event"],
+    targetUserId: string,
+    visibility: MessageVisibility,
+  ): NewMessage {
+    return {
+      type: MessageType.SYSTEM,
+      senderRole: MessageSenderRole.SYSTEM,
+      visibility,
+      payload: { event, targetUserId },
+    };
+  }
+
+  private async markRead(
+    conversation: Conversation,
+    userId: string,
+    seq: string,
+    maxSeq: string,
+  ): Promise<void> {
+    // Không cho đánh dấu vượt quá tin cuối, nếu không tin đến sau sẽ bị coi là đã đọc.
+    const readSeq = BigInt(seq) > BigInt(maxSeq) ? maxSeq : seq;
+    await this.conversationRepository.markRead(
+      conversation.id,
+      userId,
+      readSeq,
+    );
+    this.realtimeService.emit(Rooms.user(userId), {
+      entity: RealtimeEntity.CONVERSATION,
+      action: RealtimeAction.UPDATED,
+      id: conversation.id,
+      workspaceId: conversation.workspaceId,
+    });
+  }
+
+  /** Gọi sau khi commit. `conversation` là trạng thái trước khi ghi. */
+  private emitWritten(conversation: Conversation, messages: MessageDto[]): void {
+    const { id, workspaceId, tenantId, lastMessageId } = conversation;
+    const workspaceRoom = Rooms.workspaceModule(workspaceId, "chat");
+    const allRooms = [workspaceRoom, Rooms.user(tenantId)];
+    const isPublic = (message: MessageDto): boolean =>
+      message.visibility === MessageVisibility.ALL;
+
+    for (const message of messages) {
+      this.realtimeService.emit(isPublic(message) ? allRooms : workspaceRoom, {
+        entity: RealtimeEntity.CHAT_MESSAGE,
+        action: RealtimeAction.CREATED,
+        id: message.id,
+        workspaceId,
+        data: message,
+      });
+    }
+
+    this.realtimeService.emit(
+      messages.some(isPublic) ? allRooms : workspaceRoom,
+      {
+        entity: RealtimeEntity.CONVERSATION,
+        action: lastMessageId ? RealtimeAction.UPDATED : RealtimeAction.CREATED,
+        id,
+        workspaceId,
+      },
+    );
+  }
+
+  // ─── Kiểm tra & tra cứu ──────────────────────────────────────
+
+  private assertTenant(userRole: string): void {
+    if (userRole !== UserRole.TENANT) {
+      throw AppError.forbidden(t("chat.tenantOnly"));
+    }
+  }
+
+  private async getTenantConversationOrFail(
+    tenantId: string,
+    id: string,
+  ): Promise<Conversation> {
+    const conversation = await this.conversationRepository
+      .queryByTenant(tenantId)
+      .andWhere("conversation.id = :id", { id })
+      .getOne();
+    if (!conversation) throw AppError.notFound(t("chat.notFound"));
+    return conversation;
+  }
+
+  private async getWorkspaceConversationOrFail(
+    workspaceId: string,
+    userId: string,
+    id: string,
+  ): Promise<Conversation> {
+    const conversation = await this.conversationRepository
+      .queryByWorkspace(workspaceId, userId)
+      .andWhere("conversation.id = :id", { id })
+      .getOne();
+    if (!conversation) throw AppError.notFound(t("chat.notFound"));
+    return conversation;
+  }
+
+  private async getWorkspaceOrFail(id: string): Promise<Workspace> {
+    const workspace = await this.workspaceRepository.findOneBy({ id });
+    if (!workspace) throw AppError.notFound(t("workspace.notFound"));
+    return workspace;
+  }
+
+  private async getPublicListingOrFail(id: string): Promise<Listing> {
+    const listing = await this.listingRepository.findPublicById(
+      id,
+      todayInVietnam(),
+    );
+    if (!listing) throw AppError.conflict(t("chat.listingUnavailable"));
+    return listing;
+  }
+
+  private async buildListingCard(
+    listing: Listing,
+  ): Promise<ListingCardPayload> {
+    const images = await this.imageService.getImagesByEntity(
+      ImageEntityType.LISTING,
+      listing.id,
+    );
+    return {
+      listingId: listing.id,
+      title: listing.title,
+      rentPrice: listing.rentPrice,
+      coverImageUrl: images[0]?.url ?? null,
+      area: listing.room.area,
+    };
+  }
+
+  private async canReply(
+    workspaceId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const permissions = await this.permissionService.getWorkspacePermissions(
+      userId,
+      workspaceId,
+    );
+    return permissions?.includes("chat.reply") ?? false;
+  }
+
+  private async filterCanReply(
+    workspaceId: string,
+    userIds: string[],
+  ): Promise<Set<string>> {
+    const ids = [...new Set(userIds)];
+    const allowed = await Promise.all(
+      ids.map((userId) => this.canReply(workspaceId, userId)),
+    );
+    return new Set(ids.filter((_, index) => allowed[index]));
+  }
+
+  /** Thành viên hiện còn quyền trả lời. */
+  private async findActiveMembers(
+    workspaceId: string,
+    conversationIds: string[],
+  ): Promise<ConversationMember[]> {
+    const members =
+      await this.memberRepository.findByConversations(conversationIds);
+    const activeIds = await this.filterCanReply(
+      workspaceId,
+      members.map((member) => member.userId),
+    );
+    return members.filter((member) => activeIds.has(member.userId));
+  }
+
+  // ─── Dựng DTO ────────────────────────────────────────────────
+
+  private async toMessageDtos(messages: Message[]): Promise<MessageDto[]> {
+    const targetIdOf = (message: Message): string | null =>
+      message.type === MessageType.SYSTEM
+        ? (message.payload as SystemMessagePayload).targetUserId
+        : null;
+
+    const names = await this.findUserNames(
+      messages.flatMap((message) => [message.senderId, targetIdOf(message)]),
+    );
+
+    return messages.map((message) => {
+      const targetId = targetIdOf(message);
+      return {
+        id: message.id,
+        seq: message.seq,
+        conversationId: message.conversationId,
+        type: message.type,
+        visibility: message.visibility,
+        senderRole: message.senderRole,
+        sender: message.senderId
+          ? { id: message.senderId, name: names.get(message.senderId) ?? null }
+          : null,
+        content: message.content ?? null,
+        mentions: [],
+        listing:
+          message.type === MessageType.LISTING
+            ? (message.payload as ListingCardPayload)
+            : null,
+        system: targetId
+          ? {
+              event: (message.payload as SystemMessagePayload).event,
+              targetName: names.get(targetId) ?? null,
+            }
+          : null,
+        clientId: message.clientId ?? null,
+        createdAt: message.createdAt,
+      };
+    });
+  }
+
+  /** Gồm cả tài khoản đã xoá mềm để tin cũ vẫn hiện tên. */
+  private async findUserNames(
+    userIds: (string | null)[],
+  ): Promise<Map<string, string | null>> {
+    const ids = [...new Set(userIds.filter((id) => id !== null))];
+    if (ids.length === 0) return new Map();
+
+    const users: Pick<User, "id" | "fullName">[] = await this.userRepository
+      .createQueryBuilder("user")
+      .withDeleted()
+      .select(["user.id", "user.fullName"])
+      .where("user.id IN (:...ids)", { ids })
+      .getMany();
+    return new Map(users.map((user) => [user.id, user.fullName]));
+  }
+
+  private async findMessageDtoMap(
+    ids: (string | null)[],
+  ): Promise<Map<string, MessageDto>> {
+    const messages = await this.messageRepository.findByIds(
+      ids.filter((id) => id !== null),
+    );
+    const dtos = await this.toMessageDtos(messages);
+    return new Map(dtos.map((dto) => [dto.id, dto]));
+  }
+
+  private async toTenantConversationDtos(
+    conversations: Conversation[],
+    tenantId: string,
+  ): Promise<TenantConversationDto[]> {
+    const [lastMessages, unreadCounts] = await Promise.all([
+      this.findMessageDtoMap(
+        conversations.map((conversation) => conversation.lastPublicMessageId),
+      ),
+      this.messageRepository.countUnread(
+        conversations.map((conversation) => conversation.id),
+        tenantId,
+        true,
+      ),
+    ]);
+
+    return conversations.map((conversation) => ({
+      id: conversation.id,
+      workspace: {
+        ...toWorkspaceDto(conversation.workspace),
+        isDeleted: conversation.workspace.deletedAt != null,
+      },
+      lastMessage:
+        lastMessages.get(conversation.lastPublicMessageId ?? "") ?? null,
+      unreadCount: unreadCounts.get(conversation.id) ?? 0,
+    }));
+  }
+
+  private async toWorkspaceConversationDtos(
+    conversations: Conversation[],
+    userId: string,
+    activeMembers: ConversationMember[],
+  ): Promise<WorkspaceConversationDto[]> {
+    const ids = conversations.map((conversation) => conversation.id);
+    const [lastMessages, unreadCounts, mentionedIds] = await Promise.all([
+      this.findMessageDtoMap(
+        conversations.map((conversation) => conversation.lastMessageId),
+      ),
+      this.messageRepository.countUnread(ids, userId, false),
+      this.conversationRepository.findMentionedIds(ids, userId),
+    ]);
+
+    return conversations.map((conversation) => {
+      const members = activeMembers.filter(
+        (member) => member.conversationId === conversation.id,
+      );
+      return {
+        id: conversation.id,
+        workspaceId: conversation.workspaceId,
+        tenant: {
+          id: conversation.tenant.id,
+          name: conversation.tenant.fullName,
+          avatarUrl: conversation.tenant.avatarUrl,
+        },
+        lastMessage: lastMessages.get(conversation.lastMessageId ?? "") ?? null,
+        awaitingReply: conversation.awaitingReply,
+        unreadCount: unreadCounts.get(conversation.id) ?? 0,
+        mentionedMe: mentionedIds.has(conversation.id),
+        isMember: members.some((member) => member.userId === userId),
+        memberCount: members.length,
+      };
+    });
+  }
+}

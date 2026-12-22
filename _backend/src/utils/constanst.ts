@@ -103,6 +103,9 @@ export enum ConversationJoinedVia {
   ASSIGNED = "assigned", // Chủ trọ giao, không được rời
 }
 
+export const CHAT_MESSAGE_MAX_LENGTH = 2000;
+export const CHAT_MESSAGES_PAGE_SIZE = 30;
+
 export const LISTING_TITLE_MAX_LENGTH = 150;
 export const LISTING_DESCRIPTION_MAX_LENGTH = 2000;
 export const LISTING_PRICE_MAX = 1_000_000_000;

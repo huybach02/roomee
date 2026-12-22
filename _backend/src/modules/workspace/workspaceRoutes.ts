@@ -7,6 +7,7 @@ import { ServiceFeeRoutes } from "../serviceFee/serviceFeeRoutes.js";
 import { StaffRoutes } from "../staff/staffRoutes.js";
 import { RoleRoutes } from "../role/roleRoutes.js";
 import { RoleAssignmentRoutes } from "../roleAssignment/roleAssignmentRoutes.js";
+import { ConversationRoutes } from "../chat/conversationRoutes.js";
 import { authMiddleware } from "../../middlewares/authMiddleware.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
 import { requireWorkspaceAccess } from "../../middlewares/permissionMiddleware.js";
@@ -27,6 +28,7 @@ export class WorkspaceRoutes {
     private staffRoutes: StaffRoutes,
     private roleRoutes: RoleRoutes,
     private roleAssignmentRoutes: RoleAssignmentRoutes,
+    private conversationRoutes: ConversationRoutes,
   ) {
     this.router = Router();
     this.initializeRoutes();
@@ -46,6 +48,10 @@ export class WorkspaceRoutes {
     this.router.use(
       "/:workspaceId/role-assignments",
       this.roleAssignmentRoutes.router,
+    );
+    this.router.use(
+      "/:workspaceId/conversations",
+      this.conversationRoutes.router,
     );
 
     this.router.get("/", this.workspaceController.getWorkspaces);

@@ -1,0 +1,68 @@
+import { Router } from "express";
+import { injectable } from "tsyringe";
+import { ConversationController } from "./conversationController.js";
+import {
+  requirePermission,
+  requireWorkspaceOwner,
+} from "../../middlewares/permissionMiddleware.js";
+import { chatSendRateLimiter } from "../../middlewares/rateLimitMiddleware.js";
+import { validate } from "../../middlewares/validateMiddleware.js";
+import { markReadSchema, sendMessageSchema } from "./chatSchema.js";
+
+@injectable()
+export class ConversationRoutes {
+  public router: Router;
+
+  constructor(private conversationController: ConversationController) {
+    this.router = Router({ mergeParams: true });
+    this.initializeRoutes();
+  }
+
+  private initializeRoutes(): void {
+    this.router.get(
+      "/",
+      requirePermission("chat.view"),
+      this.conversationController.getConversations,
+    );
+    this.router.get(
+      "/:id",
+      requirePermission("chat.view"),
+      this.conversationController.getConversationById,
+    );
+    this.router.get(
+      "/:id/messages",
+      requirePermission("chat.view"),
+      this.conversationController.getMessages,
+    );
+    this.router.post(
+      "/:id/messages",
+      requirePermission("chat.reply"),
+      chatSendRateLimiter,
+      validate(sendMessageSchema),
+      this.conversationController.sendMessage,
+    );
+    this.router.post(
+      "/:id/join",
+      requirePermission("chat.reply"),
+      this.conversationController.join,
+    );
+    this.router.post(
+      "/:id/leave",
+      requirePermission("chat.view"),
+      this.conversationController.leave,
+    );
+    this.router.post(
+      "/:id/read",
+      requirePermission("chat.view"),
+      validate(markReadSchema),
+      this.conversationController.markRead,
+    );
+    this.router.delete(
+      "/:id/members/:userId",
+      requireWorkspaceOwner(),
+      this.conversationController.removeMember,
+    );
+  }
+}
+
+export default ConversationRoutes;
