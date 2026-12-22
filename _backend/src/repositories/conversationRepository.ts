@@ -3,8 +3,10 @@ import { EntityManager, Repository, SelectQueryBuilder } from "typeorm";
 import { Conversation } from "../entities/conversation.js";
 import { ConversationMember } from "../entities/conversationMember.js";
 import { ConversationRead } from "../entities/conversationRead.js";
+import { Message } from "../entities/message.js";
 import { MessageMention } from "../entities/messageMention.js";
 import { AppDataSource } from "../config/data-source.js";
+import { MessageType } from "../utils/constanst.js";
 
 export type ConversationFilter = "all" | "awaiting" | "mentioned" | "unread";
 
@@ -14,9 +16,6 @@ export interface ConversationCounters {
   mentioned: number;
   unread: number;
 }
-
-const UNREAD_CONDITION =
-  "conversation.lastMessageSeq > COALESCE(read.lastReadSeq, 0)";
 
 @injectable()
 export class ConversationRepository extends Repository<Conversation> {
@@ -32,6 +31,19 @@ export class ConversationRepository extends Repository<Conversation> {
       "read.conversationId = conversation.id AND read.userId = :userId",
       { userId },
     );
+  }
+
+  /** Điều kiện có tin văn bản chưa đọc, không tính tin hệ thống; dùng cùng `queryWithRead`. */
+  private unreadCondition(qb: SelectQueryBuilder<Conversation>): string {
+    const message = qb
+      .subQuery()
+      .select("1")
+      .from(Message, "message")
+      .where("message.conversationId = conversation.id")
+      .andWhere("message.type = :textType", { textType: MessageType.TEXT })
+      .andWhere("message.seq > COALESCE(read.lastReadSeq, 0)")
+      .getQuery();
+    return `EXISTS ${message}`;
   }
 
   /** Điều kiện có lượt nhắc `userId` chưa đọc; dùng cùng `queryWithRead`. */
@@ -61,7 +73,7 @@ export class ConversationRepository extends Repository<Conversation> {
 
     if (filter === "awaiting") qb.andWhere("conversation.awaitingReply = true");
     if (filter === "mentioned") qb.andWhere(this.mentionedCondition(qb));
-    if (filter === "unread") qb.andWhere(UNREAD_CONDITION);
+    if (filter === "unread") qb.andWhere(this.unreadCondition(qb));
 
     return qb;
   }
@@ -103,7 +115,7 @@ export class ConversationRepository extends Repository<Conversation> {
         "mentioned",
       )
       .addSelect(
-        `(COUNT(*) FILTER (WHERE ${UNREAD_CONDITION}))::int`,
+        `(COUNT(*) FILTER (WHERE ${this.unreadCondition(qb)}))::int`,
         "unread",
       )
       .where("conversation.workspaceId IN (:...workspaceIds)", { workspaceIds })
@@ -124,7 +136,8 @@ export class ConversationRepository extends Repository<Conversation> {
     userId: string,
     options: {
       canReply: boolean;
-      isOwner: boolean;
+      /** Được báo khi khách chờ mà chưa ai tham gia. */
+      coversUnassigned: boolean;
       /** Người từng tham gia và hiện còn quyền trả lời. */
       activeMemberIds: string[];
     },
@@ -141,7 +154,7 @@ export class ConversationRepository extends Repository<Conversation> {
 
     const reasons = [this.mentionedCondition(qb)];
     if (options.canReply) reasons.push(memberExists("member.userId = :userId"));
-    if (options.canReply && !options.isOwner) {
+    if (options.canReply && options.coversUnassigned) {
       reasons.push(
         `(conversation.awaitingReply = true AND NOT ${memberExists("member.userId = ANY(:activeMemberIds)")})`,
       );
@@ -150,7 +163,7 @@ export class ConversationRepository extends Repository<Conversation> {
 
     return qb
       .where("conversation.workspaceId = :workspaceId", { workspaceId })
-      .andWhere(UNREAD_CONDITION)
+      .andWhere(this.unreadCondition(qb))
       .andWhere(`(${reasons.join(" OR ")})`)
       .getCount();
   }
@@ -173,11 +186,10 @@ export class ConversationRepository extends Repository<Conversation> {
 
   /** Số cuộc trò chuyện người thuê chưa đọc. */
   public async countUnreadByTenant(tenantId: string): Promise<number> {
-    return this.queryWithRead(tenantId)
+    const qb = this.queryWithRead(tenantId);
+    return qb
       .where("conversation.tenantId = :userId")
-      .andWhere(
-        "conversation.lastPublicMessageSeq > COALESCE(read.lastReadSeq, 0)",
-      )
+      .andWhere(this.unreadCondition(qb))
       .getCount();
   }
 

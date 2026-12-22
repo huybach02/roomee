@@ -224,19 +224,25 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     if (state.status != ConversationStatus.loaded || conversationId == null) {
       return;
     }
+    // Chụp trước khi gọi mạng: tin realtime đến trong lúc tải không được tính là đã có từ trước.
+    final newestSeq = state.messages.firstOrNull?.seq ?? 0;
     try {
       final (header, messages) = await (
         _fetchHeader(conversationId),
         _fetchMessages(conversationId),
       ).wait;
 
-      final knownIds = state.messages.map((message) => message.id).toSet();
       final hasGap =
           messages.length == chatMessagesPageSize &&
-          !messages.any((message) => knownIds.contains(message.id));
+          messages.last.seq > newestSeq;
       // Lỡ nhiều hơn một trang thì bỏ tin cũ, cuộn lên sẽ tải lại phần ở giữa.
       final base = hasGap
-          ? state.copyWith(messages: const [], hasReachedMax: false)
+          ? state.copyWith(
+              messages: state.messages
+                  .where((message) => message.seq > newestSeq)
+                  .toList(),
+              hasReachedMax: false,
+            )
           : state;
       emit(
         base

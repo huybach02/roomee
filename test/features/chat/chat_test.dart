@@ -128,6 +128,9 @@ class _FakeChatRepository implements IChatRepository {
   /// Lỗi trả về sau khi tin đã được lưu (mất phản hồi).
   Object? responseError;
   Completer<void>? sendGate;
+
+  /// Trang tin đã đọc xong ở server, phản hồi còn đang trên đường.
+  Completer<void>? fetchGate;
   final List<_Sent> sent = [];
   final List<int> reads = [];
   int listCalls = 0;
@@ -183,10 +186,14 @@ class _FakeChatRepository implements IChatRepository {
     String? workspaceId,
     int? before,
     required int limit,
-  }) async => stored.reversed
-      .where((m) => before == null || m.seq < before)
-      .take(limit)
-      .toList();
+  }) async {
+    final page = stored.reversed
+        .where((m) => before == null || m.seq < before)
+        .take(limit)
+        .toList();
+    await fetchGate?.future;
+    return page;
+  }
 
   Future<SendMessageResult> _send(_Sent request) async {
     sent.add(request);
@@ -558,6 +565,37 @@ void main() {
       expect(seqs(bloc), List.generate(43, (i) => 43 - i));
     });
 
+    test('nối lại: tin đến đúng lúc đang tải bù không che lỗ hổng, không bị mất', () async {
+      // Tin 44 đã nằm trong trang vừa tải, hoặc đến sau khi server đọc trang đó.
+      for (final inPage in [true, false]) {
+        repo = _FakeChatRepository(stored: [_message(1), _message(2)]);
+        final bloc = await open();
+        repo.stored.addAll(List.generate(41, (i) => _message(i + 3)));
+        if (inPage) repo.stored.add(_message(44));
+        repo.fetchGate = Completer<void>();
+        realtime.resync();
+        await _settle();
+        realtime.emitMessage({
+          'id': 'm-44',
+          'seq': '44',
+          'conversationId': 'c-1',
+          'type': 'text',
+          'senderRole': 'staff',
+          'content': 'Tin 44',
+          'createdAt': '2026-12-22T03:00:00.000Z',
+        });
+        await _settle();
+        repo.fetchGate!.complete();
+        await _settle();
+        if (!inPage) repo.stored.add(_message(44));
+        expect(seqs(bloc).first, 44);
+
+        bloc.add(const ConversationLoadMoreEvent());
+        await _settle();
+        expect(seqs(bloc), List.generate(44, (i) => 44 - i));
+      }
+    });
+
     test('đã đọc: gộp nhiều lần, không gửi lại, gửi nốt khi đóng', () async {
       repo = _FakeChatRepository(stored: [_message(1)]);
       final bloc = await open();
@@ -714,6 +752,57 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining(t('chatRetry')), findsNothing);
       expect(find.text('Alo'), findsOneWidget);
+    });
+
+    testWidgets('còn tin gửi lỗi thì hỏi lại trước khi thoát', (tester) async {
+      final repo = _FakeChatRepository(stored: [_message(1)])
+        ..sendError = const NoInternetException();
+      await tester.pumpWidget(
+        _app(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => BlocProvider(
+                    create: (_) => ConversationBloc(
+                      conversationId: 'c-1',
+                      repository: repo,
+                    ),
+                    child: const ConversationScreen(),
+                  ),
+                ),
+              ),
+              child: const Text('mở'),
+            ),
+          ),
+        ),
+      );
+      final back = find.byIcon(Icons.arrow_back_ios_new);
+      await tester.tap(find.text('mở'));
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.byType(ConversationScreen), findsNothing);
+
+      await tester.tap(find.text('mở'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Alo');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await tester.pumpAndSettle();
+
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.text(t('chatUnsentTitle')), findsOneWidget);
+      await tester.tap(find.text(t('cancel')));
+      await tester.pumpAndSettle();
+      expect(find.text('Alo'), findsOneWidget);
+
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('chatUnsentLeave')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ConversationScreen), findsNothing);
     });
 
     testWidgets('khu trọ đã xoá: hiện banner, ẩn ô nhập', (tester) async {

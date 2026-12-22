@@ -80,7 +80,7 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
     };
   }
 
-  /** Gửi cho các thành viên; chưa ai tham gia thì gửi cho mọi nhân sự có quyền trả lời. */
+  /** Gửi cho các thành viên; chưa ai tham gia thì gửi cho mọi nhân sự có quyền trả lời, không có ai thì gửi cho chủ trọ. */
   private async buildWorkspacePush(message: Message): Promise<ChatPush> {
     const { workspaceId, workspace, tenant } = message.conversation;
     const tenantNameOf = (locale: SupportedLocale): string =>
@@ -108,11 +108,12 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
       await this.roleAssignmentRepository.findActiveUserIdsByWorkspace(
         workspaceId,
       );
+    const replierIds = await this.filterCanReply(
+      workspaceId,
+      staffIds.filter((userId) => userId !== workspace.userId),
+    );
     return {
-      userIds: await this.filterCanReply(
-        workspaceId,
-        staffIds.filter((userId) => userId !== workspace.userId),
-      ),
+      userIds: replierIds.length > 0 ? replierIds : [workspace.userId],
       workspaceId,
       buildContent: (locale) => ({
         title: workspace.name,

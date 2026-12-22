@@ -7,6 +7,8 @@ interface CreateRateLimiterOptions {
   windowMs?: number;
   max?: number;
   message?: string;
+  /** Mặc định đếm theo IP. */
+  keyGenerator?: (req: Request) => string;
 }
 
 export function createRateLimiter(options: CreateRateLimiterOptions = {}) {
@@ -14,6 +16,7 @@ export function createRateLimiter(options: CreateRateLimiterOptions = {}) {
     windowMs = 15 * 60 * 1000,
     max = 100,
     message,
+    keyGenerator,
   } = options;
 
   return rateLimit({
@@ -21,6 +24,7 @@ export function createRateLimiter(options: CreateRateLimiterOptions = {}) {
     limit: max,
     standardHeaders: "draft-8",
     legacyHeaders: false,
+    ...(keyGenerator && { keyGenerator }),
     handler: (req: Request, res: Response) => {
       return CustomResponse.error(
         res,
@@ -62,8 +66,9 @@ export const uploadRateLimiter = createRateLimiter({
   max: 30,
 });
 
-// Rate limiter cho gửi tin nhắn: tối đa 30 lần / phút
+// Rate limiter cho gửi tin nhắn: tối đa 30 lần / phút mỗi người (đặt sau authMiddleware)
 export const chatSendRateLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   max: 30,
+  keyGenerator: (req) => req.user!.sub,
 });

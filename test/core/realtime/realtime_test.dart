@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -139,6 +141,22 @@ WorkspaceModel _makeWorkspace({
   );
 }
 
+class _MutableTokenStorage extends FlutterSecureStorage {
+  String token;
+  _MutableTokenStorage(this.token);
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => token;
+}
+
 void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
@@ -216,6 +234,41 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(fetchCount, 2);
     });
+  });
+
+  test('bắt tay bị từ chối thì tự nối lại bằng token mới và báo tải bù', () async {
+    final storage = _MutableTokenStorage('cu');
+    final tokens = <String>[];
+    // Server socket.io tối giản: chỉ nhận token 'moi'.
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.transform(WebSocketTransformer()).listen((ws) {
+      ws.add('0{"sid":"e","upgrades":[],"pingInterval":25000,"pingTimeout":20000}');
+      ws.listen((data) {
+        if (data is! String || !data.startsWith('40')) return;
+        final token = (jsonDecode(data.substring(2)) as Map)['token'] as String;
+        tokens.add(token);
+        ws.add(token == 'moi' ? '40{"sid":"s"}' : '44{"message":"UNAUTHORIZED"}');
+      });
+    });
+
+    var authErrors = 0;
+    final client = RealtimeClient(
+      baseUrl: 'http://127.0.0.1:${server.port}',
+      storage: storage,
+      onAuthError: () {
+        authErrors++;
+        storage.token = 'moi';
+      },
+    );
+    addTearDown(client.dispose);
+    final resynced = client.onResync.first;
+    await client.connect();
+
+    await resynced.timeout(const Duration(seconds: 6));
+    expect(tokens, ['cu', 'moi']);
+    expect(authErrors, 1);
+    expect(client.isConnected, isTrue);
   });
 
   group('WorkspaceBloc realtime', () {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -33,6 +34,8 @@ class RealtimeClient implements IRealtimeClient {
   bool _hasConnectedOnce = false;
   bool _disposed = false;
   DateTime? _lastAuthErrorAt;
+  Timer? _authRetryTimer;
+  int _authFailures = 0;
 
   RealtimeClient({
     String? baseUrl,
@@ -85,6 +88,7 @@ class RealtimeClient implements IRealtimeClient {
 
     socket.onConnect((_) {
       if (_disposed) return;
+      _cancelAuthRetry();
       if (_hasConnectedOnce) {
         _resyncController.add(null);
       } else {
@@ -119,11 +123,27 @@ class RealtimeClient implements IRealtimeClient {
           _lastAuthErrorAt = now;
           onAuthError?.call();
         }
+        _scheduleAuthRetry();
       }
     });
 
     _socket = socket;
     return socket;
+  }
+
+  /// Thư viện không tự nối lại khi bắt tay bị từ chối, nên tự thử lại
+  /// để dùng token mới sau khi phiên được làm mới.
+  void _scheduleAuthRetry() {
+    // Trong lúc bị từ chối có thể đã lỡ tin, nối được thì phải tải bù.
+    _hasConnectedOnce = true;
+    _authRetryTimer?.cancel();
+    final seconds = min(30, 2 << min(_authFailures++, 4));
+    _authRetryTimer = Timer(Duration(seconds: seconds), connect);
+  }
+
+  void _cancelAuthRetry() {
+    _authRetryTimer?.cancel();
+    _authFailures = 0;
   }
 
   @override
@@ -144,6 +164,7 @@ class RealtimeClient implements IRealtimeClient {
 
   @override
   void disconnect() {
+    _cancelAuthRetry();
     _hasConnectedOnce = false;
     _socket?.disconnect();
   }
@@ -151,6 +172,7 @@ class RealtimeClient implements IRealtimeClient {
   @override
   void dispose() {
     _disposed = true;
+    _cancelAuthRetry();
     _hasConnectedOnce = false;
     _socket?.dispose();
     _socket = null;

@@ -92,6 +92,18 @@ class _ConversationScreenState extends State<ConversationScreen>
     }
   }
 
+  /// Tin gửi lỗi chỉ nằm trên màn này, thoát ra là mất.
+  Future<void> _confirmLeave() async {
+    final confirmed = await AppConfirmDialog.show(
+      context,
+      title: t('chatUnsentTitle'),
+      message: t('chatUnsentConfirm'),
+      confirmText: t('chatUnsentLeave'),
+      isDanger: true,
+    );
+    if (confirmed == true && mounted) Navigator.of(context).pop();
+  }
+
   void _send(String content, List<ChatMentionModel> mentions) {
     _bloc.add(ConversationSendEvent(content, mentions: mentions));
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
@@ -382,58 +394,64 @@ class _ConversationScreenState extends State<ConversationScreen>
               previous.messages.firstOrNull?.seq !=
                   current.messages.firstOrNull?.seq),
       listener: (context, state) => _markSeen(),
-      builder: (context, state) => Scaffold(
-        backgroundColor: DefaultColors.white,
-        appBar: AppBar(
+      builder: (context, state) => PopScope(
+        canPop: !state.pending.any((message) => message.isFailed),
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _confirmLeave();
+        },
+        child: Scaffold(
           backgroundColor: DefaultColors.white,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(
-              Icons.arrow_back_ios_new,
-              color: DefaultColors.primary,
-              size: 20,
-            ),
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
-          titleSpacing: 0,
-          title: Text(
-            state.detail != null
-                ? ChatFormatter.tenantName(state.detail!.tenant.name)
-                : state.workspace?.name ?? t('navMessages'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: DefaultColors.primary,
-              fontSize: FontSizes.medium,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          actions: [
-            if (state.detail != null)
-              IconButton(
-                icon: const Icon(
-                  Icons.group_outlined,
-                  color: DefaultColors.primary,
-                ),
-                tooltip: t('chatMembers'),
-                onPressed: () async {
-                  await _openMembers(state.detail!);
-                  // Tin đến lúc bảng đang che màn chat chưa được tính là đã đọc.
-                  if (mounted) _markSeen();
-                },
+          appBar: AppBar(
+            backgroundColor: DefaultColors.white,
+            elevation: 0,
+            leading: IconButton(
+              icon: const Icon(
+                Icons.arrow_back_ios_new,
+                color: DefaultColors.primary,
+                size: 20,
               ),
-          ],
-        ),
-        body: BlocListener<ConversationBloc, ConversationState>(
-          listenWhen: (previous, current) =>
-              previous.isSubmitting && !current.isSubmitting,
-          listener: (context, state) {
-            final error = state.actionError;
-            if (error != null) AppNotification.showError(context, error);
-          },
-          child: LoadingOverlay(
-            isLoading: state.isSubmitting,
-            child: SafeArea(child: _buildBody(state)),
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            titleSpacing: 0,
+            title: Text(
+              state.detail != null
+                  ? ChatFormatter.tenantName(state.detail!.tenant.name)
+                  : state.workspace?.name ?? t('navMessages'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: DefaultColors.primary,
+                fontSize: FontSizes.medium,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            actions: [
+              if (state.detail != null)
+                IconButton(
+                  icon: const Icon(
+                    Icons.group_outlined,
+                    color: DefaultColors.primary,
+                  ),
+                  tooltip: t('chatMembers'),
+                  onPressed: () async {
+                    await _openMembers(state.detail!);
+                    // Tin đến lúc bảng đang che màn chat chưa được tính là đã đọc.
+                    if (mounted) _markSeen();
+                  },
+                ),
+            ],
+          ),
+          body: BlocListener<ConversationBloc, ConversationState>(
+            listenWhen: (previous, current) =>
+                previous.isSubmitting && !current.isSubmitting,
+            listener: (context, state) {
+              final error = state.actionError;
+              if (error != null) AppNotification.showError(context, error);
+            },
+            child: LoadingOverlay(
+              isLoading: state.isSubmitting,
+              child: SafeArea(child: _buildBody(state)),
+            ),
           ),
         ),
       ),

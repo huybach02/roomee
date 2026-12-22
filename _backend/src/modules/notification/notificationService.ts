@@ -32,6 +32,8 @@ export interface NotifyInput {
   params?: NotificationParams;
   /** Mặc định false: không gửi cho chính người thao tác. */
   includeActor?: boolean;
+  /** uuid cố định của sự kiện, gọi lại cùng mã thì không tạo thông báo trùng. */
+  eventId?: string;
 }
 
 export interface NotificationItem {
@@ -64,7 +66,7 @@ export class NotificationService {
   public async notify(input: NotifyInput): Promise<void> {
     try {
       await this.notificationQueue.addCreateJob({
-        eventId: randomUUID(),
+        eventId: input.eventId ?? randomUUID(),
         type: input.type,
         to: input.to,
         workspaceId: input.workspaceId ?? null,

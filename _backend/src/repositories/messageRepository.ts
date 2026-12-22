@@ -45,6 +45,19 @@ export class MessageRepository extends Repository<Message> {
       .getOne();
   }
 
+  /** Cuộc trò chuyện chứa tin người thuê đã gửi với `clientId`. */
+  public async findConversationIdByClientId(
+    tenantId: string,
+    clientId: string,
+  ): Promise<string | null> {
+    const message = await this.createQueryBuilder("message")
+      .innerJoin("message.conversation", "conversation")
+      .where("conversation.tenantId = :tenantId", { tenantId })
+      .andWhere("message.clientId = :clientId", { clientId })
+      .getOne();
+    return message?.conversationId ?? null;
+  }
+
   /**
    * Mọi tin được tạo trong cùng lần gửi với tin `id`, theo thứ tự gửi.
    * Các tin trong một transaction có `createdAt` trùng nhau; so ở DB để không mất phần micro giây.
@@ -111,7 +124,7 @@ export class MessageRepository extends Repository<Message> {
     return (message?.payload as ListingCardPayload | undefined)?.listingId ?? null;
   }
 
-  /** conversationId → số tin `userId` chưa đọc (đã đọc hết thì không có trong map). */
+  /** conversationId → số tin văn bản `userId` chưa đọc (đã đọc hết thì không có trong map). */
   public async countUnread(
     conversationIds: string[],
     userId: string,
@@ -131,6 +144,7 @@ export class MessageRepository extends Repository<Message> {
       .where("message.conversationId IN (:...conversationIds)", {
         conversationIds,
       })
+      .andWhere("message.type = :type", { type: MessageType.TEXT })
       .andWhere("message.seq > COALESCE(read.lastReadSeq, 0)")
       .groupBy("message.conversationId");
 

@@ -154,15 +154,15 @@ Card workspace (phía khu trọ), tính cho user `U` tại workspace `W`:
 | Tổng | Số conversation của `W` |
 | Chờ phản hồi | `awaitingReply = true` |
 | Nhắc đến tôi | Có `message_mentions.userId = U` với `seq` lớn hơn `lastReadSeq` của `U` |
-| Chưa đọc | `lastMessageSeq > lastReadSeq` của `U` |
-| Cần chú ý (dùng cho badge) | Chưa đọc **và** thuộc một trong: `U` là thành viên thực tế; có mention `U` chưa đọc; chưa có thành viên thực tế nào, `awaitingReply = true`, `U` có `chat.reply` và không phải chủ trọ |
+| Chưa đọc | Có tin văn bản với `seq > lastReadSeq` của `U` (không tính tin hệ thống) |
+| Cần chú ý (dùng cho badge) | Chưa đọc **và** thuộc một trong: `U` là thành viên thực tế; có mention `U` chưa đọc; chưa có thành viên thực tế nào, `awaitingReply = true`, `U` có `chat.reply` và không phải chủ trọ (chủ trọ chỉ tính khi khu trọ không có nhân sự nào có `chat.reply`) |
 
 "Cần chú ý" khớp đúng với những gì đã push cho `U` (mục 3.8): **badge = số conversation đã báo cho bạn mà bạn chưa đọc**. Người chỉ xem không bị badge làm phiền.
 
 Badge tab Nhắn tin:
 
 - Phía khu trọ: tổng "Cần chú ý" của mọi workspace.
-- Phía người thuê: số conversation có `lastPublicMessageSeq > lastReadSeq`.
+- Phía người thuê: số conversation có tin văn bản với `seq > lastReadSeq`.
 
 Người gửi tin được cập nhật `lastReadSeq` ngay khi gửi, nên tin của chính mình không làm conversation thành chưa đọc.
 
@@ -170,7 +170,7 @@ Người gửi tin được cập nhật `lastReadSeq` ngay khi gửi, nên tin 
 
 | Sự kiện | Ai nhận push | Ghi vào trung tâm thông báo |
 |---|---|---|
-| Người thuê gửi tin, **chưa có** thành viên thực tế nào | Mọi người có `chat.reply` tại `W`, **trừ chủ trọ** | Không |
+| Người thuê gửi tin, **chưa có** thành viên thực tế nào | Mọi người có `chat.reply` tại `W`, **trừ chủ trọ**. Không có ai thì gửi cho chủ trọ | Không |
 | Người thuê gửi tin, **đã có** thành viên thực tế | Các thành viên thực tế (gồm chủ trọ nếu đã là thành viên) | Không |
 | Phía khu trọ gửi tin | Người thuê | Không |
 | Phía khu trọ gửi tin | Đồng nghiệp **không** nhận push, chỉ thấy qua realtime | — |
@@ -332,7 +332,7 @@ _backend/src/
 - Mọi endpoint người thuê: conversation phải có `tenantId = req.user.sub`, nếu không trả `404` (không lộ id tồn tại).
 - `/listings/*`: user không phải `tenant` → `403 chat.tenantOnly`. Tin đăng không còn công khai (`listingRepository.findPublicById(id, todayInVietnam())` trả `null`) → `409 chat.listingUnavailable`.
 - Đăng ký route tĩnh (`/badge`, `/workspaces`, `/listings/...`) **trước** `/conversations/:id`.
-- `POST .../messages` gắn rate limiter mới `chatSendRateLimiter` (30 tin/phút/IP) trong `rateLimitMiddleware.ts`.
+- `POST .../messages` gắn rate limiter mới `chatSendRateLimiter` (30 tin/phút/người) trong `rateLimitMiddleware.ts`.
 
 ```typescript
 interface ListingChatContext {

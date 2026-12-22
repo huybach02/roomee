@@ -257,6 +257,21 @@ export class ChatService {
     dto: SendMessageDto,
   ): Promise<SendMessageResult> {
     this.assertTenant(userRole);
+    // Gửi lại tin đã lưu thì không cần tin đăng còn công khai.
+    const sentConversationId =
+      await this.messageRepository.findConversationIdByClientId(
+        tenantId,
+        dto.clientId,
+      );
+    if (sentConversationId) {
+      return this.sendAsTenant(
+        tenantId,
+        dto,
+        null,
+        async () => sentConversationId,
+      );
+    }
+
     const listing = await this.getPublicListingOrFail(listingId);
     const listingCard = await this.buildListingCard(listing);
 
@@ -418,7 +433,7 @@ export class ChatService {
       }
     }
 
-    const { result, isRetry } = await this.sendMessage({
+    const result = await this.sendMessage({
       senderId: userId,
       senderRole: isOwner
         ? MessageSenderRole.LANDLORD
@@ -434,15 +449,17 @@ export class ChatService {
       },
     });
 
-    if (!isRetry && mentionedIds.length > 0) {
-      const sender = result.messages.find((message) => message.sender)?.sender;
-      await this.notificationService.notify({
+    if (mentionedIds.length > 0) {
+      const message = result.messages.find((message) => message.sender);
+      // Không chờ: tin đã lưu, hàng đợi lỗi chỉ làm mất thông báo.
+      void this.notificationService.notify({
+        eventId: message?.id,
         type: "chat.mention",
         to: { users: mentionedIds },
         workspaceId,
         entityId: id,
         params: {
-          senderName: sender?.name ?? workspace.name,
+          senderName: message?.sender?.name ?? workspace.name,
           tenantName: tenant.fullName ?? t("chat.unnamedTenant"),
         },
       });
@@ -607,7 +624,9 @@ export class ChatService {
             userId,
             {
               canReply: permissionMap[workspace.id].includes("chat.reply"),
-              isOwner: workspace.userId === userId,
+              coversUnassigned:
+                workspace.userId !== userId ||
+                !(await this.hasStaffReplier(workspace)),
               activeMemberIds: [...activeMemberIds],
             },
           ),
@@ -632,7 +651,7 @@ export class ChatService {
     listingCard: ListingCardPayload | null,
     resolveConversationId: (manager: EntityManager) => Promise<string>,
   ): Promise<SendMessageResult> {
-    const { result } = await this.sendMessage({
+    return this.sendMessage({
       senderId: tenantId,
       senderRole: MessageSenderRole.TENANT,
       dto,
@@ -657,7 +676,6 @@ export class ChatService {
         };
       },
     });
-    return result;
   }
 
   private async sendMessage(input: {
@@ -670,7 +688,7 @@ export class ChatService {
       manager: EntityManager,
       conversationId: string,
     ) => Promise<ExtraMessages>;
-  }): Promise<{ result: SendMessageResult; isRetry: boolean }> {
+  }): Promise<SendMessageResult> {
     const { senderId, senderRole, dto, mentionedIds = [] } = input;
 
     const result = await AppDataSource.transaction(async (manager) => {
@@ -692,7 +710,7 @@ export class ChatService {
           sent.id,
           senderRole === MessageSenderRole.TENANT,
         );
-        return { conversation, messages, isRetry: true, messageId: sent.id };
+        return { conversation, messages, messageId: sent.id };
       }
 
       const { before = [], after = [] } = await input.beforeSave(
@@ -728,23 +746,20 @@ export class ChatService {
         messages[messages.length - 1].seq,
         manager,
       );
-      return { conversation, messages, isRetry: false, messageId };
+      return { conversation, messages, messageId };
     });
 
     const messages = await this.toMessageDtos(result.messages);
-    if (!result.isRetry) {
-      this.emitWritten(result.conversation, messages);
-      // Không chờ: tin đã lưu, hàng đợi lỗi chỉ làm mất push.
-      this.chatQueue
-        .addPushJob({ messageId: result.messageId })
-        .catch((error) => {
-          console.error("[ChatService] Failed to enqueue push:", error);
-        });
-    }
-    return {
-      result: { conversationId: result.conversation.id, messages },
-      isRetry: result.isRetry,
-    };
+    // Gửi lại cũng báo, phòng khi lần trước server dừng ngay sau commit.
+    // Không trùng: app gộp tin theo `id`, hàng đợi bỏ qua jobId đã có.
+    this.emitWritten(result.conversation, messages);
+    // Không chờ: tin đã lưu, hàng đợi lỗi chỉ làm mất push.
+    this.chatQueue
+      .addPushJob({ messageId: result.messageId })
+      .catch((error) => {
+        console.error("[ChatService] Failed to enqueue push:", error);
+      });
+    return { conversationId: result.conversation.id, messages };
   }
 
   /** Đổi thành viên và ghi tin hệ thống kèm theo; `change` trả về null nghĩa là không có gì đổi. */
@@ -1024,6 +1039,19 @@ export class ChatService {
       ids.map((userId) => this.canReply(workspaceId, userId)),
     );
     return new Set(ids.filter((_, index) => allowed[index]));
+  }
+
+  /** Có nhân sự (không tính chủ trọ) trả lời được. */
+  private async hasStaffReplier(workspace: Workspace): Promise<boolean> {
+    const userIds =
+      await this.roleAssignmentRepository.findActiveUserIdsByWorkspace(
+        workspace.id,
+      );
+    const repliers = await this.filterCanReply(
+      workspace.id,
+      userIds.filter((userId) => userId !== workspace.userId),
+    );
+    return repliers.size > 0;
   }
 
   /** Thành viên hiện còn quyền trả lời. */
