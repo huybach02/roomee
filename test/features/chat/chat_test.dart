@@ -8,15 +8,21 @@ import 'package:go_router/go_router.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
+import 'package:roomee/core/permission/permission_cubit.dart';
+import 'package:roomee/core/permission/permission_keys.dart';
+import 'package:roomee/core/permission/workspace_permission.dart';
 import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/realtime/realtime_event.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_banner.dart';
+import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/chat/data/chat_repository.dart';
 import 'package:roomee/features/chat/data/models/chat_message_model.dart';
 import 'package:roomee/features/chat/data/models/conversation_model.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_bloc.dart';
-import 'package:roomee/features/chat/presentation/bloc/tenant_conversation_list_bloc.dart';
+import 'package:roomee/features/chat/presentation/bloc/conversation_list_bloc.dart';
+import 'package:roomee/features/chat/presentation/screens/chat_workspace_list_screen.dart';
+import 'package:roomee/features/chat/presentation/screens/conversation_list_screen.dart';
 import 'package:roomee/features/chat/presentation/screens/conversation_screen.dart';
 import 'package:roomee/features/chat/presentation/screens/tenant_conversation_list_screen.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_composer.dart';
@@ -172,6 +178,7 @@ class _FakeChatRepository implements IChatRepository {
   @override
   Future<List<ChatMessageModel>> getMessages(
     String conversationId, {
+    String? workspaceId,
     int? before,
     required int limit,
   }) async => stored.reversed
@@ -207,6 +214,7 @@ class _FakeChatRepository implements IChatRepository {
     required String content,
     required String clientId,
     String? listingId,
+    String? workspaceId,
   }) => _send((
     conversationId: conversationId,
     listingId: listingId,
@@ -227,8 +235,95 @@ class _FakeChatRepository implements IChatRepository {
   ));
 
   @override
-  Future<void> markRead(String conversationId, int seq) async {
+  Future<void> markRead(
+    String conversationId,
+    int seq, {
+    String? workspaceId,
+  }) async {
     reads.add(seq);
+  }
+
+  // Phía khu trọ
+  WorkspaceConversationDetailModel detail = const WorkspaceConversationDetailModel(
+    workspace: _workspace,
+    tenant: ChatTenantModel(id: 'u-toan', name: 'Toàn'),
+  );
+  List<ChatWorkspaceSummaryModel> summaries = const [];
+  final List<Map<String, dynamic>?> queries = [];
+  final List<String> actions = [];
+  Object? actionError;
+
+  @override
+  Future<List<ChatWorkspaceSummaryModel>> getWorkspaceSummaries() async =>
+      summaries;
+
+  @override
+  Future<PaginationModel<WorkspaceConversationModel>> getWorkspaceConversations(
+    String workspaceId, {
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    queries.add(queryParameters);
+    final isAll = queryParameters?['filter'] == 'all';
+    return PaginationModel(
+      data: [
+        WorkspaceConversationModel(
+          id: isAll ? 'c-1' : 'c-2',
+          workspaceId: workspaceId,
+          tenant: ChatTenantModel(id: 'u', name: isAll ? 'Toàn' : 'Mai'),
+          lastMessage: _message(1, content: 'Chào bạn'),
+          awaitingReply: !isAll,
+        ),
+      ],
+      total: 1,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    );
+  }
+
+  @override
+  Future<WorkspaceConversationDetailModel> getWorkspaceConversationDetail(
+    String workspaceId,
+    String id,
+  ) async => detail;
+
+  void setMembers({
+    bool isMember = false,
+    bool canLeave = false,
+    List<ConversationMemberModel> members = const [],
+  }) => detail = WorkspaceConversationDetailModel(
+    workspace: detail.workspace,
+    tenant: detail.tenant,
+    isMember: isMember,
+    canLeave: canLeave,
+    members: members,
+  );
+
+  @override
+  Future<void> join(String workspaceId, String id) async {
+    actions.add('join');
+    if (actionError != null) throw actionError!;
+    setMembers(
+      isMember: true,
+      canLeave: true,
+      members: const [ConversationMemberModel(userId: 'u-lan', name: 'Lan')],
+    );
+  }
+
+  @override
+  Future<void> leave(String workspaceId, String id) async {
+    actions.add('leave');
+    setMembers();
+  }
+
+  @override
+  Future<void> removeMember(
+    String workspaceId,
+    String id,
+    String userId,
+  ) async {
+    actions.add('remove $userId');
+    setMembers();
   }
 }
 
@@ -258,6 +353,10 @@ Widget _app(Widget home) => MaterialApp.router(
       GoRoute(
         path: AppRoutes.conversation,
         builder: (_, state) => Text('mở ${state.extra}'),
+      ),
+      GoRoute(
+        path: AppRoutes.chatWorkspaceConversations,
+        builder: (_, state) => Text('lọc ${(state.extra as Map)['filter']}'),
       ),
     ],
   ),
@@ -470,15 +569,17 @@ void main() {
   test('danh sách tải lại khi có tin mới và khi chính máy này thao tác', () async {
     final repo = _FakeChatRepository(stored: [_message(1)]);
     final realtime = _FakeRealtimeClient();
-    final bloc = TenantConversationListBloc(
-      repository: repo,
+    final bloc = ConversationListBloc<TenantConversationModel>(
+      fetchPage: (query) => repo.getConversations(queryParameters: query),
+      getId: (conversation) => conversation.id,
+      onLocalChange: repo.onLocalChange,
       realtimeClient: realtime,
       coalescerWindow: const Duration(milliseconds: 1),
-    )..add(const TenantConversationListLoadEvent());
+    )..add(const ConversationListLoadEvent());
     addTearDown(bloc.close);
     addTearDown(realtime.dispose);
     await _settle();
-    int lastSeq() => (bloc.state as TenantConversationListLoaded)
+    int lastSeq() => (bloc.state as ConversationListLoaded<TenantConversationModel>)
         .conversations
         .single
         .lastMessage!
@@ -659,5 +760,346 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('mở {conversationId: c-1}'), findsOneWidget);
     });
+  });
+
+  group('Phía khu trọ', () {
+    late PermissionCubit permissions;
+
+    void allow({bool isOwner = false, Set<String> keys = const {}}) =>
+        permissions.emit(
+          PermissionState.fromList([
+            WorkspacePermission(
+              workspaceId: 'ws-1',
+              isOwner: isOwner,
+              permissions: keys,
+            ),
+          ]),
+        );
+
+    Future<void> pump(WidgetTester tester, Widget child) async {
+      final authBloc = AuthBloc()
+        ..emit(
+          const Authenticated(
+            user: UserModel(id: 'u-lan', email: 'lan@roomee.vn'),
+            token: 't',
+          ),
+        );
+      addTearDown(authBloc.close);
+      await tester.pumpWidget(
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<AuthBloc>.value(value: authBloc),
+            BlocProvider<PermissionCubit>.value(value: permissions),
+          ],
+          child: _app(child),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pumpChat(
+      WidgetTester tester,
+      _FakeChatRepository repo, [
+      IRealtimeClient? realtime,
+    ]) => pump(
+      tester,
+      BlocProvider(
+        create: (_) => ConversationBloc(
+          conversationId: 'c-1',
+          workspaceId: 'ws-1',
+          repository: repo,
+          realtimeClient: realtime,
+        ),
+        child: const ConversationScreen(),
+      ),
+    );
+
+    setUp(() => permissions = PermissionCubit());
+    tearDown(() => permissions.close());
+
+    testWidgets('thanh dưới: chỉ xem → Tham gia → ô nhập', (tester) async {
+      allow(keys: {Perm.chatView});
+      final repo = _FakeChatRepository(stored: [_message(1)]);
+      await pumpChat(tester, repo);
+      expect(find.text(t('chatViewOnly')), findsOneWidget);
+
+      allow(keys: {Perm.chatView, Perm.chatReply});
+      await tester.pumpAndSettle();
+      expect(find.text(t('chatViewOnly')), findsNothing);
+      await tester.tap(find.text(t('chatJoin')));
+      await tester.pumpAndSettle();
+      expect(repo.actions, ['join']);
+      expect(find.byType(ChatComposer), findsOneWidget);
+
+      allow(keys: {Perm.chatView});
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatComposer), findsNothing);
+    });
+
+    testWidgets('có lại quyền trả lời thì thành viên cũ thấy ngay ô nhập', (
+      tester,
+    ) async {
+      allow(keys: {Perm.chatView});
+      final repo = _FakeChatRepository();
+      await pumpChat(tester, repo);
+      expect(find.text(t('chatViewOnly')), findsOneWidget);
+
+      repo.setMembers(isMember: true, canLeave: true);
+      allow(keys: {Perm.chatView, Perm.chatReply});
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatComposer), findsOneWidget);
+    });
+
+    testWidgets('tin đến lúc mở bảng thành viên được đánh dấu đã đọc khi đóng', (
+      tester,
+    ) async {
+      allow(isOwner: true);
+      final repo = _FakeChatRepository(stored: [_message(1)]);
+      final realtime = _FakeRealtimeClient();
+      await pumpChat(tester, repo, realtime);
+      await tester.pump(const Duration(seconds: 2));
+      expect(repo.reads, [1]);
+
+      await tester.tap(find.byIcon(Icons.group_outlined));
+      await tester.pumpAndSettle();
+      realtime.emitMessage({
+        'id': 'm-2',
+        'seq': '2',
+        'conversationId': 'c-1',
+        'type': 'text',
+        'senderRole': 'tenant',
+        'content': 'Tin mới',
+      });
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
+      expect(repo.reads, [1]);
+
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
+      expect(repo.reads, [1, 2]);
+    });
+
+    testWidgets('chủ trọ trả lời được ngay', (tester) async {
+      allow(isOwner: true);
+      await pumpChat(tester, _FakeChatRepository());
+      expect(find.byType(ChatComposer), findsOneWidget);
+    });
+
+    testWidgets('tham gia lỗi thì báo và giữ nút Tham gia', (tester) async {
+      allow(keys: {Perm.chatView, Perm.chatReply});
+      final repo = _FakeChatRepository()
+        ..actionError = const ForbiddenException(message: 'Không được');
+      await pumpChat(tester, repo);
+      await tester.tap(find.text(t('chatJoin')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Không được'), findsOneWidget);
+      expect(find.text(t('chatJoin')), findsOneWidget);
+    });
+
+    testWidgets('tên người gửi và tin hệ thống', (tester) async {
+      allow(isOwner: true);
+      ChatMessageModel system(int seq, ChatSystemEvent event) =>
+          ChatMessageModel(
+            id: 'm-$seq',
+            seq: seq,
+            conversationId: 'c-1',
+            type: ChatMessageType.system,
+            senderRole: ChatSenderRole.system,
+            systemEvent: event,
+            systemTargetName: 'Lan',
+          );
+      await pumpChat(
+        tester,
+        _FakeChatRepository(
+          stored: [
+            _message(1, role: ChatSenderRole.tenant),
+            _message(2),
+            const ChatMessageModel(
+              id: 'm-3',
+              seq: 3,
+              conversationId: 'c-1',
+              senderRole: ChatSenderRole.staff,
+              senderId: 'u-lan',
+              senderName: 'Lan',
+              content: 'Tin của tôi',
+            ),
+            system(4, ChatSystemEvent.joined),
+            system(5, ChatSystemEvent.added),
+            system(6, ChatSystemEvent.left),
+            system(7, ChatSystemEvent.removed),
+          ],
+        ),
+      );
+      // Tiêu đề và tên trên tin của người thuê.
+      expect(find.text('Toàn'), findsNWidgets(2));
+      // Chỉ tin của đồng nghiệp hiện tên, tin của mình thì không.
+      expect(find.text('Lan · Nhà trọ A'), findsOneWidget);
+      expect(find.text('Lan đã tham gia hỗ trợ'), findsOneWidget);
+      expect(find.text('Chủ trọ đã thêm Lan'), findsOneWidget);
+      expect(find.text('Lan đã rời cuộc trò chuyện'), findsOneWidget);
+      expect(find.text('Chủ trọ đã gỡ Lan'), findsOneWidget);
+    });
+
+    testWidgets('chủ trọ gỡ thành viên, không gỡ được chính mình', (
+      tester,
+    ) async {
+      allow(isOwner: true);
+      final repo = _FakeChatRepository()
+        ..setMembers(
+          isMember: true,
+          members: const [
+            ConversationMemberModel(userId: 'u-h', name: 'Hùng', isOwner: true),
+            ConversationMemberModel(
+              userId: 'u-t',
+              name: 'Tuấn',
+              isAssigned: true,
+            ),
+          ],
+        );
+      await pumpChat(tester, repo);
+      await tester.tap(find.byIcon(Icons.group_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text(t('chatOwnerBadge')), findsOneWidget);
+      expect(find.text(t('chatAssignedBadge')), findsOneWidget);
+      expect(find.text(t('chatLeave')), findsNothing);
+      expect(find.byIcon(Icons.person_remove_outlined), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.person_remove_outlined));
+      await tester.pumpAndSettle();
+      expect(repo.actions, isEmpty);
+      await tester.tap(find.text(t('confirm')));
+      await tester.pumpAndSettle();
+      expect(repo.actions, ['remove u-t']);
+    });
+
+    testWidgets('tự rời thì quay về nút Tham gia', (tester) async {
+      allow(keys: {Perm.chatView, Perm.chatReply});
+      final repo = _FakeChatRepository();
+      await repo.join('ws-1', 'c-1');
+      await pumpChat(tester, repo);
+      await tester.tap(find.byIcon(Icons.group_outlined));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.person_remove_outlined), findsNothing);
+      await tester.tap(find.text(t('chatLeave')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('confirm')));
+      await tester.pumpAndSettle();
+      expect(repo.actions.last, 'leave');
+      expect(find.text(t('chatJoin')), findsOneWidget);
+    });
+
+    testWidgets('bị chủ trọ gỡ thì mất ô nhập ngay qua realtime', (
+      tester,
+    ) async {
+      allow(keys: {Perm.chatView, Perm.chatReply});
+      final realtime = _FakeRealtimeClient();
+      final repo = _FakeChatRepository()..setMembers(isMember: true);
+      await pumpChat(tester, repo, realtime);
+      expect(find.byType(ChatComposer), findsOneWidget);
+
+      repo.setMembers();
+      realtime.emitConversation('c-1');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatComposer), findsNothing);
+      expect(find.text(t('chatJoin')), findsOneWidget);
+    });
+
+    testWidgets('thẻ khu trọ: bấm bộ đếm mở danh sách đã lọc', (tester) async {
+      allow(isOwner: true);
+      final repo = _FakeChatRepository();
+      await pump(
+        tester,
+        Scaffold(body: ChatWorkspaceListScreen(repository: repo)),
+      );
+      expect(find.text(t('chatWorkspaceEmpty')), findsOneWidget);
+
+      repo.summaries = const [
+        ChatWorkspaceSummaryModel(
+          workspace: _workspace,
+          total: 9,
+          awaiting: 3,
+          unread: 5,
+        ),
+      ];
+      allow(isOwner: true, keys: {Perm.chatView});
+      await tester.pumpAndSettle();
+      expect(find.text('9'), findsOneWidget);
+      await tester.tap(find.text('3'));
+      await tester.pumpAndSettle();
+      expect(find.text('lọc ConversationFilter.awaiting'), findsOneWidget);
+    });
+
+    testWidgets('danh sách: lọc, tìm kiếm, mở cuộc trò chuyện', (tester) async {
+      allow(isOwner: true);
+      final repo = _FakeChatRepository();
+      await pump(
+        tester,
+        ConversationListScreen(
+          workspaceId: 'ws-1',
+          initialFilter: ConversationFilter.awaiting,
+          repository: repo,
+        ),
+      );
+      expect(repo.queries.last, containsPair('filter', 'awaiting'));
+      expect(find.text('Mai'), findsOneWidget);
+      expect(find.text('Lan: Chào bạn'), findsOneWidget);
+      // Chip lọc và nhãn trên dòng.
+      expect(find.text(t('chatAwaitingLabel')), findsNWidgets(2));
+
+      await tester.tap(find.text(t('chatFilterAll')));
+      await tester.pumpAndSettle();
+      expect(find.text('Toàn'), findsOneWidget);
+      expect(find.text('Mai'), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.search_rounded));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'toan');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(repo.queries.last, containsPair('search', 'toan'));
+
+      await tester.tap(find.text('Toàn'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('mở {conversationId: c-1, workspaceId: ws-1}'),
+        findsOneWidget,
+      );
+    });
+  });
+
+  test('đổi bộ lọc nhanh: kết quả cũ về sau không đè kết quả mới', () async {
+    final gates = <String, Completer<void>>{
+      'a': Completer<void>(),
+      'b': Completer<void>(),
+    };
+    final bloc = ConversationListBloc<String>(
+      fetchPage: (query) async {
+        final filter = query['filter'] as String;
+        await gates[filter]!.future;
+        return PaginationModel(
+          data: [filter],
+          total: 1,
+          page: 1,
+          limit: 20,
+          totalPages: 1,
+        );
+      },
+      getId: (item) => item,
+      onLocalChange: const Stream.empty(),
+    );
+    addTearDown(bloc.close);
+    bloc
+      ..add(const ConversationListLoadEvent(query: {'filter': 'a'}))
+      ..add(const ConversationListLoadEvent(query: {'filter': 'b'}));
+    await _settle();
+    gates['b']!.complete();
+    await _settle();
+    gates['a']!.complete();
+    await _settle();
+    expect((bloc.state as ConversationListLoaded<String>).conversations, ['b']);
   });
 }

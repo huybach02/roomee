@@ -480,6 +480,49 @@ void main() {
       WorkspacePermission(workspaceId: 'ws-X', permissions: {Perm.roomView}),
     ]);
 
+    testWidgets('màn chat: người thuê được giữ, khu trọ mất chat.view thì rời', (
+      tester,
+    ) async {
+      final router = GoRouter(
+        initialLocation: AppRoutes.wrapper,
+        routes: [
+          GoRoute(
+            path: AppRoutes.wrapper,
+            builder: (_, _) => const Scaffold(body: Text('home')),
+          ),
+          GoRoute(
+            path: AppRoutes.conversation,
+            builder: (_, _) => const Scaffold(body: Text('chat')),
+          ),
+        ],
+      );
+      await tester.pumpWidget(routerApp(router));
+
+      void enforce() => enforcePermissionChange(
+        router: router,
+        previous: viewX,
+        current: viewX,
+      );
+
+      router.push(AppRoutes.conversation, extra: {'conversationId': 'c-1'});
+      await tester.pumpAndSettle();
+      enforce();
+      await tester.pumpAndSettle();
+      expect(find.text('chat'), findsOneWidget);
+
+      router.pop();
+      await tester.pumpAndSettle();
+      router.push(
+        AppRoutes.conversation,
+        extra: {'conversationId': 'c-1', 'workspaceId': 'ws-X'},
+      );
+      await tester.pumpAndSettle();
+      enforce();
+      await tester.pumpAndSettle();
+      expect(find.text('chat'), findsNothing);
+      expect(find.text('home'), findsOneWidget);
+    });
+
     testWidgets('mất quyền xem màn đang mở → về trang chủ + cảnh báo', (
       tester,
     ) async {

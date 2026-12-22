@@ -71,6 +71,7 @@ class ChatMessageModel {
   final String conversationId;
   final ChatMessageType type;
   final ChatSenderRole senderRole;
+  final String? senderId;
   final String? senderName;
   final String? content;
   final ListingCardModel? listing;
@@ -85,6 +86,7 @@ class ChatMessageModel {
     required this.conversationId,
     this.type = ChatMessageType.text,
     required this.senderRole,
+    this.senderId,
     this.senderName,
     this.content,
     this.listing,
@@ -104,6 +106,7 @@ class ChatMessageModel {
       conversationId: json['conversationId']?.toString() ?? '',
       type: ChatMessageType.fromValue(json['type'] as String?),
       senderRole: ChatSenderRole.fromValue(json['senderRole'] as String?),
+      senderId: sender?['id'] as String?,
       senderName: sender?['name'] as String?,
       content: json['content'] as String?,
       listing: listing != null

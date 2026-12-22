@@ -31,6 +31,9 @@ class ConversationState {
   final String? conversationId;
   final ChatWorkspaceModel? workspace;
 
+  /// Chỉ có ở phía khu trọ.
+  final WorkspaceConversationDetailModel? detail;
+
   /// Tin mới nhất trước.
   final List<ChatMessageModel> messages;
 
@@ -42,35 +45,48 @@ class ConversationState {
   final bool hasReachedMax;
   final bool isLoadingMore;
 
+  /// Đang tham gia, rời hoặc gỡ thành viên.
+  final bool isSubmitting;
+
+  /// Lỗi của thao tác thành viên gần nhất.
+  final String? actionError;
+
   const ConversationState({
     this.status = ConversationStatus.loading,
     this.errorMessage,
     this.conversationId,
     this.workspace,
+    this.detail,
     this.messages = const [],
     this.pending = const [],
     this.attachedListing,
     this.hasReachedMax = false,
     this.isLoadingMore = false,
+    this.isSubmitting = false,
+    this.actionError,
   });
 
-  /// [errorMessage] và [attachedListing] nhận hàm để gán được null.
+  /// Các field nhận hàm để gán được null.
   ConversationState copyWith({
     ConversationStatus? status,
     String? Function()? errorMessage,
     String? conversationId,
     ChatWorkspaceModel? workspace,
+    WorkspaceConversationDetailModel? detail,
     List<ChatMessageModel>? messages,
     List<PendingMessage>? pending,
     ListingCardModel? Function()? attachedListing,
     bool? hasReachedMax,
     bool? isLoadingMore,
+    bool? isSubmitting,
+    String? Function()? actionError,
   }) {
     return ConversationState(
       status: status ?? this.status,
       errorMessage: errorMessage != null ? errorMessage() : this.errorMessage,
       conversationId: conversationId ?? this.conversationId,
       workspace: workspace ?? this.workspace,
+      detail: detail ?? this.detail,
       messages: messages ?? this.messages,
       pending: pending ?? this.pending,
       attachedListing: attachedListing != null
@@ -78,6 +94,8 @@ class ConversationState {
           : this.attachedListing,
       hasReachedMax: hasReachedMax ?? this.hasReachedMax,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      isSubmitting: isSubmitting ?? this.isSubmitting,
+      actionError: actionError != null ? actionError() : this.actionError,
     );
   }
 

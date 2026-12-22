@@ -7,6 +7,7 @@ import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/realtime/realtime_event.dart';
+import 'package:roomee/core/realtime/refresh_coalescer.dart';
 import 'package:roomee/features/chat/data/chat_repository.dart';
 import 'package:roomee/features/chat/data/models/chat_message_model.dart';
 import 'package:roomee/features/chat/data/models/conversation_model.dart';
@@ -17,13 +18,16 @@ part 'conversation_event.dart';
 part 'conversation_state.dart';
 
 /// Tin nhắn của một cuộc trò chuyện, mở từ danh sách ([conversationId])
-/// hoặc từ một tin đăng ([listingId]).
+/// hoặc từ một tin đăng ([listingId]). Có [workspaceId] là xem từ phía khu trọ.
 class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
   final IChatRepository _repository;
   final String? _listingId;
+  final String? _workspaceId;
   final Duration _readDelay;
   StreamSubscription<RealtimeEvent>? _messageSub;
   StreamSubscription<void>? _resyncSub;
+  StreamSubscription<RealtimeEvent>? _conversationSub;
+  late final RefreshCoalescer _headerCoalescer;
 
   /// Gửi lần lượt để tin đến server đúng thứ tự người dùng bấm.
   Future<void> _sendQueue = Future.value();
@@ -33,9 +37,11 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
   ConversationBloc({
     String? conversationId,
     this._listingId,
+    this._workspaceId,
     IChatRepository? repository,
     IRealtimeClient? realtimeClient,
     this._readDelay = const Duration(seconds: 1),
+    Duration coalescerWindow = const Duration(milliseconds: 500),
   }) : assert(conversationId != null || _listingId != null),
        _repository = repository ?? ChatRepository(),
        super(ConversationState(conversationId: conversationId)) {
@@ -49,6 +55,24 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     );
     on<ConversationSeenEvent>(_onSeen);
     on<ConversationMessageReceivedEvent>(_onMessageReceived);
+    on<ConversationHeaderRefreshEvent>(_onHeaderRefresh);
+    on<ConversationJoinEvent>(
+      (event, emit) => _runMemberAction(emit, _repository.join),
+    );
+    on<ConversationLeaveEvent>(
+      (event, emit) => _runMemberAction(emit, _repository.leave),
+    );
+    on<ConversationRemoveMemberEvent>(
+      (event, emit) => _runMemberAction(
+        emit,
+        (workspaceId, id) =>
+            _repository.removeMember(workspaceId, id, event.userId),
+      ),
+    );
+
+    _headerCoalescer = RefreshCoalescer(() async {
+      if (!isClosed) add(const ConversationHeaderRefreshEvent());
+    }, window: coalescerWindow);
 
     if (realtimeClient != null) {
       _messageSub = realtimeClient.on(RealtimeEntity.chatMessage).listen((
@@ -65,11 +89,38 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       _resyncSub = realtimeClient.onResync.listen((_) {
         if (!isClosed) add(const ConversationRefreshEvent());
       });
+      if (_workspaceId != null) {
+        _conversationSub = realtimeClient
+            .on(RealtimeEntity.conversation)
+            .where((event) => event.id == state.conversationId)
+            .listen((_) => _headerCoalescer.trigger());
+      }
     }
   }
 
   Future<List<ChatMessageModel>> _fetchMessages(String id, {int? before}) =>
-      _repository.getMessages(id, before: before, limit: chatMessagesPageSize);
+      _repository.getMessages(
+        id,
+        workspaceId: _workspaceId,
+        before: before,
+        limit: chatMessagesPageSize,
+      );
+
+  Future<
+    ({ChatWorkspaceModel workspace, WorkspaceConversationDetailModel? detail})
+  >
+  _fetchHeader(String id) async {
+    final workspaceId = _workspaceId;
+    if (workspaceId == null) {
+      final conversation = await _repository.getConversationById(id);
+      return (workspace: conversation.workspace, detail: null);
+    }
+    final detail = await _repository.getWorkspaceConversationDetail(
+      workspaceId,
+      id,
+    );
+    return (workspace: detail.workspace, detail: detail);
+  }
 
   Future<void> _onLoad(
     ConversationLoadEvent event,
@@ -82,28 +133,27 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       ),
     );
     try {
-      final TenantConversationModel? conversation;
+      final String? conversationId;
       final ChatWorkspaceModel workspace;
+      WorkspaceConversationDetailModel? detail;
       ListingCardModel? attachedListing;
       final listingId = _listingId;
       if (listingId != null) {
         final context = await _repository.getListingContext(listingId);
-        conversation = context.conversation;
+        conversationId = context.conversation?.id;
         workspace = context.workspace;
         attachedListing = context.attachListing ? context.listingCard : null;
       } else {
-        conversation = await _repository.getConversationById(
-          state.conversationId!,
-        );
-        workspace = conversation.workspace;
+        conversationId = state.conversationId!;
+        (:workspace, :detail) = await _fetchHeader(conversationId);
       }
 
-      if (conversation != null) {
+      if (conversationId != null) {
         // Gán trước khi tải tin để không bỏ sót tin realtime đến trong lúc tải.
-        emit(state.copyWith(conversationId: conversation.id));
+        emit(state.copyWith(conversationId: conversationId));
       }
-      final messages = conversation != null
-          ? await _fetchMessages(conversation.id)
+      final messages = conversationId != null
+          ? await _fetchMessages(conversationId)
           : const <ChatMessageModel>[];
       emit(
         state
@@ -111,6 +161,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
             .copyWith(
               status: ConversationStatus.loaded,
               workspace: workspace,
+              detail: detail,
               attachedListing: () => attachedListing,
               hasReachedMax: messages.length < chatMessagesPageSize,
             ),
@@ -170,8 +221,8 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       return;
     }
     try {
-      final (conversation, messages) = await (
-        _repository.getConversationById(conversationId),
+      final (header, messages) = await (
+        _fetchHeader(conversationId),
         _fetchMessages(conversationId),
       ).wait;
 
@@ -186,11 +237,51 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       emit(
         base
             .mergeMessages(messages)
-            .copyWith(workspace: conversation.workspace),
+            .copyWith(workspace: header.workspace, detail: header.detail),
       );
     } catch (_) {
       // Làm mới ngầm thất bại thì giữ nguyên tin đang hiển thị
     }
+  }
+
+  Future<void> _onHeaderRefresh(
+    ConversationHeaderRefreshEvent event,
+    Emitter<ConversationState> emit,
+  ) async {
+    final conversationId = state.conversationId;
+    if (state.status != ConversationStatus.loaded || conversationId == null) {
+      return;
+    }
+    try {
+      final header = await _fetchHeader(conversationId);
+      emit(
+        state.copyWith(workspace: header.workspace, detail: header.detail),
+      );
+    } catch (_) {
+      // Làm mới ngầm thất bại thì giữ nguyên thông tin đang hiển thị
+    }
+  }
+
+  Future<void> _runMemberAction(
+    Emitter<ConversationState> emit,
+    Future<void> Function(String workspaceId, String id) action,
+  ) async {
+    final workspaceId = _workspaceId;
+    final conversationId = state.conversationId;
+    if (workspaceId == null || conversationId == null || state.isSubmitting) {
+      return;
+    }
+
+    emit(state.copyWith(isSubmitting: true, actionError: () => null));
+    String? error;
+    try {
+      await action(workspaceId, conversationId);
+    } catch (e) {
+      error = e is ApiException ? e.message : t('errors.unexpected');
+    }
+    // Lỗi cũng tải lại vì thường do thành viên vừa bị người khác thay đổi.
+    await _onRefresh(const ConversationRefreshEvent(), emit);
+    emit(state.copyWith(isSubmitting: false, actionError: () => error));
   }
 
   void _onMessageReceived(
@@ -252,6 +343,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
               content: message.content,
               clientId: clientId,
               listingId: message.listing?.listingId,
+              workspaceId: _workspaceId,
             );
       // Server coi người gửi đã đọc tới tin vừa gửi.
       _lastReadSeq = result.messages.fold(
@@ -263,6 +355,8 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
             .copyWith(conversationId: result.conversationId)
             .mergeMessages(result.messages),
       );
+      // Chủ trọ gửi tin đầu tiên thì trở thành thành viên.
+      if (state.detail?.isMember == false) _headerCoalescer.trigger();
     } catch (e) {
       final failed = _findPending(clientId);
       if (failed == null) return;
@@ -275,8 +369,10 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
         listing: dropListing ? null : failed.listing,
         error: e is ApiException ? e.message : t('errors.unexpected'),
       );
-      // Hoặc khu trọ đã ngưng hoạt động: tải lại để hiện đúng trạng thái.
-      if (isConflict && !isClosed) add(const ConversationRefreshEvent());
+      // Khu trọ đã ngưng hoạt động hoặc vừa bị gỡ: tải lại để hiện đúng trạng thái.
+      if ((isConflict || e is ForbiddenException) && !isClosed) {
+        add(const ConversationRefreshEvent());
+      }
     }
   }
 
@@ -318,7 +414,11 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     final previousSeq = _lastReadSeq;
     _lastReadSeq = newestSeq;
     try {
-      await _repository.markRead(conversationId, newestSeq);
+      await _repository.markRead(
+        conversationId,
+        newestSeq,
+        workspaceId: _workspaceId,
+      );
     } catch (_) {
       _lastReadSeq = previousSeq;
     }
@@ -329,6 +429,8 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     if (_readTimer != null) unawaited(_flushRead());
     _messageSub?.cancel();
     _resyncSub?.cancel();
+    _conversationSub?.cancel();
+    _headerCoalescer.dispose();
     return super.close();
   }
 }

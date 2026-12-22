@@ -20,6 +20,8 @@ const Map<String, String> _routePermissions = {
   AppRoutes.createListing: Perm.listingCreate,
   AppRoutes.editListing: Perm.listingEdit,
   AppRoutes.previewListing: Perm.listingView,
+  AppRoutes.chatWorkspaceConversations: Perm.chatView,
+  AppRoutes.conversation: Perm.chatView,
 };
 
 /// Route chỉ chủ trọ.
@@ -39,6 +41,8 @@ bool _isRouteAllowed(
   final workspaceId = extra is Map<String, dynamic>
       ? extra['workspaceId'] as String?
       : null;
+  // Người thuê mở cuộc trò chuyện của mình thì không kèm workspace.
+  if (location == AppRoutes.conversation && workspaceId == null) return true;
   return ownerOnly
       ? permissions.byWorkspace[workspaceId]?.isOwner ?? false
       : permissions.can(workspaceId, permission!);

@@ -18,9 +18,26 @@ abstract class IChatRepository {
   Future<TenantConversationModel> getConversationById(String id);
   Future<ListingChatContextModel> getListingContext(String listingId);
 
+  /// Các khu trọ người dùng xem được tin nhắn, kèm bộ đếm.
+  Future<List<ChatWorkspaceSummaryModel>> getWorkspaceSummaries();
+  Future<PaginationModel<WorkspaceConversationModel>> getWorkspaceConversations(
+    String workspaceId, {
+    Map<String, dynamic>? queryParameters,
+  });
+  Future<WorkspaceConversationDetailModel> getWorkspaceConversationDetail(
+    String workspaceId,
+    String id,
+  );
+  Future<void> join(String workspaceId, String id);
+  Future<void> leave(String workspaceId, String id);
+  Future<void> removeMember(String workspaceId, String id, String userId);
+
+  /// Các hàm dưới nhận `workspaceId` khi gọi từ phía khu trọ, null là người thuê.
+  ///
   /// Tin mới nhất trước; [before] là `seq` của tin cũ nhất đang có.
   Future<List<ChatMessageModel>> getMessages(
     String conversationId, {
+    String? workspaceId,
     int? before,
     required int limit,
   });
@@ -29,6 +46,7 @@ abstract class IChatRepository {
     required String content,
     required String clientId,
     String? listingId,
+    String? workspaceId,
   });
 
   /// Gửi khi chưa có cuộc trò chuyện: server tự tạo và kèm thẻ tin đăng.
@@ -37,7 +55,11 @@ abstract class IChatRepository {
     required String content,
     required String clientId,
   });
-  Future<void> markRead(String conversationId, int seq);
+  Future<void> markRead(
+    String conversationId,
+    int seq, {
+    String? workspaceId,
+  });
 }
 
 class ChatRepository implements IChatRepository {
@@ -85,11 +107,13 @@ class ChatRepository implements IChatRepository {
   @override
   Future<List<ChatMessageModel>> getMessages(
     String conversationId, {
+    String? workspaceId,
     int? before,
     required int limit,
   }) async {
     final response = await _remoteDataSource.getMessages(
       conversationId,
+      workspaceId: workspaceId,
       queryParameters: {
         if (before != null) 'before': '$before',
         'limit': limit,
@@ -104,12 +128,13 @@ class ChatRepository implements IChatRepository {
     required String content,
     required String clientId,
     String? listingId,
+    String? workspaceId,
   }) async {
     final response = await _remoteDataSource.sendMessage(conversationId, {
       'content': content,
       'clientId': clientId,
       'listingId': ?listingId,
-    });
+    }, workspaceId: workspaceId);
     final result = _requireData(response.data);
     _localChanges.add(null);
     return result;
@@ -131,8 +156,68 @@ class ChatRepository implements IChatRepository {
   }
 
   @override
-  Future<void> markRead(String conversationId, int seq) async {
-    await _remoteDataSource.markRead(conversationId, seq);
+  Future<void> markRead(
+    String conversationId,
+    int seq, {
+    String? workspaceId,
+  }) async {
+    await _remoteDataSource.markRead(
+      conversationId,
+      seq,
+      workspaceId: workspaceId,
+    );
+    _localChanges.add(null);
+  }
+
+  @override
+  Future<List<ChatWorkspaceSummaryModel>> getWorkspaceSummaries() async {
+    final response = await _remoteDataSource.getWorkspaceSummaries();
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<PaginationModel<WorkspaceConversationModel>> getWorkspaceConversations(
+    String workspaceId, {
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    final response = await _remoteDataSource.getWorkspaceConversations(
+      workspaceId,
+      queryParameters: queryParameters,
+    );
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<WorkspaceConversationDetailModel> getWorkspaceConversationDetail(
+    String workspaceId,
+    String id,
+  ) async {
+    final response = await _remoteDataSource.getWorkspaceConversationDetail(
+      workspaceId,
+      id,
+    );
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<void> join(String workspaceId, String id) async {
+    await _remoteDataSource.join(workspaceId, id);
+    _localChanges.add(null);
+  }
+
+  @override
+  Future<void> leave(String workspaceId, String id) async {
+    await _remoteDataSource.leave(workspaceId, id);
+    _localChanges.add(null);
+  }
+
+  @override
+  Future<void> removeMember(
+    String workspaceId,
+    String id,
+    String userId,
+  ) async {
+    await _remoteDataSource.removeMember(workspaceId, id, userId);
     _localChanges.add(null);
   }
 }

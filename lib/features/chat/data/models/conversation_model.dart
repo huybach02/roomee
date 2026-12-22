@@ -3,6 +3,7 @@ import 'package:roomee/features/chat/data/models/chat_message_model.dart';
 class ChatWorkspaceModel {
   final String id;
   final String name;
+  final String code;
   final String? icon;
   final String? color;
   final bool isDeleted;
@@ -10,6 +11,7 @@ class ChatWorkspaceModel {
   const ChatWorkspaceModel({
     required this.id,
     required this.name,
+    this.code = '',
     this.icon,
     this.color,
     this.isDeleted = false,
@@ -19,6 +21,7 @@ class ChatWorkspaceModel {
     return ChatWorkspaceModel(
       id: json['id']?.toString() ?? '',
       name: json['name'] as String? ?? '',
+      code: json['code'] as String? ?? '',
       icon: json['icon'] as String?,
       color: json['color'] as String?,
       isDeleted: json['isDeleted'] as bool? ?? false,
@@ -84,6 +87,160 @@ class ListingChatContextModel {
         json['listingCard'] as Map<String, dynamic>? ?? const {},
       ),
       attachListing: json['attachListing'] as bool? ?? false,
+    );
+  }
+}
+
+enum ConversationFilter {
+  all('chatFilterAll'),
+  awaiting('chatFilterAwaiting'),
+  mentioned('chatFilterMentioned'),
+  unread('chatFilterUnread');
+
+  final String labelKey;
+  const ConversationFilter(this.labelKey);
+}
+
+class ChatTenantModel {
+  final String id;
+  final String? name;
+  final String? avatarUrl;
+
+  const ChatTenantModel({required this.id, this.name, this.avatarUrl});
+
+  factory ChatTenantModel.fromJson(Map<String, dynamic> json) {
+    return ChatTenantModel(
+      id: json['id']?.toString() ?? '',
+      name: json['name'] as String?,
+      avatarUrl: json['avatarUrl'] as String?,
+    );
+  }
+}
+
+/// Cuộc trò chuyện nhìn từ phía khu trọ.
+class WorkspaceConversationModel {
+  final String id;
+  final String workspaceId;
+  final ChatTenantModel tenant;
+  final ChatMessageModel? lastMessage;
+  final bool awaitingReply;
+  final int unreadCount;
+  final bool mentionedMe;
+
+  const WorkspaceConversationModel({
+    required this.id,
+    required this.workspaceId,
+    required this.tenant,
+    this.lastMessage,
+    this.awaitingReply = false,
+    this.unreadCount = 0,
+    this.mentionedMe = false,
+  });
+
+  factory WorkspaceConversationModel.fromJson(Map<String, dynamic> json) {
+    final lastMessage = json['lastMessage'] as Map<String, dynamic>?;
+    return WorkspaceConversationModel(
+      id: json['id']?.toString() ?? '',
+      workspaceId: json['workspaceId']?.toString() ?? '',
+      tenant: ChatTenantModel.fromJson(
+        json['tenant'] as Map<String, dynamic>? ?? const {},
+      ),
+      lastMessage: lastMessage != null
+          ? ChatMessageModel.fromJson(lastMessage)
+          : null,
+      awaitingReply: json['awaitingReply'] as bool? ?? false,
+      unreadCount: json['unreadCount'] as int? ?? 0,
+      mentionedMe: json['mentionedMe'] as bool? ?? false,
+    );
+  }
+}
+
+class ConversationMemberModel {
+  final String userId;
+  final String? name;
+  final bool isOwner;
+
+  /// Được chủ trọ giao, không tự rời được.
+  final bool isAssigned;
+
+  const ConversationMemberModel({
+    required this.userId,
+    this.name,
+    this.isOwner = false,
+    this.isAssigned = false,
+  });
+
+  factory ConversationMemberModel.fromJson(Map<String, dynamic> json) {
+    return ConversationMemberModel(
+      userId: json['userId']?.toString() ?? '',
+      name: json['name'] as String?,
+      isOwner: json['isOwner'] as bool? ?? false,
+      isAssigned: json['joinedVia'] == 'assigned',
+    );
+  }
+}
+
+class WorkspaceConversationDetailModel {
+  final ChatWorkspaceModel workspace;
+  final ChatTenantModel tenant;
+
+  /// Người đang xem là thành viên và còn quyền trả lời.
+  final bool isMember;
+  final bool canLeave;
+  final List<ConversationMemberModel> members;
+
+  const WorkspaceConversationDetailModel({
+    required this.workspace,
+    required this.tenant,
+    this.isMember = false,
+    this.canLeave = false,
+    this.members = const [],
+  });
+
+  factory WorkspaceConversationDetailModel.fromJson(Map<String, dynamic> json) {
+    return WorkspaceConversationDetailModel(
+      workspace: ChatWorkspaceModel.fromJson(
+        json['workspace'] as Map<String, dynamic>? ?? const {},
+      ),
+      tenant: ChatTenantModel.fromJson(
+        json['tenant'] as Map<String, dynamic>? ?? const {},
+      ),
+      isMember: json['isMember'] as bool? ?? false,
+      canLeave: json['canLeave'] as bool? ?? false,
+      members: (json['members'] as List<dynamic>? ?? [])
+          .map(
+            (e) => ConversationMemberModel.fromJson(e as Map<String, dynamic>),
+          )
+          .toList(),
+    );
+  }
+}
+
+/// Một khu trọ trong tab Nhắn tin kèm các bộ đếm của người đang xem.
+class ChatWorkspaceSummaryModel {
+  final ChatWorkspaceModel workspace;
+  final int total;
+  final int awaiting;
+  final int mentioned;
+  final int unread;
+
+  const ChatWorkspaceSummaryModel({
+    required this.workspace,
+    this.total = 0,
+    this.awaiting = 0,
+    this.mentioned = 0,
+    this.unread = 0,
+  });
+
+  factory ChatWorkspaceSummaryModel.fromJson(Map<String, dynamic> json) {
+    return ChatWorkspaceSummaryModel(
+      workspace: ChatWorkspaceModel.fromJson(
+        json['workspace'] as Map<String, dynamic>? ?? const {},
+      ),
+      total: json['total'] as int? ?? 0,
+      awaiting: json['awaiting'] as int? ?? 0,
+      mentioned: json['mentioned'] as int? ?? 0,
+      unread: json['unread'] as int? ?? 0,
     );
   }
 }

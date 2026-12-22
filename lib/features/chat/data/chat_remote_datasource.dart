@@ -8,6 +8,11 @@ class ChatRemoteDataSource extends BaseService {
 
   static const String _endpoint = '/chat';
 
+  /// [workspaceId] null là phía người thuê.
+  String _conversationPath(String id, String? workspaceId) => workspaceId == null
+      ? '$_endpoint/conversations/$id'
+      : '/workspaces/$workspaceId/conversations/$id';
+
   Future<ApiResponse<PaginationModel<TenantConversationModel>>>
   getConversations({Map<String, dynamic>? queryParameters}) {
     return getDataAll<PaginationModel<TenantConversationModel>>(
@@ -42,10 +47,11 @@ class ChatRemoteDataSource extends BaseService {
 
   Future<ApiResponse<List<ChatMessageModel>>> getMessages(
     String conversationId, {
+    String? workspaceId,
     Map<String, dynamic>? queryParameters,
   }) {
     return getDataAll<List<ChatMessageModel>>(
-      '$_endpoint/conversations/$conversationId/messages',
+      '${_conversationPath(conversationId, workspaceId)}/messages',
       queryParameters: queryParameters,
       fromJsonT: (json) => (json as List<dynamic>)
           .map((e) => ChatMessageModel.fromJson(e as Map<String, dynamic>))
@@ -55,10 +61,11 @@ class ChatRemoteDataSource extends BaseService {
 
   Future<ApiResponse<SendMessageResult>> sendMessage(
     String conversationId,
-    Map<String, dynamic> data,
-  ) {
+    Map<String, dynamic> data, {
+    String? workspaceId,
+  }) {
     return postData<SendMessageResult>(
-      '$_endpoint/conversations/$conversationId/messages',
+      '${_conversationPath(conversationId, workspaceId)}/messages',
       data: data,
       fromJsonT: (json) =>
           SendMessageResult.fromJson(json as Map<String, dynamic>),
@@ -77,10 +84,71 @@ class ChatRemoteDataSource extends BaseService {
     );
   }
 
-  Future<ApiResponse<void>> markRead(String conversationId, int seq) {
+  Future<ApiResponse<void>> markRead(
+    String conversationId,
+    int seq, {
+    String? workspaceId,
+  }) {
     return postData<void>(
-      '$_endpoint/conversations/$conversationId/read',
+      '${_conversationPath(conversationId, workspaceId)}/read',
       data: {'seq': '$seq'},
+    );
+  }
+
+  Future<ApiResponse<List<ChatWorkspaceSummaryModel>>> getWorkspaceSummaries() {
+    return getDataAll<List<ChatWorkspaceSummaryModel>>(
+      '$_endpoint/workspaces',
+      fromJsonT: (json) => (json as List<dynamic>)
+          .map(
+            (e) =>
+                ChatWorkspaceSummaryModel.fromJson(e as Map<String, dynamic>),
+          )
+          .toList(),
+    );
+  }
+
+  Future<ApiResponse<PaginationModel<WorkspaceConversationModel>>>
+  getWorkspaceConversations(
+    String workspaceId, {
+    Map<String, dynamic>? queryParameters,
+  }) {
+    return getDataAll<PaginationModel<WorkspaceConversationModel>>(
+      '/workspaces/$workspaceId/conversations',
+      queryParameters: queryParameters,
+      fromJsonT: (json) => PaginationModel.fromJson(
+        json as Map<String, dynamic>,
+        (item) =>
+            WorkspaceConversationModel.fromJson(item as Map<String, dynamic>),
+      ),
+    );
+  }
+
+  Future<ApiResponse<WorkspaceConversationDetailModel>>
+  getWorkspaceConversationDetail(String workspaceId, String id) {
+    return get<WorkspaceConversationDetailModel>(
+      _conversationPath(id, workspaceId),
+      fromJsonT: (json) => WorkspaceConversationDetailModel.fromJson(
+        json as Map<String, dynamic>,
+      ),
+    );
+  }
+
+  Future<ApiResponse<void>> join(String workspaceId, String id) {
+    return postData<void>('${_conversationPath(id, workspaceId)}/join');
+  }
+
+  Future<ApiResponse<void>> leave(String workspaceId, String id) {
+    return postData<void>('${_conversationPath(id, workspaceId)}/leave');
+  }
+
+  Future<ApiResponse<void>> removeMember(
+    String workspaceId,
+    String id,
+    String userId,
+  ) {
+    return deleteData<void>(
+      '${_conversationPath(id, workspaceId)}/members',
+      id: userId,
     );
   }
 }

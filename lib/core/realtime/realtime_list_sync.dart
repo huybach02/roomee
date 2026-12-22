@@ -51,12 +51,11 @@ class RealtimeListSync<T> {
   final Map<String, dynamic>? Function() getQueryParameters;
   final Future<PaginationModel<T>> Function(Map<String, dynamic> params)
       fetchPage;
-  final Future<T> Function(String id) fetchById;
+
+  /// null thì item đổi sẽ tải lại cả danh sách, dùng cho danh sách có thứ tự đổi theo nội dung (chat).
+  final Future<T> Function(String id)? fetchById;
   final void Function(RealtimeListPatch<T> patch) onPatch;
   final bool Function(RealtimeEvent event)? shouldHandle;
-
-  /// Tải lại cả danh sách khi một item đổi, dùng cho danh sách có thứ tự đổi theo nội dung (chat).
-  final bool reloadOnUpdate;
 
   late final RefreshCoalescer _refreshCoalescer;
   StreamSubscription<RealtimeEvent>? _realtimeSub;
@@ -75,7 +74,6 @@ class RealtimeListSync<T> {
     required this.fetchById,
     required this.onPatch,
     this.shouldHandle,
-    this.reloadOnUpdate = false,
     Duration coalescerWindow = const Duration(milliseconds: 500),
   }) {
     _refreshCoalescer = RefreshCoalescer(
@@ -155,7 +153,8 @@ class RealtimeListSync<T> {
         if (id == null) return;
         onPatch(RealtimeRemoveItem<T>(id));
       case RealtimeAction.updated:
-        if (reloadOnUpdate) {
+        final fetchById = this.fetchById;
+        if (fetchById == null) {
           _refreshCoalescer.trigger();
           return;
         }

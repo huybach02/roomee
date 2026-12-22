@@ -44,3 +44,22 @@ class ConversationMessageReceivedEvent extends ConversationEvent {
 
   const ConversationMessageReceivedEvent(this.message);
 }
+
+/// Tải lại thông tin cuộc trò chuyện (thành viên, trạng thái khu trọ).
+class ConversationHeaderRefreshEvent extends ConversationEvent {
+  const ConversationHeaderRefreshEvent();
+}
+
+class ConversationJoinEvent extends ConversationEvent {
+  const ConversationJoinEvent();
+}
+
+class ConversationLeaveEvent extends ConversationEvent {
+  const ConversationLeaveEvent();
+}
+
+class ConversationRemoveMemberEvent extends ConversationEvent {
+  final String userId;
+
+  const ConversationRemoveMemberEvent(this.userId);
+}

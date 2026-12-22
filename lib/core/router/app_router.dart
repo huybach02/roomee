@@ -16,6 +16,8 @@ import 'package:roomee/features/auth/presentation/screens/otp_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/register_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/reset_password_screen.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_bloc.dart';
+import 'package:roomee/features/chat/data/models/conversation_model.dart';
+import 'package:roomee/features/chat/presentation/screens/conversation_list_screen.dart';
 import 'package:roomee/features/chat/presentation/screens/conversation_screen.dart';
 import 'package:roomee/features/home/presentation/screens/home_listing_detail_screen.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
@@ -87,6 +89,8 @@ class AppRoutes {
   static const String changePassword = '/change-password';
   static const String notifications = '/notifications';
   static const String conversation = '/conversation';
+  static const String chatWorkspaceConversations =
+      '/chat/workspace-conversations';
 }
 
 Page<void> _buildSlidePage(GoRouterState state, Widget child) {
@@ -562,9 +566,29 @@ GoRouter createAppRouter({
               create: (context) => ConversationBloc(
                 conversationId: extra['conversationId'] as String?,
                 listingId: extra['listingId'] as String?,
+                workspaceId: extra['workspaceId'] as String?,
                 realtimeClient: realtimeClientOf(context),
               ),
               child: const ConversationScreen(),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.chatWorkspaceConversations,
+        name: 'chatWorkspaceConversations',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          return _buildSlidePage(
+            state,
+            ConversationListScreen(
+              workspaceId: extra['workspaceId'] as String? ?? '',
+              workspaceName: extra['workspaceName'] as String?,
+              initialFilter:
+                  extra['filter'] as ConversationFilter? ??
+                  ConversationFilter.all,
             ),
           );
         },

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:roomee/core/configs/app_theme.dart';
+import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/widgets/app_badge.dart';
 
 /// Một dòng trong danh sách cuộc trò chuyện.
 class ConversationTile extends StatelessWidget {
@@ -8,6 +10,8 @@ class ConversationTile extends StatelessWidget {
   final String preview;
   final String? time;
   final bool isUnread;
+  final bool isAwaitingReply;
+  final bool isMentioned;
 
   /// Làm mờ khi khu trọ đã ngưng hoạt động.
   final bool isDimmed;
@@ -20,6 +24,8 @@ class ConversationTile extends StatelessWidget {
     required this.preview,
     this.time,
     this.isUnread = false,
+    this.isAwaitingReply = false,
+    this.isMentioned = false,
     this.isDimmed = false,
     required this.onTap,
   });
@@ -87,6 +93,23 @@ class ConversationTile extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (isMentioned)
+                          const Padding(
+                            padding: EdgeInsets.only(left: 8),
+                            child: Icon(
+                              Icons.alternate_email_rounded,
+                              size: 16,
+                              color: DefaultColors.secondary,
+                            ),
+                          ),
+                        if (isAwaitingReply)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: AppBadge(
+                              text: t('chatAwaitingLabel'),
+                              color: DefaultColors.warning,
+                            ),
+                          ),
                         if (isUnread)
                           Container(
                             width: 8,

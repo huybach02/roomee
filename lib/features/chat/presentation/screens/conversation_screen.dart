@@ -4,17 +4,23 @@ import 'package:go_router/go_router.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
+import 'package:roomee/core/permission/permission_cubit.dart';
+import 'package:roomee/core/permission/permission_keys.dart';
 import 'package:roomee/core/router/app_router.dart';
+import 'package:roomee/core/screens/loading_screen.dart';
 import 'package:roomee/core/widgets/app_avatar.dart';
 import 'package:roomee/core/widgets/app_banner.dart';
 import 'package:roomee/core/widgets/app_button.dart';
+import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
+import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/chat/chat_formatter.dart';
 import 'package:roomee/features/chat/data/models/chat_message_model.dart';
 import 'package:roomee/features/chat/data/models/conversation_model.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_bloc.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_composer.dart';
+import 'package:roomee/features/chat/presentation/widgets/conversation_members_sheet.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_bubble.dart';
 import 'package:roomee/features/chat/presentation/widgets/system_message_tile.dart';
 import 'package:roomee/features/home/data/home_listing_repository.dart';
@@ -101,6 +107,36 @@ class _ConversationScreenState extends State<ConversationScreen>
     }
   }
 
+  Future<void> _openMembers(WorkspaceConversationDetailModel detail) async {
+    final permissions = context.read<PermissionCubit>().state;
+    final result = await ConversationMembersSheet.show(
+      context,
+      detail: detail,
+      canRemove:
+          permissions.byWorkspace[detail.workspace.id]?.isOwner ?? false,
+    );
+    if (result == null || !mounted) return;
+
+    final member = result.removed;
+    final confirmed = await AppConfirmDialog.show(
+      context,
+      title: t(member != null ? 'chatRemoveMember' : 'chatLeave'),
+      message: member != null
+          ? t('chatRemoveMemberConfirm', {
+              'name': ChatFormatter.memberName(member.name),
+            })
+          : t('chatLeaveConfirm'),
+      confirmText: t('confirm'),
+      isDanger: true,
+    );
+    if (confirmed != true || !mounted) return;
+    _bloc.add(
+      member != null
+          ? ConversationRemoveMemberEvent(member.userId)
+          : const ConversationLeaveEvent(),
+    );
+  }
+
   Widget _buildAvatar(ChatWorkspaceModel workspace, double size) {
     return AppAvatar(
       iconKey: workspace.icon,
@@ -127,6 +163,51 @@ class _ConversationScreenState extends State<ConversationScreen>
           : ChatFormatter.senderName(message, workspace.name),
       isOwner: message.senderRole == ChatSenderRole.landlord,
       avatar: isMine ? null : _buildAvatar(workspace, 32),
+      caption: FunctionHelper.formatTimeOrDate(
+        message.createdAt,
+        otherDayPattern: 'dd/MM/yyyy HH:mm',
+      ),
+      onListingTap: listing != null
+          ? () => _openListing(listing.listingId)
+          : null,
+    );
+  }
+
+  Widget _buildWorkspaceSideMessage(
+    ChatMessageModel message,
+    WorkspaceConversationDetailModel detail,
+  ) {
+    if (message.type == ChatMessageType.system) {
+      return SystemMessageTile(text: ChatFormatter.workspaceSystemText(message));
+    }
+    final authState = context.read<AuthBloc>().state;
+    final currentUserId = authState is Authenticated
+        ? authState.user?.id
+        : null;
+    final isTenant = message.senderRole == ChatSenderRole.tenant;
+    final isMine = !isTenant && message.senderId == currentUserId;
+    final listing = message.listing;
+    final tenantName = ChatFormatter.tenantName(detail.tenant.name);
+
+    return MessageBubble(
+      isMine: isMine,
+      content: message.content,
+      listing: listing,
+      senderName: isMine
+          ? null
+          : isTenant
+          ? tenantName
+          : ChatFormatter.senderName(message, detail.workspace.name),
+      isOwner: !isMine && message.senderRole == ChatSenderRole.landlord,
+      avatar: isMine
+          ? null
+          : isTenant
+          ? AppAvatar(
+              imageUrl: detail.tenant.avatarUrl,
+              initials: tenantName.characters.first,
+              size: 32,
+            )
+          : _buildAvatar(detail.workspace, 32),
       caption: FunctionHelper.formatTimeOrDate(
         message.createdAt,
         otherDayPattern: 'dd/MM/yyyy HH:mm',
@@ -169,7 +250,11 @@ class _ConversationScreenState extends State<ConversationScreen>
           return _buildPending(pending[pending.length - 1 - index]);
         }
         if (index < count) {
-          return _buildMessage(messages[index - pending.length], workspace);
+          final message = messages[index - pending.length];
+          final detail = state.detail;
+          return detail == null
+              ? _buildMessage(message, workspace)
+              : _buildWorkspaceSideMessage(message, detail);
         }
         return const Padding(
           padding: EdgeInsets.all(16),
@@ -178,6 +263,38 @@ class _ConversationScreenState extends State<ConversationScreen>
           ),
         );
       },
+    );
+  }
+
+  /// Thanh dưới cùng phía khu trọ: ô nhập, nút Tham gia hoặc dòng chỉ xem.
+  Widget _buildWorkspaceBottomBar(WorkspaceConversationDetailModel detail) {
+    final workspaceId = detail.workspace.id;
+    final permissions = context.watch<PermissionCubit>().state;
+    final isOwner = permissions.byWorkspace[workspaceId]?.isOwner ?? false;
+    final canReply = permissions.can(workspaceId, Perm.chatReply);
+
+    if (isOwner || (canReply && detail.isMember)) {
+      return ChatComposer(onSend: _send);
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: DefaultColors.divider)),
+      ),
+      child: canReply
+          ? AppButton(
+              text: t('chatJoin'),
+              onPressed: () => _bloc.add(const ConversationJoinEvent()),
+            )
+          : Text(
+              t('chatViewOnly'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: FontSizes.standard,
+                color: DefaultColors.textSecondary,
+              ),
+            ),
     );
   }
 
@@ -205,6 +322,7 @@ class _ConversationScreenState extends State<ConversationScreen>
       );
     }
 
+    final detail = state.detail;
     return Column(
       children: [
         if (workspace.isDeleted)
@@ -216,7 +334,14 @@ class _ConversationScreenState extends State<ConversationScreen>
             ),
           ),
         Expanded(child: _buildMessages(state, workspace)),
-        if (!workspace.isDeleted)
+        if (detail != null)
+          // Đổi quyền trả lời làm đổi tư cách thành viên của người đang xem.
+          BlocListener<PermissionCubit, PermissionState>(
+            listener: (context, _) =>
+                _bloc.add(const ConversationHeaderRefreshEvent()),
+            child: _buildWorkspaceBottomBar(detail),
+          )
+        else if (!workspace.isDeleted)
           ChatComposer(
             onSend: _send,
             attachedListing: state.attachedListing,
@@ -253,7 +378,9 @@ class _ConversationScreenState extends State<ConversationScreen>
           ),
           titleSpacing: 0,
           title: Text(
-            state.workspace?.name ?? t('navMessages'),
+            state.detail != null
+                ? ChatFormatter.tenantName(state.detail!.tenant.name)
+                : state.workspace?.name ?? t('navMessages'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
@@ -262,8 +389,34 @@ class _ConversationScreenState extends State<ConversationScreen>
               fontWeight: FontWeight.bold,
             ),
           ),
+          actions: [
+            if (state.detail != null)
+              IconButton(
+                icon: const Icon(
+                  Icons.group_outlined,
+                  color: DefaultColors.primary,
+                ),
+                tooltip: t('chatMembers'),
+                onPressed: () async {
+                  await _openMembers(state.detail!);
+                  // Tin đến lúc bảng đang che màn chat chưa được tính là đã đọc.
+                  if (mounted) _markSeen();
+                },
+              ),
+          ],
         ),
-        body: SafeArea(child: _buildBody(state)),
+        body: BlocListener<ConversationBloc, ConversationState>(
+          listenWhen: (previous, current) =>
+              previous.isSubmitting && !current.isSubmitting,
+          listener: (context, state) {
+            final error = state.actionError;
+            if (error != null) AppNotification.showError(context, error);
+          },
+          child: LoadingOverlay(
+            isLoading: state.isSubmitting,
+            child: SafeArea(child: _buildBody(state)),
+          ),
+        ),
       ),
     );
   }
