@@ -8,6 +8,7 @@ import { AppDataSource } from "../config/data-source.js";
 export interface MessageMentionRow {
   messageId: string;
   userId: string;
+  name: string | null;
   isOwner: boolean;
 }
 
@@ -35,8 +36,10 @@ export class MessageMentionRepository extends Repository<MessageMention> {
         "workspace",
         "workspace.id = conversation.workspaceId",
       )
+      .innerJoin("mention.user", "user")
       .select("mention.messageId", "messageId")
       .addSelect("mention.userId", "userId")
+      .addSelect("user.fullName", "name")
       .addSelect("workspace.userId = mention.userId", "isOwner")
       .where("mention.messageId IN (:...messageIds)", { messageIds })
       .getRawMany<MessageMentionRow>();

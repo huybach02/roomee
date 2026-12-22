@@ -19,6 +19,8 @@ import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/no_internet_screen.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:roomee/features/chat/presentation/bloc/chat_badge_cubit.dart';
+import 'package:roomee/features/chat/presentation/screens/conversation_screen.dart';
 import 'package:roomee/features/general/presentation/bloc/general_bloc.dart';
 import 'package:roomee/features/notification/notification_navigator.dart';
 import 'package:roomee/features/notification/presentation/bloc/notification_badge_cubit.dart';
@@ -75,7 +77,9 @@ void main() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
-    final service = PushService();
+    final service = PushService(
+      isConversationShowing: ConversationScreen.isShowing,
+    );
     await service.init();
     pushService = service;
   } on UnsupportedError {
@@ -106,6 +110,7 @@ class MyApp extends StatefulWidget {
   final ActiveWorkspaceCubit? activeWorkspaceCubit;
   final PermissionCubit? permissionCubit;
   final NotificationBadgeCubit? notificationBadgeCubit;
+  final ChatBadgeCubit? chatBadgeCubit;
   final IRealtimeClient? realtimeClient;
   final IPushService? pushService;
 
@@ -121,6 +126,7 @@ class MyApp extends StatefulWidget {
     this.activeWorkspaceCubit,
     this.permissionCubit,
     this.notificationBadgeCubit,
+    this.chatBadgeCubit,
     this.realtimeClient,
     this.pushService,
   });
@@ -134,6 +140,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final ActiveWorkspaceCubit _activeWorkspaceCubit;
   late final PermissionCubit _permissionCubit;
   late final NotificationBadgeCubit _notificationBadgeCubit;
+  late final ChatBadgeCubit _chatBadgeCubit;
   PermissionState? _lastPermissions;
   StreamSubscription<void>? _pushForegroundSub;
   StreamSubscription<PushPayload>? _pushTapSub;
@@ -152,10 +159,14 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     _notificationBadgeCubit =
         widget.notificationBadgeCubit ??
         NotificationBadgeCubit(realtimeClient: widget.realtimeClient);
+    _chatBadgeCubit =
+        widget.chatBadgeCubit ??
+        ChatBadgeCubit(realtimeClient: widget.realtimeClient);
 
     if (widget.pushService != null) {
       _pushForegroundSub = widget.pushService!.onForegroundMessage.listen((_) {
         _notificationBadgeCubit.refresh();
+        _chatBadgeCubit.refresh();
       });
       _pushTapSub = widget.pushService!.onTap.listen(_handlePushTap);
     }
@@ -200,6 +211,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       if (_authBloc.state is Authenticated) {
         _permissionCubit.refresh();
         _notificationBadgeCubit.refresh();
+        _chatBadgeCubit.refresh();
         if (widget.realtimeClient?.isConnected == false) {
           widget.realtimeClient?.connect();
         }
@@ -218,6 +230,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     _lastPermissions = current;
     if (previous == null || !previous.isLoaded || !current.isLoaded) return;
 
+    _chatBadgeCubit.refresh();
     enforcePermissionChange(
       router: widget.router ?? appRouter,
       previous: previous,
@@ -263,6 +276,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         BlocProvider.value(value: _activeWorkspaceCubit),
         BlocProvider.value(value: _permissionCubit),
         BlocProvider.value(value: _notificationBadgeCubit),
+        BlocProvider.value(value: _chatBadgeCubit),
         BlocProvider.value(value: _authBloc),
       ],
       child: MultiBlocListener(
@@ -275,6 +289,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 widget.realtimeClient?.connect();
                 _permissionCubit.load();
                 _notificationBadgeCubit.load();
+                _chatBadgeCubit.load();
                 widget.pushService?.register(
                   locale: context.read<LocaleCubit>().state.languageCode,
                 );
@@ -289,6 +304,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 _activeWorkspaceCubit.clear();
                 _permissionCubit.clear();
                 _notificationBadgeCubit.clear();
+                _chatBadgeCubit.clear();
               }
             },
           ),

@@ -437,6 +437,19 @@ void main() {
       expect(target.extra, {'workspaceId': 'ws-1', 'conversationId': 'c-1'});
     });
 
+    test('push tin nhắn của người thuê không kèm workspace', () async {
+      final target = await notificationRoutes['chat.message']!(
+        const NotificationModel(
+          id: '',
+          type: 'chat.message',
+          title: '',
+          body: '',
+          entityId: 'c-1',
+        ),
+      );
+      expect(target!.extra, {'conversationId': 'c-1'});
+    });
+
     testWidgets(
       'D15: mở push có type lạ → đánh dấu đã đọc và mở màn danh sách thông báo',
       (tester) async {

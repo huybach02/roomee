@@ -205,6 +205,11 @@
   "notification": {
     "notFound": "Không tìm thấy thông báo."
   },
+  "chatPush": {
+    "newMessage": "Có tin nhắn mới từ {tenantName}",
+    "owner": "Chủ trọ",
+    "staff": "Nhân viên"
+  },
   "notificationTypes": {
     "roleAssignment": {
       "assigned": {

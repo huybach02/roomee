@@ -20,7 +20,10 @@ export interface PushMulticastInput {
   title: string;
   body: string;
   data: Record<string, string>;
-  unreadCount: number;
+  /** Số hiện trên icon app iOS; bỏ trống thì giữ nguyên số đang có. */
+  unreadCount?: number;
+  /** Push cùng tag thay thế nhau trên thanh thông báo. */
+  tag?: string;
 }
 
 export interface PushMulticastResult {
@@ -64,13 +67,18 @@ export class PushService {
           priority: "high",
           notification: {
             channelId: ANDROID_CHANNEL_ID,
+            ...(input.tag && { tag: input.tag }),
           },
         },
         apns: {
+          ...(input.tag && { headers: { "apns-collapse-id": input.tag } }),
           payload: {
             aps: {
               sound: "default",
-              badge: input.unreadCount,
+              ...(input.unreadCount !== undefined && {
+                badge: input.unreadCount,
+              }),
+              ...(input.tag && { threadId: input.tag }),
             },
           },
         },

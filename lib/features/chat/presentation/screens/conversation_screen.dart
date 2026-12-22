@@ -31,12 +31,23 @@ class ConversationScreen extends StatefulWidget {
 
   const ConversationScreen({super.key, this.listingRepository});
 
+  /// Người dùng đang nhìn thấy cuộc trò chuyện [conversationId].
+  static bool isShowing(String? conversationId) =>
+      conversationId != null &&
+      _ConversationScreenState._opened.any(
+        (screen) =>
+            screen._bloc.state.conversationId == conversationId &&
+            (ModalRoute.of(screen.context)?.isCurrent ?? true),
+      );
+
   @override
   State<ConversationScreen> createState() => _ConversationScreenState();
 }
 
 class _ConversationScreenState extends State<ConversationScreen>
     with WidgetsBindingObserver {
+  static final Set<_ConversationScreenState> _opened = {};
+
   final ScrollController _scrollController = ScrollController();
   bool _isOpeningListing = false;
 
@@ -45,6 +56,7 @@ class _ConversationScreenState extends State<ConversationScreen>
   @override
   void initState() {
     super.initState();
+    _opened.add(this);
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     _bloc.add(const ConversationLoadEvent());
@@ -52,6 +64,7 @@ class _ConversationScreenState extends State<ConversationScreen>
 
   @override
   void dispose() {
+    _opened.remove(this);
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.dispose();
     super.dispose();

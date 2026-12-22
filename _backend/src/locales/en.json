@@ -205,6 +205,11 @@
   "notification": {
     "notFound": "Notification not found."
   },
+  "chatPush": {
+    "newMessage": "New message from {tenantName}",
+    "owner": "Landlord",
+    "staff": "Staff"
+  },
   "notificationTypes": {
     "roleAssignment": {
       "assigned": {

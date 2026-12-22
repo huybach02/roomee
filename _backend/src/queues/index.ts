@@ -5,6 +5,8 @@ import { PermissionWorker } from "./permission/permissionWorker.js";
 import { PermissionQueue } from "./permission/permissionQueue.js";
 import { NotificationWorker } from "./notification/notificationWorker.js";
 import { NotificationQueue } from "./notification/notificationQueue.js";
+import { ChatWorker } from "./chat/chatWorker.js";
+import { ChatQueue } from "./chat/chatQueue.js";
 
 /**
  * Khởi động toàn bộ Worker xử lý hàng đợi trong hệ thống
@@ -16,6 +18,8 @@ export function startQueueWorkers(): void {
   permissionWorker.start();
   const notificationWorker = container.resolve(NotificationWorker);
   notificationWorker.start();
+  const chatWorker = container.resolve(ChatWorker);
+  chatWorker.start();
   console.log("🚀 All Queue Workers started.");
 }
 
@@ -29,6 +33,8 @@ export async function stopQueueWorkers(): Promise<void> {
   await permissionWorker.stop();
   const notificationWorker = container.resolve(NotificationWorker);
   await notificationWorker.stop();
+  const chatWorker = container.resolve(ChatWorker);
+  await chatWorker.stop();
   console.log("🛑 All Queue Workers stopped gracefully.");
 }
 
@@ -54,5 +60,11 @@ export async function closeAllQueues(): Promise<void> {
     await notificationQueue.close();
   } catch (err) {
     console.warn("[Queue] Error closing NotificationQueue:", err);
+  }
+  try {
+    const chatQueue = container.resolve(ChatQueue);
+    await chatQueue.close();
+  } catch (err) {
+    console.warn("[Queue] Error closing ChatQueue:", err);
   }
 }

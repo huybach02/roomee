@@ -95,6 +95,13 @@ class ChatRemoteDataSource extends BaseService {
     );
   }
 
+  Future<ApiResponse<int>> getBadge() {
+    return getDataSelect<int>(
+      '$_endpoint/badge',
+      fromJsonT: (json) => (json as Map<String, dynamic>)['count'] as int? ?? 0,
+    );
+  }
+
   Future<ApiResponse<List<ChatWorkspaceSummaryModel>>> getWorkspaceSummaries() {
     return getDataAll<List<ChatWorkspaceSummaryModel>>(
       '$_endpoint/workspaces',

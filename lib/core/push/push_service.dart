@@ -77,11 +77,15 @@ abstract class IPushService {
 
 class PushService implements IPushService {
   static const String androidChannelId = 'roomee_default';
+  static const String chatMessageType = 'chat.message';
   static const String androidIcon = '@drawable/ic_notification';
 
   final FirebaseMessaging _messaging;
   final FlutterLocalNotificationsPlugin _localNotifications;
   final INotificationRepository _repository;
+
+  /// Cuộc trò chuyện đang hiện trên màn thì không cần hiện thông báo tin mới.
+  final bool Function(String? conversationId)? _isConversationShowing;
 
   final _onTapController = StreamController<PushPayload>.broadcast();
   final _onForegroundMessageController = StreamController<void>.broadcast();
@@ -100,6 +104,7 @@ class PushService implements IPushService {
     FirebaseMessaging? messaging,
     FlutterLocalNotificationsPlugin? localNotifications,
     INotificationRepository? repository,
+    this._isConversationShowing,
   }) : _messaging = messaging ?? FirebaseMessaging.instance,
        _localNotifications =
            localNotifications ?? FlutterLocalNotificationsPlugin(),
@@ -180,9 +185,17 @@ class PushService implements IPushService {
     final payload = PushPayload.fromMap(message.data);
     final channelName = t('notificationChannelName');
 
+    // Tin nhắn cùng cuộc trò chuyện dùng chung một dòng thông báo.
+    final tag = payload.type == chatMessageType ? payload.entityId : null;
+    if (tag != null && (_isConversationShowing?.call(tag) ?? false)) return;
+    // Android: FCM dùng id 0 cho push có tag, trùng cả hai thì mới thay được nhau.
+    final id = tag != null && defaultTargetPlatform == TargetPlatform.android
+        ? 0
+        : (tag ?? message).hashCode & 0x7fffffff;
+
     try {
       await _localNotifications.show(
-        id: message.hashCode & 0x7fffffff,
+        id: id,
         title: notification.title,
         body: notification.body,
         notificationDetails: NotificationDetails(
@@ -192,11 +205,13 @@ class PushService implements IPushService {
             importance: Importance.high,
             priority: Priority.high,
             icon: androidIcon,
+            tag: tag,
           ),
-          iOS: const DarwinNotificationDetails(
+          iOS: DarwinNotificationDetails(
             presentAlert: true,
             presentBadge: true,
             presentSound: true,
+            threadIdentifier: tag,
           ),
         ),
         payload: payload.toJsonString(),

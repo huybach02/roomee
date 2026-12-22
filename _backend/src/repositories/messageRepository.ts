@@ -83,6 +83,18 @@ export class MessageRepository extends Repository<Message> {
       .getMany();
   }
 
+  /** Kèm người gửi, người thuê và khu trọ, kể cả khi đã xoá mềm. */
+  public async findForPush(id: string): Promise<Message | null> {
+    return this.createQueryBuilder("message")
+      .withDeleted()
+      .innerJoinAndSelect("message.conversation", "conversation")
+      .innerJoinAndSelect("conversation.workspace", "workspace")
+      .innerJoinAndSelect("conversation.tenant", "tenant")
+      .leftJoinAndSelect("message.sender", "sender")
+      .where("message.id = :id", { id })
+      .getOne();
+  }
+
   /** Tin đăng của thẻ gần nhất trong cuộc trò chuyện. */
   public async findLatestListingId(
     conversationId: string,

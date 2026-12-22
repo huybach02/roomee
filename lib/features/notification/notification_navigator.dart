@@ -10,6 +10,7 @@ import 'package:roomee/core/push/push_service.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/loading_screen.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
+import 'package:roomee/features/chat/presentation/screens/conversation_screen.dart';
 import 'package:roomee/features/notification/data/notification_repository.dart';
 import 'package:roomee/features/notification/presentation/widgets/notification_badge.dart';
 import 'package:roomee/features/staff/data/staff_repository.dart';
@@ -36,16 +37,22 @@ notificationRoutes = {
       extra: {'workspaceId': workspaceId, 'staff': staff},
     );
   },
-  'chat.mention': (n) async {
-    final workspaceId = n.workspace?.id;
-    final conversationId = n.entityId;
-    if (workspaceId == null || conversationId == null) return null;
-    return NotificationTarget(
-      AppRoutes.conversation,
-      extra: {'workspaceId': workspaceId, 'conversationId': conversationId},
-    );
-  },
+  'chat.mention': _openConversation,
+  'chat.message': _openConversation,
 };
+
+/// Thông báo gửi cho người thuê không kèm workspace.
+Future<NotificationTarget?> _openConversation(NotificationModel n) async {
+  final conversationId = n.entityId;
+  if (conversationId == null) return null;
+  return NotificationTarget(
+    AppRoutes.conversation,
+    extra: <String, dynamic>{
+      'conversationId': conversationId,
+      'workspaceId': ?n.workspace?.id,
+    },
+  );
+}
 
 abstract final class NotificationNavigator {
   /// Mở màn của thông báo: kiểm tra quyền vào workspace, tải dữ liệu,
@@ -56,6 +63,7 @@ abstract final class NotificationNavigator {
   ) async {
     final buildTarget = notificationRoutes[notification.type];
     if (buildTarget == null) return;
+    if (ConversationScreen.isShowing(notification.entityId)) return;
 
     final workspace = notification.workspace;
     if (workspace != null) {

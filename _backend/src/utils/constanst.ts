@@ -105,6 +105,8 @@ export enum ConversationJoinedVia {
 
 export const CHAT_MESSAGE_MAX_LENGTH = 2000;
 export const CHAT_MESSAGES_PAGE_SIZE = 30;
+/** Số ký tự nội dung tin hiện trong push. */
+export const CHAT_PUSH_PREVIEW_LENGTH = 100;
 
 export const LISTING_TITLE_MAX_LENGTH = 150;
 export const LISTING_DESCRIPTION_MAX_LENGTH = 2000;

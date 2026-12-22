@@ -6,6 +6,7 @@ import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/chat/presentation/screens/tenant_conversation_list_screen.dart';
+import 'package:roomee/features/chat/presentation/widgets/chat_badge.dart';
 import 'package:roomee/features/home/presentation/widgets/home_feed_view.dart';
 import 'package:roomee/features/menu/presentation/screens/menu_screen.dart';
 import 'package:roomee/features/notification/presentation/widgets/notification_badge.dart';
@@ -111,8 +112,11 @@ class _TenantScreenState extends State<TenantScreen> {
         items: List.generate(tenantNavItems.length, (index) {
           final item = tenantNavItems[index];
           final isMenu = index == tenantNavItems.length - 1;
-          Widget icon(IconData data) =>
-              isMenu ? NotificationBadge(child: Icon(data)) : Icon(data);
+          Widget icon(IconData data) => isMenu
+              ? NotificationBadge(child: Icon(data))
+              : index == 2
+              ? ChatBadge(child: Icon(data))
+              : Icon(data);
           return BottomNavigationBarItem(
             icon: icon(item.icon),
             activeIcon: icon(item.activeIcon),

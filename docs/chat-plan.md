@@ -2,7 +2,7 @@
 
 > Phạm vi: người thuê (TENANT) nhắn tin với một khu trọ (workspace). Mỗi cặp người thuê ↔ workspace có đúng một cuộc trò chuyện (conversation), hoạt động như một group chat: phía khu trọ có chủ trọ và các nhân sự cùng tham gia trả lời.
 >
-> Trạng thái: **Đã làm Cụm 1–5. Cụm 6 chưa làm.**
+> Trạng thái: **Đã làm đủ 6 cụm.**
 >
 > 👉 **Làm việc theo mục 8**: 6 cụm, mỗi cụm chạy và kiểm tra được ngay. Mục 1–7 là đặc tả để tra cứu.
 
@@ -505,7 +505,7 @@ interface Mentionable { userId: string; name: string | null; isOwner: boolean }
 | Thành viên thực tế | Tên người thuê | `{preview}`; thẻ tin đăng: "Đã gửi một tin đăng" |
 | Ứng viên khi chưa ai tham gia | Tên workspace | "Có tin nhắn mới từ {tenantName}" |
 
-- `data`: `{ type: "chat.message", conversationId, workspaceId }`.
+- `data`: `{ type: "chat.message", entityId: <conversationId>, workspaceId }`, cùng dạng với push thông báo. Gửi cho người thuê thì `workspaceId` trống.
 
 ### 5.9 Thông báo mention
 

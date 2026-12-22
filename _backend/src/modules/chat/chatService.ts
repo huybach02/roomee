@@ -12,6 +12,7 @@ import {
 import { MessageMention } from "../../entities/messageMention.js";
 import { User } from "../../entities/user.js";
 import { Workspace } from "../../entities/workspace.js";
+import { ChatQueue } from "../../queues/chat/chatQueue.js";
 import { Rooms } from "../../realtime/realtimeRooms.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
 import {
@@ -40,6 +41,7 @@ import {
   MessageVisibility,
   UserRole,
 } from "../../utils/constanst.js";
+import { parseMentionIds } from "../../utils/chatMention.js";
 import { t } from "../../utils/i18n.js";
 import { PaginationResult, QueryHelper } from "../../utils/queryHelper.js";
 import { todayInVietnam } from "../listing/listingService.js";
@@ -142,20 +144,6 @@ interface ExtraMessages {
   after?: NewMessage[];
 }
 
-/** Nội dung tin lưu người được nhắc dạng `@[userId]`. */
-const MENTION_TOKEN =
-  /@\[([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\]/gi;
-
-function parseMentionIds(content: string): string[] {
-  return [
-    ...new Set(
-      [...content.matchAll(MENTION_TOKEN)].map((match) =>
-        match[1].toLowerCase(),
-      ),
-    ),
-  ];
-}
-
 /** Kết quả của một transaction ghi tin, dùng để báo realtime sau commit. */
 interface WriteResult {
   conversation: Conversation;
@@ -187,6 +175,7 @@ export class ChatService {
     private permissionService: PermissionService,
     private realtimeService: RealtimeService,
     private notificationService: NotificationService,
+    private chatQueue: ChatQueue,
   ) {}
 
   // ─── Phía người thuê ─────────────────────────────────────────
@@ -703,7 +692,7 @@ export class ChatService {
           sent.id,
           senderRole === MessageSenderRole.TENANT,
         );
-        return { conversation, messages, isRetry: true };
+        return { conversation, messages, isRetry: true, messageId: sent.id };
       }
 
       const { before = [], after = [] } = await input.beforeSave(
@@ -739,11 +728,19 @@ export class ChatService {
         messages[messages.length - 1].seq,
         manager,
       );
-      return { conversation, messages, isRetry: false };
+      return { conversation, messages, isRetry: false, messageId };
     });
 
     const messages = await this.toMessageDtos(result.messages);
-    if (!result.isRetry) this.emitWritten(result.conversation, messages);
+    if (!result.isRetry) {
+      this.emitWritten(result.conversation, messages);
+      // Không chờ: tin đã lưu, hàng đợi lỗi chỉ làm mất push.
+      this.chatQueue
+        .addPushJob({ messageId: result.messageId })
+        .catch((error) => {
+          console.error("[ChatService] Failed to enqueue push:", error);
+        });
+    }
     return {
       result: { conversationId: result.conversation.id, messages },
       isRetry: result.isRetry,
@@ -1081,10 +1078,9 @@ export class ChatService {
     const mentions = await this.mentionRepository.findByMessages(
       messages.map((message) => message.id),
     );
-    const names = await this.findUserNames([
-      ...messages.flatMap((message) => [message.senderId, targetIdOf(message)]),
-      ...mentions.map((mention) => mention.userId),
-    ]);
+    const names = await this.findUserNames(
+      messages.flatMap((message) => [message.senderId, targetIdOf(message)]),
+    );
 
     return messages.map((message) => {
       const targetId = targetIdOf(message);
@@ -1101,11 +1097,7 @@ export class ChatService {
         content: message.content ?? null,
         mentions: mentions
           .filter((mention) => mention.messageId === message.id)
-          .map(({ userId, isOwner }) => ({
-            userId,
-            name: names.get(userId) ?? null,
-            isOwner,
-          })),
+          .map(({ userId, name, isOwner }) => ({ userId, name, isOwner })),
         listing:
           message.type === MessageType.LISTING
             ? (message.payload as ListingCardPayload)

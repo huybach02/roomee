@@ -19,12 +19,14 @@ import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/chat/data/chat_repository.dart';
 import 'package:roomee/features/chat/data/models/chat_message_model.dart';
 import 'package:roomee/features/chat/data/models/conversation_model.dart';
+import 'package:roomee/features/chat/presentation/bloc/chat_badge_cubit.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_bloc.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_list_bloc.dart';
 import 'package:roomee/features/chat/presentation/screens/chat_workspace_list_screen.dart';
 import 'package:roomee/features/chat/presentation/screens/conversation_list_screen.dart';
 import 'package:roomee/features/chat/presentation/screens/conversation_screen.dart';
 import 'package:roomee/features/chat/presentation/screens/tenant_conversation_list_screen.dart';
+import 'package:roomee/features/chat/presentation/widgets/chat_badge.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_composer.dart';
 import 'package:roomee/features/chat/presentation/widgets/listing_card_bubble.dart';
 import 'package:roomee/features/home/data/home_listing_repository.dart';
@@ -253,6 +255,11 @@ class _FakeChatRepository implements IChatRepository {
   final List<String> actions = [];
   List<ChatMentionModel> mentionables = const [];
   Object? actionError;
+
+  int badge = 0;
+
+  @override
+  Future<int> getBadge() async => badge;
 
   @override
   Future<List<ChatWorkspaceSummaryModel>> getWorkspaceSummaries() async =>
@@ -927,6 +934,22 @@ void main() {
       );
     });
 
+    testWidgets('isShowing chỉ đúng khi màn chat đang ở trên cùng', (
+      tester,
+    ) async {
+      allow(isOwner: true);
+      await pumpChat(tester, _FakeChatRepository());
+      expect(ConversationScreen.isShowing('c-1'), isTrue);
+      expect(ConversationScreen.isShowing('c-2'), isFalse);
+
+      await tester.tap(find.byIcon(Icons.group_outlined));
+      await tester.pumpAndSettle();
+      expect(ConversationScreen.isShowing('c-1'), isFalse);
+
+      await tester.pumpWidget(const SizedBox());
+      expect(ConversationScreen.isShowing('c-1'), isFalse);
+    });
+
     testWidgets('chủ trọ trả lời được ngay', (tester) async {
       allow(isOwner: true);
       await pumpChat(tester, _FakeChatRepository());
@@ -1116,6 +1139,48 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+
+  testWidgets('badge tab: theo realtime, thao tác tại máy và đăng xuất', (
+    tester,
+  ) async {
+    final repo = _FakeChatRepository()..badge = 2;
+    final realtime = _FakeRealtimeClient();
+    final cubit = ChatBadgeCubit(repository: repo, realtimeClient: realtime);
+    addTearDown(cubit.close);
+    Future<void> settle() async {
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+    }
+
+    await tester.pumpWidget(
+      BlocProvider.value(
+        value: cubit,
+        child: const MaterialApp(home: ChatBadge(child: Icon(Icons.chat))),
+      ),
+    );
+    realtime.emitConversation('c-1');
+    await settle();
+    expect(cubit.state, 0, reason: 'chưa đăng nhập thì không tải');
+
+    await cubit.load();
+    await settle();
+    expect(find.text('2'), findsOneWidget);
+
+    repo.badge = 3;
+    realtime.emitConversation('c-1');
+    await settle();
+    expect(find.text('3'), findsOneWidget);
+
+    repo.badge = 120;
+    repo.notifyLocalChange();
+    await settle();
+    expect(find.text('99+'), findsOneWidget);
+
+    cubit.clear();
+    realtime.emitConversation('c-1');
+    await settle();
+    expect(cubit.state, 0);
   });
 
   test('đổi bộ lọc nhanh: kết quả cũ về sau không đè kết quả mới', () async {

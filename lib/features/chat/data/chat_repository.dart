@@ -18,6 +18,9 @@ abstract class IChatRepository {
   Future<TenantConversationModel> getConversationById(String id);
   Future<ListingChatContextModel> getListingContext(String listingId);
 
+  /// Số cuộc trò chuyện cần chú ý, hiện trên tab Nhắn tin.
+  Future<int> getBadge();
+
   /// Các khu trọ người dùng xem được tin nhắn, kèm bộ đếm.
   Future<List<ChatWorkspaceSummaryModel>> getWorkspaceSummaries();
   Future<PaginationModel<WorkspaceConversationModel>> getWorkspaceConversations(
@@ -170,6 +173,12 @@ class ChatRepository implements IChatRepository {
       workspaceId: workspaceId,
     );
     _localChanges.add(null);
+  }
+
+  @override
+  Future<int> getBadge() async {
+    final response = await _remoteDataSource.getBadge();
+    return _requireData(response.data);
   }
 
   @override
