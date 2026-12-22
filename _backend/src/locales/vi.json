@@ -179,13 +179,15 @@
       "room": "Phòng trọ",
       "staff": "Nhân sự",
       "serviceFee": "Phí dịch vụ",
-      "listing": "Đăng tin"
+      "listing": "Đăng tin",
+      "chat": "Nhắn tin"
     },
     "actions": {
       "view": "Xem",
       "create": "Thêm",
       "edit": "Sửa",
-      "delete": "Xóa"
+      "delete": "Xóa",
+      "reply": "Trả lời"
     }
   },
   "notification": {

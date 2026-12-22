@@ -19,4 +19,7 @@ class Perm {
   static const String listingCreate = 'listing.create';
   static const String listingEdit = 'listing.edit';
   static const String listingDelete = 'listing.delete';
+
+  static const String chatView = 'chat.view';
+  static const String chatReply = 'chat.reply';
 }

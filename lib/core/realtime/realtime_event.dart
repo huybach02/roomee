@@ -11,6 +11,8 @@ abstract final class RealtimeEntity {
   static const String role = 'role';
   static const String permission = 'permission';
   static const String notification = 'notification';
+  static const String conversation = 'conversation';
+  static const String chatMessage = 'chat_message';
 }
 
 abstract final class RealtimeAction {

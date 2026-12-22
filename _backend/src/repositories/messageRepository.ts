@@ -1,0 +1,99 @@
+import { injectable } from "tsyringe";
+import { EntityManager, Repository } from "typeorm";
+import { ConversationRead } from "../entities/conversationRead.js";
+import { ListingCardPayload, Message } from "../entities/message.js";
+import { AppDataSource } from "../config/data-source.js";
+import { MessageType, MessageVisibility } from "../utils/constanst.js";
+
+@injectable()
+export class MessageRepository extends Repository<Message> {
+  constructor() {
+    super(Message, AppDataSource.manager);
+  }
+
+  /** Tin mới nhất trước; `before` là `seq` nhỏ nhất đang có ở trang trước. */
+  public async findPage(
+    conversationId: string,
+    options: { before?: string; limit: number; publicOnly: boolean },
+  ): Promise<Message[]> {
+    const qb = this.createQueryBuilder("message")
+      .where("message.conversationId = :conversationId", { conversationId })
+      .orderBy("message.seq", "DESC")
+      .limit(options.limit);
+
+    if (options.before) {
+      qb.andWhere("message.seq < :before", { before: options.before });
+    }
+    if (options.publicOnly) {
+      qb.andWhere("message.visibility = :visibility", {
+        visibility: MessageVisibility.ALL,
+      });
+    }
+
+    return qb.getMany();
+  }
+
+  public async findByClientId(
+    manager: EntityManager,
+    conversationId: string,
+    clientId: string,
+  ): Promise<Message | null> {
+    return manager
+      .createQueryBuilder(Message, "message")
+      .where("message.conversationId = :conversationId", { conversationId })
+      .andWhere("message.clientId = :clientId", { clientId })
+      .getOne();
+  }
+
+  /** Tin đăng của thẻ gần nhất trong cuộc trò chuyện. */
+  public async findLatestListingId(
+    conversationId: string,
+    manager: EntityManager = this.manager,
+  ): Promise<string | null> {
+    const message = await manager
+      .createQueryBuilder(Message, "message")
+      .where("message.conversationId = :conversationId", { conversationId })
+      .andWhere("message.type = :type", { type: MessageType.LISTING })
+      .orderBy("message.seq", "DESC")
+      .limit(1)
+      .getOne();
+
+    return (message?.payload as ListingCardPayload | undefined)?.listingId ?? null;
+  }
+
+  /** conversationId → số tin `userId` chưa đọc (đã đọc hết thì không có trong map). */
+  public async countUnread(
+    conversationIds: string[],
+    userId: string,
+    publicOnly: boolean,
+  ): Promise<Map<string, number>> {
+    if (conversationIds.length === 0) return new Map();
+
+    const qb = this.createQueryBuilder("message")
+      .leftJoin(
+        ConversationRead,
+        "read",
+        "read.conversationId = message.conversationId AND read.userId = :userId",
+        { userId },
+      )
+      .select("message.conversationId", "conversationId")
+      .addSelect("COUNT(*)::int", "count")
+      .where("message.conversationId IN (:...conversationIds)", {
+        conversationIds,
+      })
+      .andWhere("message.seq > COALESCE(read.lastReadSeq, 0)")
+      .groupBy("message.conversationId");
+
+    if (publicOnly) {
+      qb.andWhere("message.visibility = :visibility", {
+        visibility: MessageVisibility.ALL,
+      });
+    }
+
+    const rows = await qb.getRawMany<{
+      conversationId: string;
+      count: number;
+    }>();
+    return new Map(rows.map((row) => [row.conversationId, row.count]));
+  }
+}

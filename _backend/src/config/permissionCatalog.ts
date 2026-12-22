@@ -3,4 +3,5 @@ export const PERMISSION_CATALOG = {
   staff: ["view", "create", "edit", "delete"],
   serviceFee: ["view", "edit"],
   listing: ["view", "create", "edit", "delete"],
+  chat: ["view", "reply"],
 } as const;

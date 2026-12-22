@@ -80,6 +80,29 @@ export enum ListingDisplayState {
   WORKSPACE_INACTIVE = "workspace_inactive", // Khu trọ ngưng hoạt động
 }
 
+export enum MessageSenderRole {
+  TENANT = "tenant", // Người thuê
+  STAFF = "staff", // Nhân sự
+  LANDLORD = "landlord", // Chủ trọ
+  SYSTEM = "system", // Tin hệ thống
+}
+
+export enum MessageType {
+  TEXT = "text", // Văn bản
+  LISTING = "listing", // Thẻ tin đăng
+  SYSTEM = "system", // Tin hệ thống
+}
+
+export enum MessageVisibility {
+  ALL = "all", // Cả hai phía đều thấy
+  INTERNAL = "internal", // Chỉ phía khu trọ thấy
+}
+
+export enum ConversationJoinedVia {
+  SELF = "self", // Tự tham gia, được rời
+  ASSIGNED = "assigned", // Chủ trọ giao, không được rời
+}
+
 export const LISTING_TITLE_MAX_LENGTH = 150;
 export const LISTING_DESCRIPTION_MAX_LENGTH = 2000;
 export const LISTING_PRICE_MAX = 1_000_000_000;

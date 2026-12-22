@@ -108,7 +108,8 @@ export class RealtimeService {
 
   /**
    * Nguồn tính room duy nhất cho user: user:{id} + ws:{id} của mọi workspace user truy cập được
-   * (sở hữu, nhân sự đang làm việc, hoặc có vai trò tạm còn hiệu lực).
+   * (sở hữu, nhân sự đang làm việc, hoặc có vai trò tạm còn hiệu lực)
+   * + ws:{id}:chat của workspace có quyền xem tin nhắn.
    */
   public async resolveRooms(userId: string): Promise<string[]> {
     const permissionMap =
@@ -116,8 +117,13 @@ export class RealtimeService {
 
     return [
       Rooms.user(userId),
-      ...Object.keys(permissionMap).map((workspaceId) =>
-        Rooms.workspace(workspaceId),
+      ...Object.entries(permissionMap).flatMap(([workspaceId, permissions]) =>
+        permissions.includes("chat.view")
+          ? [
+              Rooms.workspace(workspaceId),
+              Rooms.workspaceModule(workspaceId, "chat"),
+            ]
+          : [Rooms.workspace(workspaceId)],
       ),
     ];
   }

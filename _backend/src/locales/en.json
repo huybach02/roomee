@@ -179,13 +179,15 @@
       "room": "Rooms",
       "staff": "Staff",
       "serviceFee": "Service fees",
-      "listing": "Listings"
+      "listing": "Listings",
+      "chat": "Messages"
     },
     "actions": {
       "view": "View",
       "create": "Create",
       "edit": "Edit",
-      "delete": "Delete"
+      "delete": "Delete",
+      "reply": "Reply"
     }
   },
   "notification": {

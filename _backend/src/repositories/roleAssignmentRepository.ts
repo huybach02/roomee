@@ -92,6 +92,20 @@ export class RoleAssignmentRepository extends Repository<RoleAssignment> {
       .getMany();
   }
 
+  /** User đang có vai trò còn hiệu lực tại workspace (kể cả nhân sự từ workspace khác). */
+  public async findActiveUserIdsByWorkspace(
+    workspaceId: string,
+  ): Promise<string[]> {
+    const rows = await this.holdingQuery()
+      .select("DISTINCT assignment.userId", "userId")
+      .andWhere("role.workspaceId = :workspaceId", { workspaceId })
+      .andWhere("role.isActive = true")
+      .andWhere("assignment.startsAt <= NOW()")
+      .getRawMany<{ userId: string }>();
+
+    return rows.map((row) => row.userId);
+  }
+
   /** Assignment của user trong các workspace thuộc chủ trọ `ownerId`. */
   public async listByUserForOwner(
     userId: string,
