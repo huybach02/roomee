@@ -694,6 +694,8 @@
   "chatFilterMentioned": "Nhắc đến tôi",
   "chatFilterUnread": "Chưa đọc",
   "chatSearchHint": "Tìm theo tên người thuê",
+  "chatWorkspaceSearchHint": "Tìm khu trọ theo tên hoặc mã",
+  "chatWorkspaceNoMessage": "Chưa có tin nhắn",
   "chatAwaitingLabel": "Chờ phản hồi",
   "chatUnnamedTenant": "Người thuê",
   "chatJoin": "Tham gia",

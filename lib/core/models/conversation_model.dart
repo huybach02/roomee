@@ -1,4 +1,4 @@
-import 'package:roomee/features/chat/data/models/chat_message_model.dart';
+import 'package:roomee/core/models/chat_message_model.dart';
 
 class ChatWorkspaceModel {
   final String id;
@@ -223,6 +223,7 @@ class ChatWorkspaceSummaryModel {
   final int awaiting;
   final int mentioned;
   final int unread;
+  final ChatMessageModel? lastMessage;
 
   const ChatWorkspaceSummaryModel({
     required this.workspace,
@@ -230,9 +231,11 @@ class ChatWorkspaceSummaryModel {
     this.awaiting = 0,
     this.mentioned = 0,
     this.unread = 0,
+    this.lastMessage,
   });
 
   factory ChatWorkspaceSummaryModel.fromJson(Map<String, dynamic> json) {
+    final lastMessage = json['lastMessage'] as Map?;
     return ChatWorkspaceSummaryModel(
       workspace: ChatWorkspaceModel.fromJson(
         json['workspace'] as Map<String, dynamic>? ?? const {},
@@ -241,6 +244,11 @@ class ChatWorkspaceSummaryModel {
       awaiting: json['awaiting'] as int? ?? 0,
       mentioned: json['mentioned'] as int? ?? 0,
       unread: json['unread'] as int? ?? 0,
+      lastMessage: lastMessage != null
+          ? ChatMessageModel.fromJson(
+              Map<String, dynamic>.from(lastMessage),
+            )
+          : null,
     );
   }
 }

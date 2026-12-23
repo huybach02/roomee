@@ -7,7 +7,7 @@ import 'package:roomee/core/widgets/app_avatar.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/features/chat/chat_formatter.dart';
 import 'package:roomee/features/chat/data/chat_repository.dart';
-import 'package:roomee/features/chat/data/models/conversation_model.dart';
+import 'package:roomee/core/models/conversation_model.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_list_bloc.dart';
 import 'package:roomee/features/chat/presentation/widgets/conversation_list_view.dart';
 import 'package:roomee/features/chat/presentation/widgets/conversation_tile.dart';

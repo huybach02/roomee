@@ -16,7 +16,6 @@ import 'package:roomee/features/auth/presentation/screens/otp_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/register_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/reset_password_screen.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_bloc.dart';
-import 'package:roomee/features/chat/data/models/conversation_model.dart';
 import 'package:roomee/features/chat/presentation/screens/conversation_list_screen.dart';
 import 'package:roomee/features/chat/presentation/screens/conversation_screen.dart';
 import 'package:roomee/features/home/presentation/screens/home_listing_detail_screen.dart';

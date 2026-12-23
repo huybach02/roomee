@@ -6,7 +6,7 @@ import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_bottom_sheet.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/features/chat/chat_formatter.dart';
-import 'package:roomee/features/chat/data/models/conversation_model.dart';
+import 'package:roomee/core/models/conversation_model.dart';
 
 /// Thao tác người dùng chọn: gỡ [removed], hoặc tự rời khi [removed] là null.
 class ConversationMembersResult {

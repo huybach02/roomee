@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/features/chat/chat_formatter.dart';
-import 'package:roomee/features/chat/data/models/chat_message_model.dart';
+import 'package:roomee/core/models/chat_message_model.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_composer.dart';
 import 'package:roomee/features/chat/presentation/widgets/mention_text_controller.dart';
 

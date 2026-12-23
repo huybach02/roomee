@@ -17,8 +17,6 @@ import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/widgets/app_banner.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/chat/data/chat_repository.dart';
-import 'package:roomee/features/chat/data/models/chat_message_model.dart';
-import 'package:roomee/features/chat/data/models/conversation_model.dart';
 import 'package:roomee/features/chat/presentation/bloc/chat_badge_cubit.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_bloc.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_list_bloc.dart';
@@ -1186,10 +1184,63 @@ void main() {
       ];
       allow(isOwner: true, keys: {Perm.chatView});
       await tester.pumpAndSettle();
-      expect(find.text('9'), findsOneWidget);
-      await tester.tap(find.text('3'));
+      expect(
+        find.text('${t('chatCounterUnread')} 5'),
+        findsOneWidget,
+      );
+      expect(find.text('9'), findsNothing);
+      await tester.tap(find.text('${t('chatCounterAwaiting')} 3'));
       await tester.pumpAndSettle();
       expect(find.text('lọc ConversationFilter.awaiting'), findsOneWidget);
+    });
+
+    testWidgets('tab khu trọ: tìm theo tên/mã và lọc nhanh', (tester) async {
+      allow(isOwner: true, keys: {Perm.chatView});
+      final repo = _FakeChatRepository();
+      await pump(
+        tester,
+        Scaffold(body: ChatWorkspaceListScreen(repository: repo)),
+      );
+
+      repo.summaries = const [
+        ChatWorkspaceSummaryModel(
+          workspace: ChatWorkspaceModel(
+            id: 'ws-1',
+            name: 'Nhà trọ A',
+            code: 'NTA001',
+          ),
+          total: 2,
+          unread: 2,
+        ),
+        ChatWorkspaceSummaryModel(
+          workspace: ChatWorkspaceModel(
+            id: 'ws-2',
+            name: 'Khu Bình Dân',
+            code: 'KBD002',
+          ),
+          total: 1,
+          awaiting: 1,
+        ),
+      ];
+      allow(isOwner: true, keys: {Perm.chatView});
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'binh dan');
+      await tester.pumpAndSettle();
+      expect(find.text('Khu Bình Dân'), findsOneWidget);
+      expect(find.text('Nhà trọ A'), findsNothing);
+
+      await tester.enterText(find.byType(TextField), 'NTA');
+      await tester.pumpAndSettle();
+      expect(find.text('Nhà trọ A'), findsOneWidget);
+      expect(find.text('Khu Bình Dân'), findsNothing);
+
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('chatFilterAwaiting')));
+      await tester.pumpAndSettle();
+      expect(find.text('Khu Bình Dân'), findsOneWidget);
+      expect(find.text('Nhà trọ A'), findsNothing);
     });
 
     testWidgets('danh sách: lọc, tìm kiếm, mở cuộc trò chuyện', (tester) async {

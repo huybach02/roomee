@@ -7,7 +7,7 @@ import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/realtime/realtime_event.dart';
 import 'package:roomee/core/realtime/refresh_coalescer.dart';
 import 'package:roomee/features/chat/data/chat_repository.dart';
-import 'package:roomee/features/chat/data/models/conversation_model.dart';
+import 'package:roomee/core/models/conversation_model.dart';
 
 class ChatWorkspaceSummaryState {
   /// null khi chưa tải được lần nào.

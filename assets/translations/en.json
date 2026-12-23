@@ -694,6 +694,8 @@
   "chatFilterMentioned": "Mentions me",
   "chatFilterUnread": "Unread",
   "chatSearchHint": "Search by tenant name",
+  "chatWorkspaceSearchHint": "Search property by name or code",
+  "chatWorkspaceNoMessage": "No messages yet",
   "chatAwaitingLabel": "Awaiting reply",
   "chatUnnamedTenant": "Tenant",
   "chatJoin": "Join",

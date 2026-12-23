@@ -32,7 +32,7 @@
 - Phía khu trọ (chủ trọ, nhân sự, nhân sự có vai trò tạm từ workspace khác) thấy conversation theo quyền `chat.view`, trả lời theo quyền `chat.reply`.
 - Nhân sự bấm **Tham gia** để nhận phụ trách. Chủ trọ **mention** một nhân sự để giao việc, nhân sự đó được thêm thẳng vào conversation.
 - Mention `@chutro` và mention nhân sự, kèm thông báo cho người được nhắc.
-- Tab Nhắn tin phía khu trọ: danh sách card workspace kèm bộ đếm, bấm vào ra danh sách conversation của workspace đó.
+- Tab Nhắn tin phía khu trọ: danh sách card workspace kèm tin cuối, thời gian và badge cần chú ý; có tìm kiếm theo tên/mã và lọc nhanh theo bộ đếm. Bấm vào ra danh sách conversation của workspace đó.
 - Đính kèm **thẻ tin đăng** như một tin nhắn.
 - Realtime, push FCM theo chính sách ở mục 3.8, badge trên tab Nhắn tin.
 - Workspace bị xoá: phía người thuê chuyển sang chỉ đọc.
@@ -72,6 +72,7 @@
 | D15 | Thẻ tin đăng lưu **bản chụp** field công khai lúc gửi, kèm `listingId` | Tin đăng bị sửa / ẩn / xoá thì thẻ vẫn hiện đúng thứ người thuê đã hỏi |
 | D16 | Tên người gửi phía khu trọ: "Lan · Nhà trọ A", **cả hai phía đều thấy**. Avatar chung là icon + màu của workspace. Chủ trọ hiện tên kèm nhãn "Chủ trọ" | Người thuê cảm nhận đang nói chuyện với khu trọ |
 | D17 | Workspace bị xoá mềm: phía người thuê chỉ đọc, banner "Khu trọ đã ngưng hoạt động". Backend chặn gửi bằng `409` | Giữ lịch sử cho người thuê |
+| D18 | Tab Nhắn tin phía khu trọ: mỗi card workspace kèm `lastMessage` (tin cuối phía khu trọ) + thời gian. Backend sắp `attention DESC → tin cuối DESC → tên ASC`. Mobile có ô tìm theo tên/mã (bỏ dấu) và chip lọc nhanh theo bộ đếm, lọc tại client. Badge trên card chỉ hiện khi > 0 | Chủ trọ thấy ngay khu trọ mới có tin; danh sách sạch, không rối |
 
 ---
 
@@ -151,13 +152,16 @@ Card workspace (phía khu trọ), tính cho user `U` tại workspace `W`:
 
 | Bộ đếm | Định nghĩa |
 |---|---|
-| Tổng | Số conversation của `W` |
+| Tổng | Số conversation của `W` (chỉ dùng nội bộ / dữ liệu API; UI không còn hiện cột "Tổng") |
 | Chờ phản hồi | `awaitingReply = true` |
 | Nhắc đến tôi | Có `message_mentions.userId = U` với `seq` lớn hơn `lastReadSeq` của `U` |
 | Chưa đọc | Có tin văn bản với `seq > lastReadSeq` của `U` (không tính tin hệ thống) |
+| Tin cuối (`lastMessage`) | `MessageDto` của conversation có `lastMessageSeq` lớn nhất trong `W` (lấy `conversations.lastMessageId` theo `distinctOn(workspaceId)`) |
 | Cần chú ý (dùng cho badge) | Chưa đọc **và** thuộc một trong: `U` là thành viên thực tế; có mention `U` chưa đọc; chưa có thành viên thực tế nào, `awaitingReply = true`, `U` có `chat.reply` và không phải chủ trọ (chủ trọ chỉ tính khi khu trọ không có nhân sự nào có `chat.reply`) |
 
 "Cần chú ý" khớp đúng với những gì đã push cho `U` (mục 3.8): **badge = số conversation đã báo cho bạn mà bạn chưa đọc**. Người chỉ xem không bị badge làm phiền.
+
+Sắp xếp danh sách workspace (`GET /chat/workspaces`, D18): `attention` (số cần chú ý) giảm dần → thời gian tin cuối (`lastMessage.createdAt`) giảm dần → tên workspace tăng dần. Workspace chưa có tin nào nằm cuối, theo tên.
 
 Badge tab Nhắn tin:
 
@@ -298,7 +302,7 @@ export const CHAT_PUSH_PREVIEW_LENGTH = 100;
 ```text
 _backend/src/
   entities/conversation.ts, message.ts, conversationMember.ts, conversationRead.ts, messageMention.ts
-  repositories/conversationRepository.ts      # danh sách, bộ đếm, upsert, cập nhật last*
+  repositories/conversationRepository.ts      # danh sách, bộ đếm, upsert, cập nhật last*, tin cuối theo workspace (distinctOn)
   repositories/messageRepository.ts           # phân trang cursor, tìm theo clientId, thẻ tin đăng gần nhất
   repositories/conversationMemberRepository.ts
   repositories/roleAssignmentRepository.ts    # + findActiveUserIdsByWorkspace (mục 5.8)
@@ -320,7 +324,7 @@ _backend/src/
 | Method | Endpoint | Body / Query | Response `data` | Ghi chú |
 |---|---|---|---|---|
 | GET | `/badge` | | `{ count }` | Cả hai phía (mục 3.7) |
-| GET | `/workspaces` | | `ChatWorkspaceSummary[]` | Phía khu trọ: card + bộ đếm. Chỉ workspace có `chat.view` |
+| GET | `/workspaces` | | `ChatWorkspaceSummary[]` | Phía khu trọ: card + bộ đếm + `lastMessage`. Chỉ workspace có `chat.view`. Sắp `attention ↓ → tin cuối ↓ → tên ↑` (D18) |
 | GET | `/conversations` | `page`, `limit` | `PaginationResult<TenantConversationDto>` | Người thuê |
 | GET | `/conversations/:id` | | `TenantConversationDto` | |
 | GET | `/conversations/:id/messages` | `before?`, `limit?` | `MessageDto[]` (seq giảm dần) | Chỉ tin `all` |
@@ -440,6 +444,7 @@ interface ChatWorkspaceSummary {
   awaiting: number;
   mentioned: number;
   unread: number;
+  lastMessage: MessageDto | null;   // tin cuối phía khu trọ của conversation mới nhất trong workspace
   attention: number;
 }
 
@@ -547,13 +552,12 @@ await this.notificationService.notify({
 
 ```text
 lib/
+  core/models/conversation_model.dart         # ChatWorkspaceModel, TenantConversationModel, WorkspaceConversationModel, ChatWorkspaceSummaryModel, ConversationFilter
+  core/models/chat_message_model.dart         # ChatMessageModel, ListingCardModel, ChatMentionModel, ChatSystemEvent
   core/permission/permission_keys.dart        # + Perm.chatView, Perm.chatReply
   core/realtime/realtime_event.dart           # + RealtimeEntity.conversation, chatMessage
   core/validation/app_validators.dart         # + ValidationConfig.chatMessageMax = 2000
   features/chat/
-    data/models/conversation_model.dart       # TenantConversationModel, WorkspaceConversationModel, ConversationMemberModel
-    data/models/chat_message_model.dart       # ChatMessageModel, ListingCardModel, MessageMentionModel, MessageSystemModel
-    data/models/chat_workspace_summary_model.dart
     data/chat_remote_datasource.dart
     data/chat_repository.dart
     presentation/bloc/chat_badge_cubit.dart                # global, state = int
@@ -590,7 +594,8 @@ Route mới trong `AppRoutes`: `chatWorkspaceConversations` (extra `{'workspaceI
 **`ChatWorkspaceListScreen`**
 
 - `ChatWorkspaceSummaryCubit` gọi `GET /chat/workspaces`. Nghe socket `conversation` / `chat_message` qua `RefreshCoalescer` để làm mới.
-- Mỗi `ChatWorkspaceCard`: `AppAvatar` (icon + màu workspace), tên, `AppBadge` mã workspace, 4 bộ đếm (Tổng, Chờ phản hồi, Nhắc đến tôi, Chưa đọc). Bấm vào card → danh sách. Bấm vào một bộ đếm → danh sách đã lọc sẵn theo bộ đếm đó.
+- **Ô tìm kiếm** (`AppTextField`) + **chip lọc nhanh** (`ChoiceChip` cuộn ngang: Tất cả / Chờ phản hồi / Nhắc đến tôi / Chưa đọc). Tìm theo tên hoặc mã workspace, bỏ dấu (`FunctionHelper.stripDiacritics`), không phân biệt hoa thường. Lọc hoàn toàn ở client trên danh sách đã tải. Không có kết quả → `AppEmptyState` với `chatSearchEmpty`.
+- Mỗi `ChatWorkspaceCard` (D18): `AppAvatar` (icon + màu workspace), tên (in đậm khi có chưa đọc), thời gian tin cuối (`formatTimeOrDate`), `AppBadge` mã workspace cạnh dòng xem trước tin cuối (`ChatFormatter.workspacePreview`), và các **badge chỉ hiện khi > 0** (`Chưa đọc` màu `danger`, `Nhắc đến tôi` màu `secondary`, `Chờ phản hồi` màu `warning`). Chưa có tin → `chatWorkspaceNoMessage`. Bấm vào card → danh sách. Bấm vào một badge → danh sách đã lọc sẵn theo bộ đếm đó. Không còn hiện cột "Tổng".
 - Không có workspace nào có `chat.view` → trạng thái trống.
 
 **`ConversationListScreen`**
@@ -645,7 +650,7 @@ Route mới trong `AppRoutes`: `chatWorkspaceConversations` (extra `{'workspaceI
 
 ### 6.8 i18n Mobile (thêm vào `vi.json` / `en.json`)
 
-`chatTitle`, `chatEmpty`, `chatWorkspaceEmpty`, `chatCounterTotal`, `chatCounterAwaiting`, `chatCounterMentioned`, `chatCounterUnread`, `chatFilterAll`, `chatFilterAwaiting`, `chatFilterMentioned`, `chatFilterUnread`, `chatSearchHint`, `chatInputHint`, `chatJoin`, `chatJoinSuccess`, `chatViewOnly`, `chatLeave`, `chatLeaveConfirm`, `chatRemoveMember`, `chatRemoveMemberConfirm`, `chatMembers`, `chatOwnerBadge`, `chatAssignedBadge`, `chatMentionOwner`, `chatUnnamedTenant`, `chatSystemJoined`, `chatSystemJoinedTenant`, `chatSystemAdded`, `chatSystemLeft`, `chatSystemRemoved`, `chatSendFailed`, `chatRetry`, `chatListingCard`, `chatListingUnavailable`, `chatWorkspaceInactive`, `chatAwaitingLabel`.
+`chatTitle`, `chatEmpty`, `chatWorkspaceEmpty`, `chatWorkspaceSearchHint`, `chatWorkspaceNoMessage`, `chatCounterTotal`, `chatCounterAwaiting`, `chatCounterMentioned`, `chatCounterUnread`, `chatFilterAll`, `chatFilterAwaiting`, `chatFilterMentioned`, `chatFilterUnread`, `chatSearchHint`, `chatSearchEmpty`, `chatInputHint`, `chatJoin`, `chatJoinSuccess`, `chatViewOnly`, `chatLeave`, `chatLeaveConfirm`, `chatRemoveMember`, `chatRemoveMemberConfirm`, `chatMembers`, `chatOwnerBadge`, `chatAssignedBadge`, `chatMentionOwner`, `chatUnnamedTenant`, `chatSystemJoined`, `chatSystemJoinedTenant`, `chatSystemAdded`, `chatSystemLeft`, `chatSystemRemoved`, `chatSendFailed`, `chatRetry`, `chatListingCard`, `chatListingUnavailable`, `chatWorkspaceInactive`, `chatAwaitingLabel`.
 
 `listingMessageComingSoon` thôi dùng sau cụm 3: xoá key này cùng lúc với đoạn code gọi nó.
 
@@ -722,7 +727,8 @@ Card Nhà trọ A của Minh (chỉ xem) sau bước 8: Tổng 1, Chờ phản h
 | Bước | Việc | Verify |
 |---|---|---|
 | 4.1 | `ChatWorkspaceListScreen` + `ChatWorkspaceSummaryCubit` thay placeholder tab 3 `LandlordScreen` | Hùng thấy A và B. Tuấn thấy A (vai trò tạm) và B. Minh thấy A |
-| 4.2 | `ConversationListScreen` + bộ lọc + tìm kiếm | Bấm bộ đếm "Chờ phản hồi" → danh sách đã lọc |
+| 4.2 | `ConversationListScreen` + bộ lọc + tìm kiếm | Bấm badge "Chờ phản hồi" trên card → danh sách đã lọc |
+| 4.2a | Tab khu trọ: tìm theo tên/mã, chip lọc nhanh, card kèm tin cuối + badge khi > 0, sắp theo mức chú ý | Gõ "binh dan" ra đúng khu trọ; chọn chip "Chờ phản hồi" chỉ còn khu trọ còn nợ phản hồi |
 | 4.3 | `ConversationScreen` side `workspace`: 3 trạng thái thanh dưới, tên "Lan · Nhà trọ A", tin hệ thống | Lan / Minh / Hùng thấy đúng thanh dưới theo mục 6.5 |
 | 4.4 | `ConversationMembersSheet`: gỡ, rời | Hùng gỡ Lan → Lan quay về nút Tham gia ngay (realtime) |
 | 4.5 | Widget test | `flutter test` pass |
@@ -754,6 +760,7 @@ Card Nhà trọ A của Minh (chỉ xem) sau bước 8: Tổng 1, Chờ phản h
 | R1 | Các tin trong cùng transaction trùng `createdAt` → sai thứ tự | Sắp và phân trang theo `seq` (D12) |
 | R2 | `NotificationWorker.resolveWorkspaceUsers` hiện chỉ lấy chủ trọ + `workspace_staffs`, **bỏ sót** người có vai trò tạm từ workspace khác. Thông báo `staff.created` đang không tới những người này | Push chat dùng ứng viên đầy đủ (mục 5.8). Lỗ hổng của notification là việc riêng, **chưa sửa trong plan này** |
 | R3 | Bộ đếm và "Cần chú ý" tính lúc đọc, có lọc quyền theo từng người | Đủ nhanh ở quy mô một khu trọ (quyền đọc qua cache `perm:{userId}`). Chậm thì cache `GET /chat/workspaces` theo user, xoá khi có event |
+| R3a | `GET /chat/workspaces` chạy thêm 1 query `distinctOn` (tin cuối mỗi workspace) + 1 `findByIds` để dựng `lastMessage` | Chỉ 1 dòng mỗi workspace; chậm nữa thì gộp vào phiên bản cache `GET /chat/workspaces` ở R3 |
 | R4 | Ô nhập mention trong Flutter dễ lỗi vị trí khi sửa văn bản | Khối nguyên tử (mục 6.6). Có widget test riêng cho composer |
 | R5 | Nội dung tin hiện trên màn hình khóa | Chấp nhận với chat. Push "chưa ai tham gia" chỉ có tên người thuê. Tuỳ chọn ẩn nội dung để sau |
 | R6 | Redis/BullMQ sập đúng lúc enqueue push → mất push | Như R2 của notification: chấp nhận. Tin vẫn còn, realtime và badge vẫn đúng |
@@ -785,5 +792,6 @@ Card Nhà trọ A của Minh (chỉ xem) sau bước 8: Tổng 1, Chờ phản h
 - [ ] Emit realtime và enqueue **sau commit**.
 - [ ] Mobile: `flutter analyze` và `flutter test` pass. Dùng widget Design System (`AppAvatar`, `AppBadge`, `AppBanner`, `AppButton`, `AppSegmentedSelect`, `AppNotification`, `LoadingScreen`). Chuỗi hiển thị qua `t(...)`, đủ `vi.json` và `en.json`.
 - [ ] Bloc tạo cục bộ truyền `realtimeClient: realtimeClientOf(context)`, hủy subscription trong `close()`.
+- [ ] Model dùng chung đặt tại `lib/core/models/`; mọi chuỗi hiển thị thêm mới có đủ `vi.json` và `en.json` (ví dụ `chatWorkspaceSearchHint`, `chatWorkspaceNoMessage`).
 - [ ] Có migration khi đổi schema.
 - [ ] Verify theo bảng của cụm, đối chiếu với mục 7.2.

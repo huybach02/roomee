@@ -1,7 +1,5 @@
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/network.dart';
-import 'package:roomee/features/chat/data/models/chat_message_model.dart';
-import 'package:roomee/features/chat/data/models/conversation_model.dart';
 
 class ChatRemoteDataSource extends BaseService {
   ChatRemoteDataSource({super.client});

@@ -127,6 +127,25 @@ export class ConversationRepository extends Repository<Conversation> {
     );
   }
 
+  /** workspaceId → id tin cuối (phía khu trọ) của cuộc trò chuyện mới nhất trong khu trọ. */
+  public async findLatestMessageIdsByWorkspaces(
+    workspaceIds: string[],
+  ): Promise<Map<string, string>> {
+    if (workspaceIds.length === 0) return new Map();
+
+    const rows = await this.createQueryBuilder("conversation")
+      .select("conversation.workspaceId", "workspaceId")
+      .addSelect("conversation.lastMessageId", "lastMessageId")
+      .distinctOn(["conversation.workspaceId"])
+      .where("conversation.workspaceId IN (:...workspaceIds)", { workspaceIds })
+      .andWhere("conversation.lastMessageId IS NOT NULL")
+      .orderBy("conversation.workspaceId")
+      .addOrderBy("conversation.lastMessageSeq", "DESC")
+      .getRawMany<{ workspaceId: string; lastMessageId: string }>();
+
+    return new Map(rows.map((row) => [row.workspaceId, row.lastMessageId]));
+  }
+
   /**
    * Số cuộc trò chuyện chưa đọc mà `userId` cần xử lý: đang tham gia, được nhắc,
    * hoặc khách đang chờ mà chưa ai tham gia.

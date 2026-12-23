@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
-import 'package:roomee/features/chat/data/models/chat_message_model.dart';
+import 'package:roomee/core/models/chat_message_model.dart';
 import 'package:roomee/utils/function_helper.dart';
 
 /// Thẻ tin đăng, dùng trong danh sách tin nhắn và phía trên ô nhập.

@@ -133,6 +133,7 @@ export interface ListingChatContext {
 
 export interface ChatWorkspaceSummary extends ConversationCounters {
   workspace: ChatWorkspaceDto;
+  lastMessage: MessageDto | null;
   attention: number;
 }
 
@@ -595,22 +596,30 @@ export class ChatService {
     );
     if (workspaceIds.length === 0) return [];
 
-    const [workspaces, counters, memberIds] = await Promise.all([
-      this.workspaceRepository
-        .createQueryBuilder("workspace")
-        .where("workspace.id IN (:...workspaceIds)", { workspaceIds })
-        .orderBy("workspace.name", "ASC")
-        .getMany(),
-      this.conversationRepository.countByWorkspaces(workspaceIds, userId),
-      this.memberRepository.findUserIdsByWorkspaces(workspaceIds),
+    const [workspaces, counters, memberIds, latestMessageIds] =
+      await Promise.all([
+        this.workspaceRepository
+          .createQueryBuilder("workspace")
+          .where("workspace.id IN (:...workspaceIds)", { workspaceIds })
+          .orderBy("workspace.name", "ASC")
+          .getMany(),
+        this.conversationRepository.countByWorkspaces(workspaceIds, userId),
+        this.memberRepository.findUserIdsByWorkspaces(workspaceIds),
+        this.conversationRepository.findLatestMessageIdsByWorkspaces(
+          workspaceIds,
+        ),
+      ]);
+    const lastMessages = await this.findMessageDtoMap([
+      ...latestMessageIds.values(),
     ]);
 
-    return Promise.all(
+    const summaries = await Promise.all(
       workspaces.map(async (workspace) => {
         const activeMemberIds = await this.filterCanReply(
           workspace.id,
           memberIds.get(workspace.id) ?? [],
         );
+        const lastMessageId = latestMessageIds.get(workspace.id);
         return {
           workspace: toWorkspaceDto(workspace),
           ...(counters.get(workspace.id) ?? {
@@ -619,6 +628,9 @@ export class ChatService {
             mentioned: 0,
             unread: 0,
           }),
+          lastMessage: lastMessageId
+            ? (lastMessages.get(lastMessageId) ?? null)
+            : null,
           attention: await this.conversationRepository.countAttention(
             workspace.id,
             userId,
@@ -633,6 +645,14 @@ export class ChatService {
         };
       }),
     );
+
+    return summaries.sort((a, b) => {
+      if (a.attention !== b.attention) return b.attention - a.attention;
+      const timeA = a.lastMessage?.createdAt?.getTime() ?? 0;
+      const timeB = b.lastMessage?.createdAt?.getTime() ?? 0;
+      if (timeA !== timeB) return timeB - timeA;
+      return a.workspace.name.localeCompare(b.workspace.name);
+    });
   }
 
   public async getBadge(userId: string, userRole: string): Promise<number> {

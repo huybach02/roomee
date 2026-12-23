@@ -4,8 +4,6 @@ import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/features/chat/data/chat_remote_datasource.dart';
-import 'package:roomee/features/chat/data/models/chat_message_model.dart';
-import 'package:roomee/features/chat/data/models/conversation_model.dart';
 
 abstract class IChatRepository {
   /// Phát sau khi chính thiết bị này gửi tin hoặc đánh dấu đã đọc.

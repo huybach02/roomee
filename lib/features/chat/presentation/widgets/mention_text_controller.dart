@@ -3,7 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/features/chat/chat_formatter.dart';
-import 'package:roomee/features/chat/data/models/chat_message_model.dart';
+import 'package:roomee/core/models/chat_message_model.dart';
 
 typedef _MentionBlock = ({int start, int end, ChatMentionModel mention});
 

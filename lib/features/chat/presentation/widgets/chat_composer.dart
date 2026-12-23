@@ -6,7 +6,7 @@ import 'package:roomee/core/widgets/app_avatar.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_text_field.dart';
 import 'package:roomee/features/chat/chat_formatter.dart';
-import 'package:roomee/features/chat/data/models/chat_message_model.dart';
+import 'package:roomee/core/models/chat_message_model.dart';
 import 'package:roomee/features/chat/presentation/widgets/listing_card_bubble.dart';
 import 'package:roomee/features/chat/presentation/widgets/mention_text_controller.dart';
 import 'package:roomee/utils/function_helper.dart';

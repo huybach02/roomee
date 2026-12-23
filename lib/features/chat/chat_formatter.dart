@@ -1,5 +1,5 @@
 import 'package:roomee/core/localization/app_localizations.dart';
-import 'package:roomee/features/chat/data/models/chat_message_model.dart';
+import 'package:roomee/core/models/chat_message_model.dart';
 
 class ChatFormatter {
   ChatFormatter._();

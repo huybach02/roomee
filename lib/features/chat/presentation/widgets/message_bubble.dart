@@ -3,7 +3,7 @@ import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/features/chat/chat_formatter.dart';
-import 'package:roomee/features/chat/data/models/chat_message_model.dart';
+import 'package:roomee/core/models/chat_message_model.dart';
 import 'package:roomee/features/chat/presentation/widgets/listing_card_bubble.dart';
 
 /// Bong bóng tin nhắn: tin của mình nằm bên phải, của phía còn lại nằm bên trái kèm [avatar].
