@@ -43,7 +43,7 @@
 |---|---|
 | Hậu tố phòng trong tên conversation ("Nguyễn Văn A - Phòng 1A") | Chưa có module hợp đồng. `users.hasContract` chỉ là boolean, không gắn phòng hay workspace |
 | Sửa, thu hồi tin nhắn | Để sau |
-| Gửi ảnh, file | Để sau (đã có Cloudinary) |
+| Gửi file | Để sau. Gửi ảnh và chọn emoji đã làm |
 | Ghi chú nội bộ (tin văn bản chỉ phía khu trọ thấy) | Để sau. Cột `visibility` ở mục 4 đã sẵn chỗ |
 | Tắt thông báo theo conversation / chỉ nhận khi bị mention | Để sau |
 | Chat nội bộ (chủ trọ ↔ nhân sự, nhân sự ↔ nhân sự) | Tính năng riêng. Khi làm thì thêm cột `type` bằng migration, không cần chuẩn bị trước |
@@ -226,9 +226,9 @@ Index:
 | `conversationId` | uuid | FK `conversations` `ON DELETE CASCADE` |
 | `senderId` | uuid, nullable | FK `users`. `NULL` với tin hệ thống |
 | `senderRole` | enum `tenant | staff | landlord | system` | Chốt lúc gửi (chủ workspace = `landlord`) |
-| `type` | enum `text | listing | system` | |
+| `type` | enum `text | image | listing | system` | `image`: 1–10 ảnh, lưu trong bảng `images` (`entityType = message`) |
 | `visibility` | enum `all | internal`, default `all` | D9 |
-| `content` | text, nullable | Bắt buộc với `text`, `NULL` với loại khác |
+| `content` | text, nullable | Bắt buộc với `text`, tùy chọn với `image`, `NULL` với loại khác |
 | `payload` | jsonb, nullable | `listing`: `{ listingId, title, rentPrice, coverImageUrl, area }`. `system`: `{ event, targetUserId }` |
 | `clientId` | uuid, nullable | D14 |
 
@@ -471,7 +471,8 @@ interface Mentionable { userId: string; name: string | null; isOwner: boolean }
    a2. Chống trùng: đã có tin (conversationId, clientId) → trả lại các tin của lần gửi trước, dừng.
        Kiểm tra sau khi khoá, nên hai lần gửi lại cùng lúc không đụng unique index (không 500).
    b. Có listingId và thẻ tin đăng gần nhất của conversation khác listingId → INSERT tin `listing` (payload = bản chụp).
-   c. INSERT tin `text` (clientId gắn vào tin này).
+   c. INSERT tin `text`, hoặc `image` khi có `imagePaths` (clientId gắn vào tin này).
+   c1. Gắn các ảnh tạm do chính người gửi tải lên (`scope = message`) vào tin; ảnh không hợp lệ thì 400 và rollback.
    d. INSERT message_mentions.
    e. Chủ trọ gửi lần đầu → INSERT thành viên `self` cho chủ trọ (không tin hệ thống).
    f. Chủ trọ mention người chưa là thành viên → upsert `assigned` + tin hệ thống `added` (internal) + `joined` (all).
@@ -779,7 +780,6 @@ Card Nhà trọ A của Minh (chỉ xem) sau bước 8: Tổng 1, Chờ phản h
 | Hậu tố "Phòng 1A" | Thêm join hợp đồng khi dựng `WorkspaceConversationDto.tenant`. Không sửa dữ liệu chat |
 | Ghi chú nội bộ | Cho phía khu trọ gửi tin `text` với `visibility = internal` |
 | Sửa / thu hồi tin | Thêm `editedAt`, `deletedAt` cho `messages` + event `chat_message` / `updated` |
-| Ảnh | `type = image`, `payload` chứa url (`ImageService`) |
 | Tắt thông báo theo conversation | Cột `mutedAt` trong `conversation_reads` (hoặc bảng riêng), worker lọc khi tìm người nhận |
 | Chat nội bộ | Thêm `conversations.type`, cho `workspaceId` / `tenantId` nullable bằng migration, unique chỉ áp cho `type = tenant_workspace` |
 

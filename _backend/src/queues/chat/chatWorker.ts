@@ -3,6 +3,7 @@ import { Job } from "bullmq";
 import { BaseWorker } from "../baseWorker.js";
 import { Message } from "../../entities/message.js";
 import { ConversationMemberRepository } from "../../repositories/conversationMemberRepository.js";
+import { ImageRepository } from "../../repositories/imageRepository.js";
 import { MessageMentionRepository } from "../../repositories/messageMentionRepository.js";
 import { MessageRepository } from "../../repositories/messageRepository.js";
 import { RefreshTokenRepository } from "../../repositories/refreshTokenRepository.js";
@@ -12,6 +13,7 @@ import { PushService } from "../../services/pushService.js";
 import { renderMentions } from "../../utils/chatMention.js";
 import {
   CHAT_PUSH_PREVIEW_LENGTH,
+  ImageEntityType,
   MessageSenderRole,
 } from "../../utils/constanst.js";
 import { normalizeLocale, SupportedLocale, t } from "../../utils/i18n.js";
@@ -30,6 +32,7 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
   constructor(
     private messageRepository: MessageRepository,
     private mentionRepository: MessageMentionRepository,
+    private imageRepository: ImageRepository,
     private memberRepository: ConversationMemberRepository,
     private roleAssignmentRepository: RoleAssignmentRepository,
     private refreshTokenRepository: RefreshTokenRepository,
@@ -57,6 +60,7 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
   private async buildTenantPush(message: Message): Promise<ChatPush> {
     const { tenantId, workspace } = message.conversation;
     const mentions = await this.mentionRepository.findByMessages([message.id]);
+    const imageCount = await this.countImages(message);
 
     return {
       userIds: [tenantId],
@@ -71,7 +75,9 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
           ]),
         );
         const senderName = message.sender?.fullName ?? workspace.name;
-        const content = renderMentions(message.content ?? "", names);
+        const content = message.content
+          ? renderMentions(message.content, names)
+          : t("chatPush.sentImages", { count: imageCount }, locale);
         return {
           title: workspace.name,
           body: `${senderName}: ${this.toPreview(content)}`,
@@ -94,12 +100,16 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
       members.map((member) => member.userId),
     );
     if (memberIds.length > 0) {
+      const imageCount = await this.countImages(message);
       return {
         userIds: memberIds,
         workspaceId,
         buildContent: (locale) => ({
           title: tenantNameOf(locale),
-          body: this.toPreview(message.content ?? ""),
+          body: this.toPreview(
+            message.content ??
+              t("chatPush.sentImages", { count: imageCount }, locale),
+          ),
         }),
       };
     }
@@ -124,6 +134,14 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
         ),
       }),
     };
+  }
+
+  private async countImages(message: Message): Promise<number> {
+    const images = await this.imageRepository.findByEntity(
+      ImageEntityType.MESSAGE,
+      message.id,
+    );
+    return images.length;
   }
 
   private async send(conversationId: string, push: ChatPush): Promise<void> {

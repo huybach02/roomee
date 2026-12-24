@@ -1,5 +1,5 @@
 import { injectable } from "tsyringe";
-import { Repository } from "typeorm";
+import { EntityManager, Repository } from "typeorm";
 import { Image } from "../entities/image.js";
 import { AppDataSource } from "../config/data-source.js";
 import { ImageStatus } from "../utils/constanst.js";
@@ -44,6 +44,25 @@ export class ImageRepository extends Repository<Image> {
     return this.createQueryBuilder("image")
       .where("image.path IN (:...paths)", { paths })
       .getMany();
+  }
+
+  /** Gắn ảnh tạm do `userId` upload vào bản ghi; false nếu ảnh không còn dùng được. */
+  public async attachTemp(
+    manager: EntityManager,
+    path: string,
+    userId: string,
+    values: Pick<Image, "entityType" | "entityId" | "sortOrder">,
+  ): Promise<boolean> {
+    const result = await manager
+      .createQueryBuilder()
+      .update(Image)
+      .set({ ...values, status: ImageStatus.ACTIVE, updatedBy: userId })
+      .where("path = :path", { path })
+      .andWhere("status = :temp", { temp: ImageStatus.TEMP })
+      .andWhere("createdBy = :userId", { userId })
+      .andWhere("deletedAt IS NULL")
+      .execute();
+    return result.affected === 1;
   }
 
   public async findExpiredTempImages(cutoffDate: Date): Promise<Image[]> {

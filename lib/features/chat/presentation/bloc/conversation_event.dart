@@ -21,8 +21,13 @@ class ConversationRefreshEvent extends ConversationEvent {
 class ConversationSendEvent extends ConversationEvent {
   final String content;
   final List<ChatMentionModel> mentions;
+  final List<File> images;
 
-  const ConversationSendEvent(this.content, {this.mentions = const []});
+  const ConversationSendEvent(
+    this.content, {
+    this.mentions = const [],
+    this.images = const [],
+  });
 }
 
 class ConversationRetryEvent extends ConversationEvent {

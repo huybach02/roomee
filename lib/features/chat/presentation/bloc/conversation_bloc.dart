@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,7 @@ import 'package:roomee/core/realtime/refresh_coalescer.dart';
 import 'package:roomee/features/chat/data/chat_repository.dart';
 import 'package:roomee/core/models/chat_message_model.dart';
 import 'package:roomee/core/models/conversation_model.dart';
+import 'package:roomee/features/general/data/general_repository.dart';
 import 'package:roomee/utils/constanst.dart';
 import 'package:roomee/utils/function_helper.dart';
 
@@ -21,6 +23,7 @@ part 'conversation_state.dart';
 /// hoặc từ một tin đăng ([listingId]). Có [workspaceId] là xem từ phía khu trọ.
 class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
   final IChatRepository _repository;
+  final IImageUploadRepository _imageUploadRepository;
   final String? _listingId;
   final String? _workspaceId;
   final Duration _readDelay;
@@ -39,11 +42,13 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     this._listingId,
     this._workspaceId,
     IChatRepository? repository,
+    IImageUploadRepository? imageUploadRepository,
     IRealtimeClient? realtimeClient,
     this._readDelay = const Duration(seconds: 1),
     Duration coalescerWindow = const Duration(milliseconds: 500),
   }) : assert(conversationId != null || _listingId != null),
        _repository = repository ?? ChatRepository(),
+       _imageUploadRepository = imageUploadRepository ?? GeneralRepository(),
        super(ConversationState(conversationId: conversationId)) {
     on<ConversationLoadEvent>(_onLoad);
     on<ConversationLoadMoreEvent>(_onLoadMore);
@@ -310,6 +315,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       clientId: FunctionHelper.generateUuid(),
       content: event.content,
       mentions: event.mentions,
+      images: event.images,
       listing: state.attachedListing,
     );
     emit(
@@ -343,16 +349,34 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
 
     final conversationId = state.conversationId;
     try {
+      var imagePaths = message.imagePaths;
+      if (message.images.isNotEmpty && imagePaths.isEmpty) {
+        final uploaded = await _imageUploadRepository.uploadImages(
+          message.images,
+          scope: 'message',
+        );
+        imagePaths = uploaded.map((image) => image.path).toList();
+        // Giữ lại để gửi lỗi thì lần sau không phải tải ảnh lên nữa.
+        _updatePending(
+          message,
+          emit,
+          listing: message.listing,
+          imagePaths: imagePaths,
+        );
+      }
+
       final result = conversationId == null
           ? await _repository.sendFromListing(
               _listingId!,
               content: message.content,
               clientId: clientId,
+              imagePaths: imagePaths,
             )
           : await _repository.sendMessage(
               conversationId,
               content: message.content,
               clientId: clientId,
+              imagePaths: imagePaths,
               listingId: message.listing?.listingId,
               workspaceId: _workspaceId,
             );
@@ -394,6 +418,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     PendingMessage message,
     Emitter<ConversationState> emit, {
     required ListingCardModel? listing,
+    List<String>? imagePaths,
     String? error,
   }) {
     final next = PendingMessage(
@@ -401,6 +426,8 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       content: message.content,
       mentions: message.mentions,
       listing: listing,
+      images: message.images,
+      imagePaths: imagePaths ?? message.imagePaths,
       error: error,
     );
     emit(

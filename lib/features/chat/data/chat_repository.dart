@@ -49,6 +49,7 @@ abstract class IChatRepository {
     String conversationId, {
     required String content,
     required String clientId,
+    List<String> imagePaths = const [],
     String? listingId,
     String? workspaceId,
   });
@@ -58,6 +59,7 @@ abstract class IChatRepository {
     String listingId, {
     required String content,
     required String clientId,
+    List<String> imagePaths = const [],
   });
   Future<void> markRead(
     String conversationId,
@@ -131,11 +133,13 @@ class ChatRepository implements IChatRepository {
     String conversationId, {
     required String content,
     required String clientId,
+    List<String> imagePaths = const [],
     String? listingId,
     String? workspaceId,
   }) async {
     final response = await _remoteDataSource.sendMessage(conversationId, {
       'content': content,
+      'imagePaths': imagePaths,
       'clientId': clientId,
       'listingId': ?listingId,
     }, workspaceId: workspaceId);
@@ -149,9 +153,11 @@ class ChatRepository implements IChatRepository {
     String listingId, {
     required String content,
     required String clientId,
+    List<String> imagePaths = const [],
   }) async {
     final response = await _remoteDataSource.sendFromListing(listingId, {
       'content': content,
+      'imagePaths': imagePaths,
       'clientId': clientId,
     });
     final result = _requireData(response.data);

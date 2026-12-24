@@ -208,7 +208,8 @@
   "chatPush": {
     "newMessage": "New message from {tenantName}",
     "owner": "Landlord",
-    "staff": "Staff"
+    "staff": "Staff",
+    "sentImages": "Sent {count} photo(s)"
   },
   "notificationTypes": {
     "roleAssignment": {

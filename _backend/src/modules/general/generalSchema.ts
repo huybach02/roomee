@@ -14,9 +14,11 @@ export type ProvinceIdParam = z.infer<typeof provinceIdParamSchema>;
 export const uploadImagesBodySchema = z
   .object({
     workspaceId: ruleValidates.uuidRule("workspaceId").optional(),
-    scope: z.literal(ImageEntityType.LISTING).optional(),
+    scope: z
+      .enum([ImageEntityType.LISTING, ImageEntityType.MESSAGE])
+      .optional(),
   })
-  .refine((body) => !body.scope || body.workspaceId, {
+  .refine((body) => body.scope !== ImageEntityType.LISTING || body.workspaceId, {
     path: ["workspaceId"],
     message: "workspaceId is required",
   });

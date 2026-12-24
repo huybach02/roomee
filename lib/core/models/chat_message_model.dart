@@ -1,5 +1,6 @@
 enum ChatMessageType {
   text('text'),
+  image('image'),
   listing('listing'),
   system('system');
 
@@ -63,6 +64,21 @@ class ListingCardModel {
   }
 }
 
+class ChatImageModel {
+  final String url;
+  final String thumbnailUrl;
+
+  const ChatImageModel({required this.url, required this.thumbnailUrl});
+
+  factory ChatImageModel.fromJson(Map<String, dynamic> json) {
+    final url = json['url'] as String? ?? '';
+    return ChatImageModel(
+      url: url,
+      thumbnailUrl: json['thumbnailUrl'] as String? ?? url,
+    );
+  }
+}
+
 /// Người được nhắc trong tin, hoặc người có thể nhắc.
 class ChatMentionModel {
   final String userId;
@@ -96,6 +112,7 @@ class ChatMessageModel {
   final String? senderName;
   final String? content;
   final List<ChatMentionModel> mentions;
+  final List<ChatImageModel> images;
   final ListingCardModel? listing;
   final ChatSystemEvent? systemEvent;
   final String? systemTargetName;
@@ -112,6 +129,7 @@ class ChatMessageModel {
     this.senderName,
     this.content,
     this.mentions = const [],
+    this.images = const [],
     this.listing,
     this.systemEvent,
     this.systemTargetName,
@@ -136,6 +154,11 @@ class ChatMessageModel {
           .map(
             (e) =>
                 ChatMentionModel.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList(),
+      images: (json['images'] as List<dynamic>? ?? [])
+          .map(
+            (e) => ChatImageModel.fromJson(Map<String, dynamic>.from(e as Map)),
           )
           .toList(),
       listing: listing != null

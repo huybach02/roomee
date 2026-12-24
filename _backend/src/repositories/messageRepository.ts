@@ -3,7 +3,11 @@ import { EntityManager, Repository } from "typeorm";
 import { ConversationRead } from "../entities/conversationRead.js";
 import { ListingCardPayload, Message } from "../entities/message.js";
 import { AppDataSource } from "../config/data-source.js";
-import { MessageType, MessageVisibility } from "../utils/constanst.js";
+import {
+  MessageType,
+  MessageVisibility,
+  UNREAD_MESSAGE_TYPES,
+} from "../utils/constanst.js";
 
 @injectable()
 export class MessageRepository extends Repository<Message> {
@@ -124,7 +128,7 @@ export class MessageRepository extends Repository<Message> {
     return (message?.payload as ListingCardPayload | undefined)?.listingId ?? null;
   }
 
-  /** conversationId → số tin văn bản `userId` chưa đọc (đã đọc hết thì không có trong map). */
+  /** conversationId → số tin văn bản và tin ảnh `userId` chưa đọc (đã đọc hết thì không có trong map). */
   public async countUnread(
     conversationIds: string[],
     userId: string,
@@ -144,7 +148,7 @@ export class MessageRepository extends Repository<Message> {
       .where("message.conversationId IN (:...conversationIds)", {
         conversationIds,
       })
-      .andWhere("message.type = :type", { type: MessageType.TEXT })
+      .andWhere("message.type IN (:...types)", { types: UNREAD_MESSAGE_TYPES })
       .andWhere("message.seq > COALESCE(read.lastReadSeq, 0)")
       .groupBy("message.conversationId");
 

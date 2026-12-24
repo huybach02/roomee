@@ -82,7 +82,7 @@ export class Message extends Mixin(AuditableTrait) {
   })
   visibility: MessageVisibility;
 
-  /** Chỉ có với tin văn bản. */
+  /** Chỉ có với tin văn bản và tin ảnh có kèm chữ. */
   @Column({ type: "text", nullable: true })
   content: string | null;
 

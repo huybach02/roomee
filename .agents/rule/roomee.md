@@ -36,6 +36,7 @@
 - **Lưu trữ bảo mật:** `flutter_secure_storage` (`^11.2.0`)
 - **Định dạng / Đa ngôn ngữ:** `intl` (`^0.20.3`) + `flutter_localizations` (SDK) + JSON dictionaries (`assets/translations/vi.json`, `en.json`)
 - **Lint:** `flutter_lints` (`^6.0.0`)
+- **Emoji:** `emoji_picker_flutter` (`^4.5.4`)
 - **Icons:** `cupertino_icons` (`^1.0.8`)
 - **Các package trong roadmap nhưng CHƯA cài:** `freezed`, `json_serializable`, `get_it`, `cached_network_image`, `file_picker` (chỉ cài khi triển khai tính năng tương ứng).
 

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -13,6 +15,7 @@ import 'package:roomee/core/widgets/app_banner.dart';
 import 'package:roomee/core/widgets/app_button.dart';
 import 'package:roomee/core/widgets/app_confirm_dialog.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
+import 'package:roomee/core/widgets/app_image_picker.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/chat/chat_formatter.dart';
@@ -104,8 +107,14 @@ class _ConversationScreenState extends State<ConversationScreen>
     if (confirmed == true && mounted) Navigator.of(context).pop();
   }
 
-  void _send(String content, List<ChatMentionModel> mentions) {
-    _bloc.add(ConversationSendEvent(content, mentions: mentions));
+  void _send(
+    String content,
+    List<ChatMentionModel> mentions,
+    List<File> images,
+  ) {
+    _bloc.add(
+      ConversationSendEvent(content, mentions: mentions, images: images),
+    );
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
@@ -130,6 +139,11 @@ class _ConversationScreenState extends State<ConversationScreen>
     } finally {
       _isOpeningListing = false;
     }
+  }
+
+  Future<void> _openImage(ChatImageModel image) async {
+    await AppImagePicker.showImagePreview(context, imageUrl: image.url);
+    if (mounted) _markSeen();
   }
 
   Future<void> _openMembers(WorkspaceConversationDetailModel detail) async {
@@ -184,6 +198,9 @@ class _ConversationScreenState extends State<ConversationScreen>
       content: message.content,
       mentions: message.mentions,
       listing: listing,
+      images: [
+        for (final image in message.images) NetworkImage(image.thumbnailUrl),
+      ],
       senderName: isMine
           ? null
           : ChatFormatter.senderName(message, workspace.name),
@@ -196,6 +213,7 @@ class _ConversationScreenState extends State<ConversationScreen>
       onListingTap: listing != null
           ? () => _openListing(listing.listingId)
           : null,
+      onImageTap: (index) => _openImage(message.images[index]),
     );
   }
 
@@ -220,6 +238,9 @@ class _ConversationScreenState extends State<ConversationScreen>
       content: message.content,
       mentions: message.mentions,
       listing: listing,
+      images: [
+        for (final image in message.images) NetworkImage(image.thumbnailUrl),
+      ],
       senderName: isMine
           ? null
           : isTenant
@@ -242,15 +263,17 @@ class _ConversationScreenState extends State<ConversationScreen>
       onListingTap: listing != null
           ? () => _openListing(listing.listingId)
           : null,
+      onImageTap: (index) => _openImage(message.images[index]),
     );
   }
 
   Widget _buildPending(PendingMessage message) {
     return MessageBubble(
       isMine: true,
-      content: message.content,
+      content: message.content.isEmpty ? null : message.content,
       mentions: message.mentions,
       listing: message.listing,
+      images: [for (final image in message.images) FileImage(image)],
       caption: t('chatSending'),
       error: message.error,
       onRetry: () => _bloc.add(ConversationRetryEvent(message.clientId)),
@@ -397,7 +420,9 @@ class _ConversationScreenState extends State<ConversationScreen>
       builder: (context, state) => PopScope(
         canPop: !state.pending.any((message) => message.isFailed),
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _confirmLeave();
+          // Bảng emoji của ô nhập cũng chặn thoát, khi đó không cần hỏi.
+          final hasFailed = state.pending.any((message) => message.isFailed);
+          if (!didPop && hasFailed) _confirmLeave();
         },
         child: Scaffold(
           backgroundColor: DefaultColors.white,

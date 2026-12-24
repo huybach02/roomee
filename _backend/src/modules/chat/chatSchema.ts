@@ -6,6 +6,7 @@ import {
   CHAT_MESSAGE_MAX_LENGTH,
   CHAT_MESSAGES_PAGE_SIZE,
   MAX_PAGE_LIMIT,
+  UPLOAD_MAX_FILES,
 } from "../../utils/constanst.js";
 
 export function parseInput<T extends z.ZodType>(
@@ -79,18 +80,28 @@ export const messageQuerySchema = z.object({
 
 export type MessageQueryDto = z.infer<typeof messageQuerySchema>;
 
-export const sendMessageSchema = z.object({
-  content: ruleValidates.requiredString("Content", {
-    max: CHAT_MESSAGE_MAX_LENGTH,
-  }),
+const messageShape = z.object({
+  content: ruleValidates
+    .requiredString("Content", { min: 0, max: CHAT_MESSAGE_MAX_LENGTH })
+    .default(""),
+  imagePaths: z
+    .array(ruleValidates.requiredString("Image path", { max: 500 }))
+    .max(UPLOAD_MAX_FILES)
+    .default([]),
   clientId: ruleValidates.uuidRule("Client ID"),
 });
 
+const hasBody = (dto: { content: string; imagePaths: string[] }): boolean =>
+  dto.content.length > 0 || dto.imagePaths.length > 0;
+const missingBody = { path: ["content"], message: "Content is required" };
+
+export const sendMessageSchema = messageShape.refine(hasBody, missingBody);
+
 export type SendMessageDto = z.infer<typeof sendMessageSchema>;
 
-export const sendTenantMessageSchema = sendMessageSchema.extend({
-  listingId: ruleValidates.uuidRule("Listing ID").nullish(),
-});
+export const sendTenantMessageSchema = messageShape
+  .extend({ listingId: ruleValidates.uuidRule("Listing ID").nullish() })
+  .refine(hasBody, missingBody);
 
 export type SendTenantMessageDto = z.infer<typeof sendTenantMessageSchema>;
 

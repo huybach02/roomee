@@ -74,15 +74,92 @@ class AppImagePicker extends StatefulWidget {
   @override
   State<AppImagePicker> createState() => _AppImagePickerState();
 
+  /// Hỏi lấy ảnh từ thư viện hay camera, null nếu người dùng đóng bảng chọn.
+  static Future<ImageSource?> chooseSource(BuildContext context) {
+    return showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: DefaultColors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  t('imagePickerChooseSource'),
+                  style: const TextStyle(
+                    fontSize: FontSizes.standardUp,
+                    fontWeight: FontWeight.bold,
+                    color: DefaultColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: DefaultColors.primary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.photo_library_outlined,
+                      color: DefaultColors.primary,
+                    ),
+                  ),
+                  title: Text(
+                    t('imagePickerGallery'),
+                    style: const TextStyle(
+                      fontSize: FontSizes.standard,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: DefaultColors.secondary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.camera_alt_outlined,
+                      color: DefaultColors.secondary,
+                    ),
+                  ),
+                  title: Text(
+                    t('imagePickerCamera'),
+                    style: const TextStyle(
+                      fontSize: FontSizes.standard,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   /// Hiển thị dialog xem trước ảnh toàn màn hình (dùng cho cả form & detail).
-  static void showImagePreview(
+  static Future<void> showImagePreview(
     BuildContext context, {
     File? localFile,
     String? imageUrl,
-  }) {
+  }) async {
     if (localFile == null && (imageUrl == null || imageUrl.isEmpty)) return;
 
-    showDialog<void>(
+    await showDialog<void>(
       context: context,
       barrierColor: Colors.black87,
       builder: (dialogContext) {
@@ -211,80 +288,7 @@ class _AppImagePickerState extends State<AppImagePicker> {
       return;
     }
 
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      backgroundColor: DefaultColors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  t('imagePickerChooseSource'),
-                  style: const TextStyle(
-                    fontSize: FontSizes.standardUp,
-                    fontWeight: FontWeight.bold,
-                    color: DefaultColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: DefaultColors.primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.photo_library_outlined,
-                      color: DefaultColors.primary,
-                    ),
-                  ),
-                  title: Text(
-                    t('imagePickerGallery'),
-                    style: const TextStyle(
-                      fontSize: FontSizes.standard,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: DefaultColors.secondary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.camera_alt_outlined,
-                      color: DefaultColors.secondary,
-                    ),
-                  ),
-                  title: Text(
-                    t('imagePickerCamera'),
-                    style: const TextStyle(
-                      fontSize: FontSizes.standard,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-
+    final source = await AppImagePicker.chooseSource(context);
     if (source == null || !mounted) return;
     await _pickAndUpload(source);
   }

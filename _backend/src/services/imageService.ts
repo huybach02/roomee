@@ -1,4 +1,5 @@
 import { injectable } from "tsyringe";
+import { EntityManager } from "typeorm";
 import { Image } from "../entities/image.js";
 import { ImageRepository } from "../repositories/imageRepository.js";
 import { WorkspaceRepository } from "../repositories/workspaceRepository.js";
@@ -28,7 +29,7 @@ export interface UploadTempImagesOptions {
   userEmail?: string;
   userRole?: string;
   workspaceId?: string;
-  scope?: ImageEntityType.LISTING;
+  scope?: ImageEntityType.LISTING | ImageEntityType.MESSAGE;
 }
 
 export interface SyncImagesParams {
@@ -125,10 +126,17 @@ export class ImageService {
     };
   }
 
+  public buildThumbnailUrl(path: string): string {
+    return this.cloudinaryService.buildThumbnailUrl(path);
+  }
+
   private async resolveUploadFolder(
     userId: string,
     options?: UploadTempImagesOptions,
   ): Promise<string> {
+    // Phía bên kia cuộc trò chuyện thấy link ảnh nên thư mục không được chứa email.
+    if (options?.scope === ImageEntityType.MESSAGE) return `chat/${userId}`;
+
     const uploaderEmail = sanitizeEmailSegment(options?.userEmail, userId);
     const uploaderSegment =
       options?.userRole === UserRole.LANDLORD
@@ -174,7 +182,7 @@ export class ImageService {
    * Upload 1 hoặc nhiều ảnh tạm lên Cloudinary theo cấu trúc:
    * `<landlordEmail>/<WORKSPACE_CODE>_<UUID>/<uploaderEmail>` (thêm tiền tố `landlord_` nếu người upload là landlord)
    * bên trong folder gốc của project và lưu record `temp` vào DB.
-   * Riêng `scope = listing` lưu vào `listings/<workspaceId>`.
+   * Riêng `scope = listing` lưu vào `listings/<workspaceId>`, `scope = message` lưu vào `chat/<userId>`.
    */
   public async uploadTempImages(
     files: Express.Multer.File[],
@@ -395,6 +403,24 @@ export class ImageService {
     }
 
     return saved.map((img) => this.toDto(img));
+  }
+
+  /** Gắn ảnh tạm của người gửi vào tin nhắn, trong cùng transaction lưu tin. */
+  public async attachToMessage(
+    manager: EntityManager,
+    messageId: string,
+    paths: string[],
+    userId: string,
+  ): Promise<void> {
+    for (const [sortOrder, path] of paths.entries()) {
+      const attached = await this.imageRepository.attachTemp(
+        manager,
+        path,
+        userId,
+        { entityType: ImageEntityType.MESSAGE, entityId: messageId, sortOrder },
+      );
+      if (!attached) throw AppError.badRequest(t("upload.invalidImagePath"));
+    }
   }
 
   /**

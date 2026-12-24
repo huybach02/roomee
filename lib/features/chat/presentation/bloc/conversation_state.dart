@@ -9,6 +9,10 @@ class PendingMessage {
   final String content;
   final List<ChatMentionModel> mentions;
   final ListingCardModel? listing;
+  final List<File> images;
+
+  /// Đường dẫn của [images] trên server, rỗng khi chưa tải lên.
+  final List<String> imagePaths;
 
   /// Lý do gửi lỗi; null là đang gửi.
   final String? error;
@@ -18,6 +22,8 @@ class PendingMessage {
     required this.content,
     this.mentions = const [],
     this.listing,
+    this.images = const [],
+    this.imagePaths = const [],
     this.error,
   });
 

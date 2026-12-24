@@ -70,6 +70,7 @@ export interface MessageDto {
   sender: { id: string; name: string | null } | null;
   content: string | null;
   mentions: MentionDto[];
+  images: { url: string; thumbnailUrl: string }[];
   listing: ListingCardPayload | null;
   system: {
     event: SystemMessagePayload["event"];
@@ -139,7 +140,7 @@ export interface ChatWorkspaceSummary extends ConversationCounters {
 
 type NewMessage = Pick<Message, "type" | "senderRole"> & Partial<Message>;
 
-/** Các tin chèn quanh tin văn bản trong cùng một lần gửi. */
+/** Các tin chèn quanh tin của người dùng trong cùng một lần gửi. */
 interface ExtraMessages {
   before?: NewMessage[];
   after?: NewMessage[];
@@ -740,15 +741,22 @@ export class ChatService {
       const messages = await this.saveMessages(manager, conversation.id, [
         ...before,
         {
-          type: MessageType.TEXT,
+          type:
+            dto.imagePaths.length > 0 ? MessageType.IMAGE : MessageType.TEXT,
           senderRole,
           senderId,
-          content: dto.content,
+          content: dto.content || null,
           clientId: dto.clientId,
         },
         ...after,
       ]);
       const { id: messageId, seq } = messages[before.length];
+      await this.imageService.attachToMessage(
+        manager,
+        messageId,
+        dto.imagePaths,
+        senderId,
+      );
       await manager.save(
         MessageMention,
         mentionedIds.map((userId) =>
@@ -1126,6 +1134,12 @@ export class ChatService {
     const mentions = await this.mentionRepository.findByMessages(
       messages.map((message) => message.id),
     );
+    const images = await this.imageService.getImagesMap(
+      ImageEntityType.MESSAGE,
+      messages
+        .filter((message) => message.type === MessageType.IMAGE)
+        .map((message) => message.id),
+    );
     const names = await this.findUserNames(
       messages.flatMap((message) => [message.senderId, targetIdOf(message)]),
     );
@@ -1146,6 +1160,10 @@ export class ChatService {
         mentions: mentions
           .filter((mention) => mention.messageId === message.id)
           .map(({ userId, name, isOwner }) => ({ userId, name, isOwner })),
+        images: (images.get(message.id) ?? []).map(({ url, path }) => ({
+          url,
+          thumbnailUrl: this.imageService.buildThumbnailUrl(path),
+        })),
         listing:
           message.type === MessageType.LISTING
             ? (message.payload as ListingCardPayload)

@@ -8,6 +8,9 @@ const int _apiPort = 5000;
 const int defaultPageSize = 20;
 const int maxPageLimit = 100;
 const int chatMessagesPageSize = 30;
+
+/// Số ảnh tối đa trong một tin nhắn.
+const int chatImagesMax = 10;
 const int maxServiceFeesPerWorkspace = 50;
 
 String _resolveApiBaseUrl() {

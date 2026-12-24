@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:dio/dio.dart' show ProgressCallback;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -27,6 +29,8 @@ import 'package:roomee/features/chat/presentation/screens/tenant_conversation_li
 import 'package:roomee/features/chat/presentation/widgets/chat_badge.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_composer.dart';
 import 'package:roomee/features/chat/presentation/widgets/listing_card_bubble.dart';
+import 'package:roomee/features/chat/chat_formatter.dart';
+import 'package:roomee/features/general/data/general_repository.dart';
 import 'package:roomee/features/home/data/home_listing_repository.dart';
 import 'package:roomee/utils/constanst.dart';
 import 'package:roomee/utils/function_helper.dart';
@@ -109,6 +113,7 @@ typedef _Sent = ({
   String? listingId,
   String content,
   String clientId,
+  List<String> imagePaths,
 });
 
 /// Server giả: gửi lại cùng `clientId` trả về đúng tin đã lưu.
@@ -220,6 +225,7 @@ class _FakeChatRepository implements IChatRepository {
     String conversationId, {
     required String content,
     required String clientId,
+    List<String> imagePaths = const [],
     String? listingId,
     String? workspaceId,
   }) => _send((
@@ -227,6 +233,7 @@ class _FakeChatRepository implements IChatRepository {
     listingId: listingId,
     content: content,
     clientId: clientId,
+    imagePaths: imagePaths,
   ));
 
   @override
@@ -234,11 +241,13 @@ class _FakeChatRepository implements IChatRepository {
     String listingId, {
     required String content,
     required String clientId,
+    List<String> imagePaths = const [],
   }) => _send((
     conversationId: null,
     listingId: listingId,
     content: content,
     clientId: clientId,
+    imagePaths: imagePaths,
   ));
 
   @override
@@ -343,6 +352,25 @@ class _FakeChatRepository implements IChatRepository {
   ) async {
     actions.add('remove $userId');
     setMembers();
+  }
+}
+
+class _FakeUploadRepository implements IImageUploadRepository {
+  Object? error;
+  final List<(int, String?)> calls = [];
+
+  @override
+  Future<List<ImageModel>> uploadImages(
+    List<File> files, {
+    String? workspaceId,
+    String? scope,
+    ProgressCallback? onSendProgress,
+  }) async {
+    calls.add((files.length, scope));
+    if (error != null) throw error!;
+    return [
+      for (final file in files) ImageModel(path: 'up/${file.path}', url: ''),
+    ];
   }
 }
 
@@ -506,6 +534,42 @@ void main() {
       expect(bloc.state.workspace?.isDeleted, isTrue);
     });
 
+    test('gửi ảnh: tải lên trước, gửi lại không tải lại ảnh đã lên', () async {
+      repo = _FakeChatRepository();
+      final uploads = _FakeUploadRepository()
+        ..error = const NoInternetException();
+      final bloc = ConversationBloc(
+        conversationId: 'c-1',
+        repository: repo,
+        imageUploadRepository: uploads,
+      )..add(const ConversationLoadEvent());
+      addTearDown(bloc.close);
+      await _settle();
+
+      bloc.add(ConversationSendEvent('', images: [File('a'), File('b')]));
+      await _settle();
+      final clientId = bloc.state.pending.single.clientId;
+      expect(bloc.state.pending.single.isFailed, isTrue);
+      expect(repo.sent, isEmpty);
+
+      uploads.error = null;
+      repo.sendError = const NoInternetException();
+      bloc.add(ConversationRetryEvent(clientId));
+      await _settle();
+      expect(bloc.state.pending.single.isFailed, isTrue);
+      expect(bloc.state.pending.single.images, hasLength(2));
+
+      repo.sendError = null;
+      bloc.add(ConversationRetryEvent(clientId));
+      await _settle();
+      expect(uploads.calls, [(2, 'message'), (2, 'message')]);
+      expect(repo.sent.map((s) => s.imagePaths), [
+        ['up/a', 'up/b'],
+        ['up/a', 'up/b'],
+      ]);
+      expect(bloc.state.pending, isEmpty);
+    });
+
     test('gửi lần lượt theo thứ tự bấm', () async {
       repo = _FakeChatRepository()..sendGate = Completer<void>();
       final bloc = await open();
@@ -616,6 +680,30 @@ void main() {
     });
   });
 
+  test('tin ảnh: đọc từ API và dòng xem trước', () {
+    ChatMessageModel parse(String? content) => ChatMessageModel.fromJson({
+      'id': 'm-1',
+      'seq': '1',
+      'conversationId': 'c-1',
+      'type': 'image',
+      'senderRole': 'tenant',
+      'content': content,
+      'images': [
+        {'url': 'full', 'thumbnailUrl': 'thumb'},
+      ],
+    });
+
+    final message = parse(null);
+    expect(message.type, ChatMessageType.image);
+    expect(message.images.single.thumbnailUrl, 'thumb');
+    final sentImages = t('chatSentImages', {'count': '1'});
+    expect(
+      ChatFormatter.preview(message, 'A'),
+      t('chatYou', {'content': sentImages}),
+    );
+    expect(ChatFormatter.workspacePreview(parse('Xem nhé'), null), 'Xem nhé');
+  });
+
   test('danh sách tải lại khi có tin mới và khi chính máy này thao tác', () async {
     final repo = _FakeChatRepository(stored: [_message(1)]);
     final realtime = _FakeRealtimeClient();
@@ -694,6 +782,30 @@ void main() {
       expect(repo.sent.single.content, 'Còn phòng không?');
       expect(find.text('Còn phòng không?'), findsOneWidget);
       expect(find.text(t('chatStart', {'name': 'Nhà trọ A'})), findsNothing);
+    });
+
+    testWidgets('tin ảnh: hiện lưới, chạm để xem toàn màn hình', (
+      tester,
+    ) async {
+      const image = ChatImageModel(url: 'http://x/f', thumbnailUrl: 'http://x/t');
+      final repo = _FakeChatRepository(
+        stored: [
+          const ChatMessageModel(
+            id: 'm-1',
+            seq: 1,
+            conversationId: 'c-1',
+            type: ChatMessageType.image,
+            senderRole: ChatSenderRole.staff,
+            images: [image, image, image],
+          ),
+        ],
+      );
+      await pumpChat(tester, repo);
+      expect(find.byType(Image), findsNWidgets(3));
+
+      await tester.tap(find.byType(Image).first);
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
     });
 
     testWidgets('tên người gửi, tin hệ thống, thẻ tin đăng đã gỡ', (

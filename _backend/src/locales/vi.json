@@ -208,7 +208,8 @@
   "chatPush": {
     "newMessage": "Có tin nhắn mới từ {tenantName}",
     "owner": "Chủ trọ",
-    "staff": "Nhân viên"
+    "staff": "Nhân viên",
+    "sentImages": "Đã gửi {count} ảnh"
   },
   "notificationTypes": {
     "roleAssignment": {

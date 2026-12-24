@@ -12,6 +12,7 @@ class MessageBubble extends StatelessWidget {
   final String? content;
   final List<ChatMentionModel> mentions;
   final ListingCardModel? listing;
+  final List<ImageProvider> images;
   final String? senderName;
   final bool isOwner;
   final Widget? avatar;
@@ -23,6 +24,7 @@ class MessageBubble extends StatelessWidget {
   final String? error;
   final VoidCallback? onRetry;
   final VoidCallback? onListingTap;
+  final ValueChanged<int>? onImageTap;
 
   const MessageBubble({
     super.key,
@@ -30,6 +32,7 @@ class MessageBubble extends StatelessWidget {
     this.content,
     this.mentions = const [],
     this.listing,
+    this.images = const [],
     this.senderName,
     this.isOwner = false,
     this.avatar,
@@ -37,6 +40,7 @@ class MessageBubble extends StatelessWidget {
     this.error,
     this.onRetry,
     this.onListingTap,
+    this.onImageTap,
   });
 
   Widget _buildSender() {
@@ -61,6 +65,50 @@ class MessageBubble extends StatelessWidget {
             const SizedBox(width: 6),
             AppBadge(text: t('chatOwnerBadge'), color: DefaultColors.secondary),
           ],
+        ],
+      ),
+    );
+  }
+
+  /// Kích thước cố định để danh sách không bị giật khi ảnh tải xong.
+  Widget _buildImages() {
+    const width = 240.0;
+    const spacing = 4.0;
+    final columns = switch (images.length) {
+      1 => 1,
+      2 || 4 => 2,
+      _ => 3,
+    };
+    final size = (width - spacing * (columns - 1)) / columns;
+    const placeholder = ColoredBox(
+      color: DefaultColors.background,
+      child: Icon(Icons.broken_image_outlined, color: DefaultColors.textHint),
+    );
+
+    return SizedBox(
+      width: width,
+      child: Wrap(
+        spacing: spacing,
+        runSpacing: spacing,
+        alignment: isMine ? WrapAlignment.end : WrapAlignment.start,
+        children: [
+          for (final (index, image) in images.indexed)
+            GestureDetector(
+              onTap: onImageTap != null ? () => onImageTap!(index) : null,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  width: size,
+                  height: size,
+                  color: DefaultColors.background,
+                  child: Image(
+                    image: image,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => placeholder,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -124,7 +172,10 @@ class MessageBubble extends StatelessWidget {
         if (senderName != null) _buildSender(),
         if (listing != null)
           ListingCardBubble(listing: listing!, onTap: onListingTap),
-        if (listing != null && content != null) const SizedBox(height: 6),
+        if (listing != null && (images.isNotEmpty || content != null))
+          const SizedBox(height: 6),
+        if (images.isNotEmpty) _buildImages(),
+        if (images.isNotEmpty && content != null) const SizedBox(height: 6),
         if (content != null) _buildText(),
         if (error != null)
           _buildError()

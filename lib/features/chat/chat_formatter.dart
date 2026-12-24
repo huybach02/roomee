@@ -110,11 +110,17 @@ class ChatFormatter {
         : preview;
   }
 
-  static String _content(ChatMessageModel message) =>
-      message.type == ChatMessageType.listing
-      ? '[${t('chatListingCard')}] ${message.listing?.title ?? ''}'.trim()
-      : splitMentions(
-          message.content ?? '',
-          message.mentions,
-        ).map((part) => part.text).join();
+  static String _content(ChatMessageModel message) {
+    if (message.type == ChatMessageType.listing) {
+      return '[${t('chatListingCard')}] ${message.listing?.title ?? ''}'.trim();
+    }
+    final content = message.content ?? '';
+    if (message.images.isNotEmpty && content.isEmpty) {
+      return t('chatSentImages', {'count': '${message.images.length}'});
+    }
+    return splitMentions(
+      content,
+      message.mentions,
+    ).map((part) => part.text).join();
+  }
 }

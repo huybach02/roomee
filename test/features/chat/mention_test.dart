@@ -105,7 +105,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: ChatComposer(
-            onSend: (content, mentions) => sent.add(content),
+            onSend: (content, mentions, images) => sent.add(content),
             loadMentionables: () async {
               loads++;
               return [_hung, _lan];
@@ -136,7 +136,7 @@ void main() {
   testWidgets('người thuê không có gợi ý', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: ChatComposer(onSend: (_, _) {})),
+        home: Scaffold(body: ChatComposer(onSend: (_, _, _) {})),
       ),
     );
     await tester.enterText(find.byType(TextField), '@');

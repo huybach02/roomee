@@ -89,6 +89,7 @@ export enum MessageSenderRole {
 
 export enum MessageType {
   TEXT = "text", // Văn bản
+  IMAGE = "image", // Ảnh, có thể kèm văn bản
   LISTING = "listing", // Thẻ tin đăng
   SYSTEM = "system", // Tin hệ thống
 }
@@ -104,6 +105,8 @@ export enum ConversationJoinedVia {
 }
 
 export const CHAT_MESSAGE_MAX_LENGTH = 2000;
+/** Loại tin tính vào số tin chưa đọc. */
+export const UNREAD_MESSAGE_TYPES = [MessageType.TEXT, MessageType.IMAGE];
 export const CHAT_MESSAGES_PAGE_SIZE = 30;
 /** Số ký tự nội dung tin hiện trong push. */
 export const CHAT_PUSH_PREVIEW_LENGTH = 100;
@@ -553,6 +556,7 @@ export enum ImageEntityType {
   ROOM = "room",
   LISTING = "listing",
   USER = "user",
+  MESSAGE = "message",
 }
 
 export const UPLOAD_MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024; // 20MB mỗi ảnh

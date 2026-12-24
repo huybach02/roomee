@@ -75,6 +75,11 @@ export class CloudinaryService {
     return `https://res.cloudinary.com/${this.cloudName}/image/upload/${trimmed.replace(/^\/+/, "")}`;
   }
 
+  /** URL ảnh thu nhỏ, Cloudinary tự tạo khi được mở lần đầu. */
+  public buildThumbnailUrl(path: string): string {
+    return this.buildUrl(`c_limit,w_600,q_auto/${path.trim()}`);
+  }
+
   /**
    * Upload buffer ảnh lên Cloudinary.
    */

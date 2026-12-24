@@ -6,7 +6,7 @@ import { ConversationRead } from "../entities/conversationRead.js";
 import { Message } from "../entities/message.js";
 import { MessageMention } from "../entities/messageMention.js";
 import { AppDataSource } from "../config/data-source.js";
-import { MessageType } from "../utils/constanst.js";
+import { UNREAD_MESSAGE_TYPES } from "../utils/constanst.js";
 
 export type ConversationFilter = "all" | "awaiting" | "mentioned" | "unread";
 
@@ -33,14 +33,16 @@ export class ConversationRepository extends Repository<Conversation> {
     );
   }
 
-  /** Điều kiện có tin văn bản chưa đọc, không tính tin hệ thống; dùng cùng `queryWithRead`. */
+  /** Điều kiện có tin văn bản hoặc tin ảnh chưa đọc, không tính tin hệ thống; dùng cùng `queryWithRead`. */
   private unreadCondition(qb: SelectQueryBuilder<Conversation>): string {
     const message = qb
       .subQuery()
       .select("1")
       .from(Message, "message")
       .where("message.conversationId = conversation.id")
-      .andWhere("message.type = :textType", { textType: MessageType.TEXT })
+      .andWhere("message.type IN (:...unreadTypes)", {
+        unreadTypes: UNREAD_MESSAGE_TYPES,
+      })
       .andWhere("message.seq > COALESCE(read.lastReadSeq, 0)")
       .getQuery();
     return `EXISTS ${message}`;
