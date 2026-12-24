@@ -36,6 +36,7 @@ class ConversationListScreen extends StatefulWidget {
 }
 
 class _ConversationListScreenState extends State<ConversationListScreen> {
+  late final IChatRepository _repository;
   late final ConversationListBloc<WorkspaceConversationModel> _bloc;
   late ConversationFilter _filter = widget.initialFilter;
   String _search = '';
@@ -48,14 +49,14 @@ class _ConversationListScreenState extends State<ConversationListScreen> {
   @override
   void initState() {
     super.initState();
-    final repository = widget.repository ?? ChatRepository();
+    _repository = widget.repository ?? ChatRepository();
     _bloc = ConversationListBloc<WorkspaceConversationModel>(
-      fetchPage: (query) => repository.getWorkspaceConversations(
+      fetchPage: (query) => _repository.getWorkspaceConversations(
         widget.workspaceId,
         queryParameters: query,
       ),
       getId: (conversation) => conversation.id,
-      onLocalChange: repository.onLocalChange,
+      onLocalChange: _repository.onLocalChange,
       shouldHandle: (event) => event.workspaceId == widget.workspaceId,
       query: _query,
       realtimeClient: realtimeClientOf(context),
@@ -138,12 +139,18 @@ class _ConversationListScreenState extends State<ConversationListScreen> {
       isUnread: conversation.unreadCount > 0,
       isAwaitingReply: conversation.awaitingReply,
       isMentioned: conversation.mentionedMe,
+      isPinned: conversation.isPinned,
       onTap: () => context.push(
         AppRoutes.conversation,
         extra: <String, dynamic>{
           'conversationId': conversation.id,
           'workspaceId': widget.workspaceId,
         },
+      ),
+      onPinChanged: (isPinned) => _repository.setConversationPinned(
+        conversation.id,
+        isPinned: isPinned,
+        workspaceId: widget.workspaceId,
       ),
     );
   }

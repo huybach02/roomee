@@ -702,6 +702,8 @@
   "chatReactions": "Reactions",
   "chatActionPin": "Pin",
   "chatActionUnpin": "Unpin",
+  "chatPinConversation": "Pin conversation",
+  "chatUnpinConversation": "Unpin conversation",
   "chatPinnedMessages": "Pinned messages",
   "chatSystemPinned": "{name} pinned a message",
   "chatSystemPinnedContent": "{name} pinned: \"{content}\"",

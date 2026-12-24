@@ -188,7 +188,24 @@ class _FakeChatRepository implements IChatRepository {
     workspace: workspace,
     lastMessage: stored.lastOrNull,
     unreadCount: unreadCount,
+    isPinned: isConversationPinned,
   );
+
+  bool isConversationPinned = false;
+
+  @override
+  Future<void> setConversationPinned(
+    String conversationId, {
+    required bool isPinned,
+    String? workspaceId,
+  }) async {
+    actions.add(
+      '${isPinned ? 'pin' : 'unpin'} $conversationId ${workspaceId ?? '-'}',
+    );
+    if (actionError != null) throw actionError!;
+    isConversationPinned = isPinned;
+    notifyLocalChange();
+  }
 
   void notifyLocalChange() => _localChanges.add(null);
 
@@ -431,6 +448,7 @@ class _FakeChatRepository implements IChatRepository {
           tenant: ChatTenantModel(id: 'u', name: isAll ? 'Toàn' : 'Mai'),
           lastMessage: _message(1, content: 'Chào bạn'),
           awaitingReply: !isAll,
+          isPinned: isConversationPinned,
         ),
       ],
       total: 1,
@@ -1742,6 +1760,67 @@ void main() {
     });
   });
 
+  group('ghim cuộc trò chuyện', () {
+    Future<void> pumpList(WidgetTester tester, _FakeChatRepository repo) async {
+      await tester.pumpWidget(
+        _app(Scaffold(body: TenantConversationListScreen(repository: repo))),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> choose(WidgetTester tester, String key) async {
+      await tester.longPress(find.text('Nhà trọ A'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t(key)));
+      await tester.pumpAndSettle(const Duration(milliseconds: 600));
+    }
+
+    testWidgets('nhấn giữ để ghim rồi bỏ ghim', (tester) async {
+      final repo = _FakeChatRepository();
+      await pumpList(tester, repo);
+      expect(find.byIcon(Icons.push_pin_rounded), findsNothing);
+
+      await choose(tester, 'chatPinConversation');
+      expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
+
+      await choose(tester, 'chatUnpinConversation');
+      expect(find.byIcon(Icons.push_pin_rounded), findsNothing);
+      expect(repo.actions, ['pin c-1 -', 'unpin c-1 -']);
+    });
+
+    testWidgets('menu mở cạnh ngón tay, chạm ra ngoài thì không đổi gì', (
+      tester,
+    ) async {
+      final repo = _FakeChatRepository();
+      await pumpList(tester, repo);
+      final finger = tester.getCenter(find.text('Nhà trọ A'));
+      await tester.longPressAt(finger);
+      await tester.pumpAndSettle();
+      final menu = tester.getRect(
+        find.byType(PopupMenuItem<bool>),
+      );
+      expect((menu.top - finger.dy).abs(), lessThan(60));
+
+      await tester.tapAt(const Offset(5, 590));
+      await tester.pumpAndSettle();
+      expect(find.text(t('chatPinConversation')), findsNothing);
+      expect(repo.actions, isEmpty);
+    });
+
+    testWidgets('quá giới hạn thì báo lỗi của server', (tester) async {
+      final repo = _FakeChatRepository()
+        ..actionError = const ClientException(
+          message: 'Đủ 5 cuộc',
+          statusCode: 409,
+        );
+      await pumpList(tester, repo);
+      await choose(tester, 'chatPinConversation');
+      expect(find.text('Đủ 5 cuộc'), findsOneWidget);
+      expect(find.byIcon(Icons.push_pin_rounded), findsNothing);
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+    });
+  });
+
   group('Phía khu trọ', () {
     late PermissionCubit permissions;
 
@@ -2286,6 +2365,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
       expect(repo.queries.last, containsPair('search', 'toan'));
+
+      await tester.longPress(find.text('Toàn'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('chatPinConversation')));
+      await tester.pumpAndSettle(const Duration(milliseconds: 600));
+      expect(repo.actions, ['pin c-1 ws-1']);
+      expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
 
       await tester.tap(find.text('Toàn'));
       await tester.pumpAndSettle();

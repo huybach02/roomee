@@ -36,11 +36,15 @@ class TenantConversationModel {
   final ChatMessageModel? lastMessage;
   final int unreadCount;
 
+  /// Người đang xem đã ghim.
+  final bool isPinned;
+
   const TenantConversationModel({
     required this.id,
     required this.workspace,
     this.lastMessage,
     this.unreadCount = 0,
+    this.isPinned = false,
   });
 
   factory TenantConversationModel.fromJson(Map<String, dynamic> json) {
@@ -54,6 +58,7 @@ class TenantConversationModel {
           ? ChatMessageModel.fromJson(lastMessage)
           : null,
       unreadCount: json['unreadCount'] as int? ?? 0,
+      isPinned: json['isPinned'] as bool? ?? false,
     );
   }
 }
@@ -127,6 +132,9 @@ class WorkspaceConversationModel {
   final int unreadCount;
   final bool mentionedMe;
 
+  /// Người đang xem đã ghim.
+  final bool isPinned;
+
   const WorkspaceConversationModel({
     required this.id,
     required this.workspaceId,
@@ -135,6 +143,7 @@ class WorkspaceConversationModel {
     this.awaitingReply = false,
     this.unreadCount = 0,
     this.mentionedMe = false,
+    this.isPinned = false,
   });
 
   factory WorkspaceConversationModel.fromJson(Map<String, dynamic> json) {
@@ -151,6 +160,7 @@ class WorkspaceConversationModel {
       awaitingReply: json['awaitingReply'] as bool? ?? false,
       unreadCount: json['unreadCount'] as int? ?? 0,
       mentionedMe: json['mentionedMe'] as bool? ?? false,
+      isPinned: json['isPinned'] as bool? ?? false,
     );
   }
 }

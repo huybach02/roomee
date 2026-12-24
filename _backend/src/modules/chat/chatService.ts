@@ -1,5 +1,5 @@
 import { injectable } from "tsyringe";
-import { EntityManager } from "typeorm";
+import { EntityManager, SelectQueryBuilder } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
 import { Conversation } from "../../entities/conversation.js";
 import { ConversationMember } from "../../entities/conversationMember.js";
@@ -40,6 +40,7 @@ import { ImageService } from "../../services/imageService.js";
 import { PermissionService } from "../../services/permissionService.js";
 import { AppError } from "../../utils/appError.js";
 import {
+  CHAT_MAX_PINNED_CONVERSATIONS,
   CHAT_MAX_PINS,
   CHAT_RECALL_WINDOW_MINUTES,
   ConversationJoinedVia,
@@ -117,6 +118,8 @@ export interface TenantConversationDto {
   workspace: ChatWorkspaceDto & { isDeleted: boolean };
   lastMessage: MessageDto | null;
   unreadCount: number;
+  /** Người đang xem đã ghim. */
+  isPinned: boolean;
 }
 
 export interface WorkspaceConversationDto {
@@ -127,6 +130,8 @@ export interface WorkspaceConversationDto {
   awaitingReply: boolean;
   unreadCount: number;
   mentionedMe: boolean;
+  /** Người đang xem đã ghim. */
+  isPinned: boolean;
   isMember: boolean;
   memberCount: number;
 }
@@ -344,6 +349,20 @@ export class ChatService {
       tenantId,
       seq,
       conversation.lastPublicMessageSeq,
+    );
+  }
+
+  public async pinTenantConversation(
+    tenantId: string,
+    id: string,
+    isPinned: boolean,
+  ): Promise<void> {
+    const conversation = await this.getTenantConversationOrFail(tenantId, id);
+    await this.pinConversation(
+      conversation,
+      tenantId,
+      isPinned,
+      this.conversationRepository.queryByTenant(tenantId),
     );
   }
 
@@ -744,6 +763,25 @@ export class ChatService {
       id,
     );
     await this.markRead(conversation, userId, seq, conversation.lastMessageSeq);
+  }
+
+  public async pinWorkspaceConversation(
+    workspaceId: string,
+    userId: string,
+    id: string,
+    isPinned: boolean,
+  ): Promise<void> {
+    const conversation = await this.getWorkspaceConversationOrFail(
+      workspaceId,
+      userId,
+      id,
+    );
+    await this.pinConversation(
+      conversation,
+      userId,
+      isPinned,
+      this.conversationRepository.queryByWorkspace(workspaceId, userId),
+    );
   }
 
   // ─── Bộ đếm ──────────────────────────────────────────────────
@@ -1343,6 +1381,36 @@ export class ChatService {
     });
   }
 
+  /** Ghim ở phía `userId`; `visible` là các cuộc trò chuyện tính chung giới hạn ghim. */
+  private async pinConversation(
+    { id, workspaceId }: Conversation,
+    userId: string,
+    isPinned: boolean,
+    visible: SelectQueryBuilder<Conversation>,
+  ): Promise<void> {
+    if (isPinned) {
+      const others = await visible
+        .andWhere("read.pinnedAt IS NOT NULL")
+        .andWhere("conversation.id != :id", { id })
+        .getCount();
+      if (others >= CHAT_MAX_PINNED_CONVERSATIONS) {
+        throw AppError.conflict(
+          t("chat.conversationPinLimit", {
+            max: CHAT_MAX_PINNED_CONVERSATIONS,
+          }),
+        );
+      }
+    }
+
+    await this.conversationRepository.setPinned(id, userId, isPinned);
+    this.realtimeService.emit(Rooms.user(userId), {
+      entity: RealtimeEntity.CONVERSATION,
+      action: RealtimeAction.UPDATED,
+      id,
+      workspaceId,
+    });
+  }
+
   /** Gọi sau khi commit. `conversation` là trạng thái trước khi ghi. */
   private emitWritten(
     conversation: Conversation,
@@ -1688,17 +1756,15 @@ export class ChatService {
     conversations: Conversation[],
     tenantId: string,
   ): Promise<TenantConversationDto[]> {
-    const [lastMessages, unreadCounts] = await Promise.all([
+    const ids = conversations.map((conversation) => conversation.id);
+    const [lastMessages, unreadCounts, pinnedIds] = await Promise.all([
       this.findLastMessageMap(
         conversations.map((conversation) => conversation.lastPublicMessageId),
         tenantId,
         true,
       ),
-      this.messageRepository.countUnread(
-        conversations.map((conversation) => conversation.id),
-        tenantId,
-        true,
-      ),
+      this.messageRepository.countUnread(ids, tenantId, true),
+      this.conversationRepository.findPinnedIds(ids, tenantId),
     ]);
 
     return conversations.map((conversation) => ({
@@ -1710,6 +1776,7 @@ export class ChatService {
       lastMessage:
         lastMessages.get(conversation.lastPublicMessageId ?? "") ?? null,
       unreadCount: unreadCounts.get(conversation.id) ?? 0,
+      isPinned: pinnedIds.has(conversation.id),
     }));
   }
 
@@ -1719,15 +1786,17 @@ export class ChatService {
     activeMembers: ConversationMember[],
   ): Promise<WorkspaceConversationDto[]> {
     const ids = conversations.map((conversation) => conversation.id);
-    const [lastMessages, unreadCounts, mentionedIds] = await Promise.all([
-      this.findLastMessageMap(
-        conversations.map((conversation) => conversation.lastMessageId),
-        userId,
-        false,
-      ),
-      this.messageRepository.countUnread(ids, userId, false),
-      this.conversationRepository.findMentionedIds(ids, userId),
-    ]);
+    const [lastMessages, unreadCounts, mentionedIds, pinnedIds] =
+      await Promise.all([
+        this.findLastMessageMap(
+          conversations.map((conversation) => conversation.lastMessageId),
+          userId,
+          false,
+        ),
+        this.messageRepository.countUnread(ids, userId, false),
+        this.conversationRepository.findMentionedIds(ids, userId),
+        this.conversationRepository.findPinnedIds(ids, userId),
+      ]);
 
     return conversations.map((conversation) => {
       const members = activeMembers.filter(
@@ -1745,6 +1814,7 @@ export class ChatService {
         awaitingReply: conversation.awaitingReply,
         unreadCount: unreadCounts.get(conversation.id) ?? 0,
         mentionedMe: mentionedIds.has(conversation.id),
+        isPinned: pinnedIds.has(conversation.id),
         isMember: members.some((member) => member.userId === userId),
         memberCount: members.length,
       };

@@ -62,6 +62,48 @@ class AppPopupMenu<T> extends StatelessWidget {
     this.constraints = const BoxConstraints(),
   });
 
+  /// Mở menu tại [position] (toạ độ toàn màn hình), dùng khi nhấn giữ.
+  /// Trả về null nếu người dùng đóng menu mà không chọn gì.
+  static Future<T?> showAt<T>(
+    BuildContext context, {
+    required Offset position,
+    required List<AppMenuItem<T>> items,
+  }) {
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    return showMenu<T>(
+      context: context,
+      position: RelativeRect.fromRect(
+        overlay.globalToLocal(position) & Size.zero,
+        Offset.zero & overlay.size,
+      ),
+      shadowColor: Colors.black.withValues(alpha: 0.1),
+      items: _buildEntries(items),
+    );
+  }
+
+  static List<PopupMenuEntry<T>> _buildEntries<T>(List<AppMenuItem<T>> items) {
+    final entries = <PopupMenuEntry<T>>[];
+    for (int i = 0; i < items.length; i++) {
+      final item = items[i];
+      if (item.hasDividerBefore || (item.isDanger && i > 0)) {
+        entries.add(
+          const PopupMenuDivider(height: 8),
+        );
+      }
+      entries.add(
+        PopupMenuItem<T>(
+          value: item.value,
+          enabled: item.enabled,
+          height: 42,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: item.customWidget ?? _buildDefaultItem(item),
+        ),
+      );
+    }
+    return entries;
+  }
+
   @override
   Widget build(BuildContext context) {
     final effectiveShape = shape ??
@@ -106,32 +148,12 @@ class AppPopupMenu<T> extends StatelessWidget {
           }
           onSelected?.call(val);
         },
-        itemBuilder: (context) {
-          final entries = <PopupMenuEntry<T>>[];
-          for (int i = 0; i < items.length; i++) {
-            final item = items[i];
-            if (item.hasDividerBefore || (item.isDanger && i > 0)) {
-              entries.add(
-                const PopupMenuDivider(height: 8),
-              );
-            }
-            entries.add(
-              PopupMenuItem<T>(
-                value: item.value,
-                enabled: item.enabled,
-                height: 42,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: item.customWidget ?? _buildDefaultItem(item),
-              ),
-            );
-          }
-          return entries;
-        },
+        itemBuilder: (_) => _buildEntries(items),
       ),
     );
   }
 
-  Widget _buildDefaultItem(AppMenuItem<T> item) {
+  static Widget _buildDefaultItem<T>(AppMenuItem<T> item) {
     final effectiveTextColor = item.textColor ??
         (item.isDanger ? DefaultColors.danger : DefaultColors.textPrimary);
     final effectiveIconColor = item.iconColor ??

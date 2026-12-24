@@ -78,6 +78,10 @@ export class ChatRoutes {
       validate(markReadSchema),
       this.chatController.markRead,
     );
+    this.router
+      .route("/conversations/:id/pin")
+      .put(this.chatController.setConversationPinned)
+      .delete(this.chatController.setConversationPinned);
   }
 }
 

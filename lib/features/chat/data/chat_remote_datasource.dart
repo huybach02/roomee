@@ -158,6 +158,15 @@ class ChatRemoteDataSource extends BaseService {
     );
   }
 
+  Future<ApiResponse<void>> setConversationPinned(
+    String conversationId, {
+    required bool isPinned,
+    String? workspaceId,
+  }) {
+    final path = '${_conversationPath(conversationId, workspaceId)}/pin';
+    return isPinned ? putData<void>(path) : deleteData<void>(path);
+  }
+
   Future<ApiResponse<int>> getBadge() {
     return getDataSelect<int>(
       '$_endpoint/badge',

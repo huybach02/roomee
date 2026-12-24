@@ -302,6 +302,29 @@ export class ConversationController {
     }
   };
 
+  /** PUT là ghim, DELETE là bỏ ghim; chỉ ở phía người gọi. */
+  public setConversationPinned = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = parseInput(
+        workspaceConversationParamSchema,
+        req.params,
+      );
+      await this.chatService.pinWorkspaceConversation(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+        req.method === "PUT",
+      );
+      CustomResponse.success(res, null, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   public markRead = async (
     req: Request,
     res: Response,

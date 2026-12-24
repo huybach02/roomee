@@ -93,6 +93,11 @@ export class ConversationRoutes {
       validate(markReadSchema),
       this.conversationController.markRead,
     );
+    this.router
+      .route("/:id/pin")
+      .all(requirePermission("chat.view"))
+      .put(this.conversationController.setConversationPinned)
+      .delete(this.conversationController.setConversationPinned);
     this.router.delete(
       "/:id/members/:userId",
       requireWorkspaceOwner(),

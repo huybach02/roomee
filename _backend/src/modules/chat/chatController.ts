@@ -233,6 +233,25 @@ export class ChatController {
     }
   };
 
+  /** PUT là ghim, DELETE là bỏ ghim; chỉ ở phía người gọi. */
+  public setConversationPinned = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { id } = parseInput(chatConversationParamSchema, req.params);
+      await this.chatService.pinTenantConversation(
+        req.user?.sub as string,
+        id,
+        req.method === "PUT",
+      );
+      CustomResponse.success(res, null, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   public getListingContext = async (
     req: Request,
     res: Response,

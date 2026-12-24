@@ -70,17 +70,27 @@ export class ConversationRepository extends Repository<Conversation> {
     return `EXISTS ${mention}`;
   }
 
+  /** Đưa các cuộc trò chuyện đã ghim lên đầu; cần alias `read`. Gọi trước các tiêu chí sắp xếp khác. */
+  private orderByPinned(
+    qb: SelectQueryBuilder<Conversation>,
+  ): SelectQueryBuilder<Conversation> {
+    // Phải select kèm alias thì TypeORM mới sắp xếp được khi phân trang.
+    return qb
+      .addSelect("read.pinnedAt IS NOT NULL", "is_pinned")
+      .orderBy("is_pinned", "DESC");
+  }
+
   /** Danh sách phía khu trọ, bộ lọc tính theo người xem `userId`. */
   public queryByWorkspace(
     workspaceId: string,
     userId: string,
     filter: ConversationFilter = "all",
   ): SelectQueryBuilder<Conversation> {
-    const qb = this.queryWithRead(userId)
+    const qb = this.orderByPinned(this.queryWithRead(userId))
       .innerJoin("conversation.tenant", "tenant")
       .addSelect(["tenant.id", "tenant.fullName", "tenant.avatarUrl"])
       .where("conversation.workspaceId = :workspaceId", { workspaceId })
-      .orderBy("conversation.lastMessageSeq", "DESC");
+      .addOrderBy("conversation.lastMessageSeq", "DESC");
 
     if (filter === "awaiting") qb.andWhere("conversation.awaitingReply = true");
     if (filter === "mentioned") qb.andWhere(this.mentionedCondition(qb));
@@ -91,7 +101,7 @@ export class ConversationRepository extends Repository<Conversation> {
 
   /** Danh sách phía người thuê, kèm cả workspace đã xoá mềm. */
   public queryByTenant(tenantId: string): SelectQueryBuilder<Conversation> {
-    return this.createQueryBuilder("conversation")
+    return this.orderByPinned(this.queryWithRead(tenantId))
       .withDeleted()
       .innerJoin("conversation.workspace", "workspace")
       .addSelect([
@@ -103,7 +113,7 @@ export class ConversationRepository extends Repository<Conversation> {
         "workspace.deletedAt",
       ])
       .where("conversation.tenantId = :tenantId", { tenantId })
-      .orderBy("conversation.lastPublicMessageSeq", "DESC");
+      .addOrderBy("conversation.lastPublicMessageSeq", "DESC");
   }
 
   /** workspaceId → bộ đếm của `userId` (workspace chưa có cuộc trò chuyện thì không có trong map). */
@@ -214,6 +224,21 @@ export class ConversationRepository extends Repository<Conversation> {
     return new Set(conversations.map((conversation) => conversation.id));
   }
 
+  /** Các cuộc trò chuyện (trong `ids`) mà `userId` đã ghim. */
+  public async findPinnedIds(
+    ids: string[],
+    userId: string,
+  ): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+
+    const conversations = await this.queryWithRead(userId)
+      .select("conversation.id")
+      .where("conversation.id IN (:...ids)", { ids })
+      .andWhere("read.pinnedAt IS NOT NULL")
+      .getMany();
+    return new Set(conversations.map((conversation) => conversation.id));
+  }
+
   /** Số cuộc trò chuyện người thuê chưa đọc. */
   public async countUnreadByTenant(tenantId: string): Promise<number> {
     const qb = this.queryWithRead(tenantId);
@@ -303,5 +328,26 @@ export class ConversationRepository extends Repository<Conversation> {
            "updatedAt" = NOW()`,
       [conversationId, userId, seq],
     );
+  }
+
+  /** Ghim hoặc bỏ ghim ở phía `userId`; giữ nguyên vị trí đã đọc. */
+  public async setPinned(
+    conversationId: string,
+    userId: string,
+    isPinned: boolean,
+  ): Promise<void> {
+    await this.manager
+      .createQueryBuilder()
+      .insert()
+      .into(ConversationRead)
+      .values({
+        conversationId,
+        userId,
+        pinnedAt: isPinned ? new Date() : null,
+        createdBy: userId,
+        updatedBy: userId,
+      })
+      .orUpdate(["pinnedAt", "updatedBy"], ["conversationId", "userId"])
+      .execute();
   }
 }

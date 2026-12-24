@@ -37,11 +37,14 @@ class TenantConversationListScreen extends StatelessWidget {
         conversation.lastMessage?.createdAt,
       ),
       isUnread: conversation.unreadCount > 0,
+      isPinned: conversation.isPinned,
       isDimmed: workspace.isDeleted,
       onTap: () => context.push(
         AppRoutes.conversation,
         extra: <String, dynamic>{'conversationId': conversation.id},
       ),
+      onPinChanged: (isPinned) => (repository ?? ChatRepository())
+          .setConversationPinned(conversation.id, isPinned: isPinned),
     );
   }
 

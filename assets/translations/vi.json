@@ -702,6 +702,8 @@
   "chatReactions": "Cảm xúc",
   "chatActionPin": "Ghim",
   "chatActionUnpin": "Bỏ ghim",
+  "chatPinConversation": "Ghim cuộc trò chuyện",
+  "chatUnpinConversation": "Bỏ ghim cuộc trò chuyện",
   "chatPinnedMessages": "Tin nhắn đã ghim",
   "chatSystemPinned": "{name} đã ghim một tin nhắn",
   "chatSystemPinnedContent": "{name} đã ghim: \"{content}\"",

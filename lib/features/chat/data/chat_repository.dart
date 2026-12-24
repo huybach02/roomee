@@ -6,7 +6,7 @@ import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/features/chat/data/chat_remote_datasource.dart';
 
 abstract class IChatRepository {
-  /// Phát sau khi chính thiết bị này gửi, thu hồi, xoá tin hoặc đánh dấu đã đọc.
+  /// Phát sau khi chính thiết bị này gửi, thu hồi, xoá tin, đánh dấu đã đọc hoặc ghim.
   /// Server không gửi realtime về thiết bị thao tác, nên danh sách cần nghe thêm luồng này.
   Stream<void> get onLocalChange;
 
@@ -102,6 +102,13 @@ abstract class IChatRepository {
   Future<void> markRead(
     String conversationId,
     int seq, {
+    String? workspaceId,
+  });
+
+  /// Ghim hoặc bỏ ghim cuộc trò chuyện, chỉ ở phía mình.
+  Future<void> setConversationPinned(
+    String conversationId, {
+    required bool isPinned,
     String? workspaceId,
   });
 }
@@ -294,6 +301,20 @@ class ChatRepository implements IChatRepository {
     await _remoteDataSource.markRead(
       conversationId,
       seq,
+      workspaceId: workspaceId,
+    );
+    _localChanges.add(null);
+  }
+
+  @override
+  Future<void> setConversationPinned(
+    String conversationId, {
+    required bool isPinned,
+    String? workspaceId,
+  }) async {
+    await _remoteDataSource.setConversationPinned(
+      conversationId,
+      isPinned: isPinned,
       workspaceId: workspaceId,
     );
     _localChanges.add(null);

@@ -205,6 +205,7 @@
     "cannotRecall": "You can only recall your own messages.",
     "recallExpired": "Messages can only be recalled within {minutes} minutes.",
     "pinLimit": "You can pin up to {max} messages, please unpin one first.",
+    "conversationPinLimit": "You can pin up to {max} conversations, please unpin one first.",
     "unnamedTenant": "Tenant"
   },
   "notification": {
