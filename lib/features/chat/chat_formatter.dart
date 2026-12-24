@@ -114,6 +114,12 @@ class ChatFormatter {
         : preview;
   }
 
+  /// Phần chữ của tin, token nhắc người được thay bằng tên.
+  static String plainText(ChatMessageModel message) => splitMentions(
+    message.content ?? '',
+    message.mentions,
+  ).map((part) => part.text).join();
+
   /// Nội dung tin rút gọn thành một dòng chữ, không kèm tên người gửi.
   static String contentPreview(ChatMessageModel message) {
     if (message.type == ChatMessageType.listing) {
@@ -123,9 +129,6 @@ class ChatFormatter {
     if (message.images.isNotEmpty && content.isEmpty) {
       return t('chatSentImages', {'count': '${message.images.length}'});
     }
-    return splitMentions(
-      content,
-      message.mentions,
-    ).map((part) => part.text).join();
+    return plainText(message);
   }
 }

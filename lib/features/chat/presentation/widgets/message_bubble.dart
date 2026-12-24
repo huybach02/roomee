@@ -29,8 +29,11 @@ class MessageBubble extends StatelessWidget {
   /// Khung trích tin được trả lời.
   final Widget? quote;
 
-  /// Khác null thì vuốt sang phải hoặc nhấn giữ để trả lời.
+  /// Khác null thì vuốt sang phải để trả lời.
   final VoidCallback? onReply;
+
+  /// Nhấn giữ tin; nhận vị trí trên màn hình và chính phần nội dung tin để vẽ lại.
+  final void Function(Rect rect, Widget bubble)? onLongPress;
 
   /// Ghi chú nội bộ: cả tin nằm trên nền vàng, có nhãn ổ khoá.
   final bool isInternal;
@@ -52,6 +55,7 @@ class MessageBubble extends StatelessWidget {
     this.onImageTap,
     this.quote,
     this.onReply,
+    this.onLongPress,
     this.isInternal = false,
   });
 
@@ -264,10 +268,20 @@ class MessageBubble extends StatelessWidget {
           Flexible(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 290),
-              child: GestureDetector(
-                onTap: error != null ? onRetry : null,
-                onLongPress: onReply,
-                child: body,
+              child: Builder(
+                builder: (context) => GestureDetector(
+                  onTap: error != null ? onRetry : null,
+                  onLongPress: onLongPress != null
+                      ? () {
+                          final box = context.findRenderObject()! as RenderBox;
+                          onLongPress!(
+                            box.localToGlobal(Offset.zero) & box.size,
+                            body,
+                          );
+                        }
+                      : null,
+                  child: body,
+                ),
               ),
             ),
           ),

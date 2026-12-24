@@ -32,6 +32,8 @@
 	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Roomee needs access to your photo library to upload property and profile images.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Roomee needs permission to save chat photos to your photo library.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Roomee needs access to your camera to take photos for upload.</string>
 	<key>UIApplicationSceneManifest</key>

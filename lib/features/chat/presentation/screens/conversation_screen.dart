@@ -1,10 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:gal/gal.dart';
 import 'package:go_router/go_router.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/media/image_saver.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/core/permission/permission_cubit.dart';
 import 'package:roomee/core/permission/permission_keys.dart';
@@ -25,6 +28,7 @@ import 'package:roomee/features/chat/presentation/bloc/conversation_bloc.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_composer.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_message_list.dart';
 import 'package:roomee/features/chat/presentation/widgets/conversation_members_sheet.dart';
+import 'package:roomee/features/chat/presentation/widgets/message_action_menu.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_bubble.dart';
 import 'package:roomee/features/chat/presentation/widgets/reply_quote.dart';
 import 'package:roomee/features/chat/presentation/widgets/system_message_tile.dart';
@@ -34,8 +38,13 @@ import 'package:roomee/utils/function_helper.dart';
 
 class ConversationScreen extends StatefulWidget {
   final IHomeListingRepository? listingRepository;
+  final ImageSaver? imageSaver;
 
-  const ConversationScreen({super.key, this.listingRepository});
+  const ConversationScreen({
+    super.key,
+    this.listingRepository,
+    this.imageSaver,
+  });
 
   /// Người dùng đang nhìn thấy cuộc trò chuyện [conversationId].
   static bool isShowing(String? conversationId) =>
@@ -64,6 +73,7 @@ class _ConversationScreenState extends State<ConversationScreen>
   /// Tin sẽ cuộn tới sau khi tải xong.
   String? _jumpTargetId;
   bool _isOpeningListing = false;
+  bool _isDownloading = false;
 
   ConversationBloc get _bloc => context.read<ConversationBloc>();
 
@@ -191,6 +201,75 @@ class _ConversationScreenState extends State<ConversationScreen>
         ? state.workspace?.isDeleted == false
         : _canSendAsWorkspace(detail);
     return canSend ? () => _reply(message) : null;
+  }
+
+  /// null khi không có gì để làm với tin này.
+  void Function(Rect rect, Widget bubble)? _menuAction(
+    ChatMessageModel message,
+    ConversationState state, {
+    required bool isMine,
+  }) {
+    final onReply = _replyAction(message, state);
+    final actions = [
+      if (onReply != null) MessageAction.reply,
+      if (message.content != null) MessageAction.copy,
+      if (message.images.isNotEmpty) MessageAction.download,
+    ];
+    if (actions.isEmpty) return null;
+
+    return (rect, bubble) async {
+      final action = await MessageActionMenu.show(
+        context,
+        bubble: bubble,
+        rect: rect,
+        isMine: isMine,
+        actions: actions,
+      );
+      if (!mounted) return;
+      _markSeen();
+      switch (action) {
+        case MessageAction.reply:
+          _reply(message);
+        case MessageAction.copy:
+          await _copy(message);
+        case MessageAction.download:
+          await _download(message);
+        case null:
+      }
+    };
+  }
+
+  Future<void> _copy(ChatMessageModel message) async {
+    await Clipboard.setData(
+      ClipboardData(text: ChatFormatter.plainText(message)),
+    );
+    if (mounted) AppNotification.showSuccess(context, t('chatCopied'));
+  }
+
+  Future<void> _download(ChatMessageModel message) async {
+    setState(() => _isDownloading = true);
+    String? error;
+    try {
+      await (widget.imageSaver ?? ImageSaver()).saveAll([
+        for (final image in message.images) image.url,
+      ]);
+    } on GalException catch (e) {
+      error = e.type == GalExceptionType.permissionDenied
+          ? 'chatDownloadDenied'
+          : 'chatDownloadFailed';
+    } catch (_) {
+      error = 'chatDownloadFailed';
+    }
+    if (!mounted) return;
+    setState(() => _isDownloading = false);
+    if (error != null) {
+      AppNotification.showError(context, t(error));
+    } else {
+      AppNotification.showSuccess(
+        context,
+        t('chatDownloaded', {'count': '${message.images.length}'}),
+      );
+    }
   }
 
   bool _canSendAsWorkspace(WorkspaceConversationDetailModel detail) {
@@ -347,6 +426,7 @@ class _ConversationScreenState extends State<ConversationScreen>
       onImageTap: (index) => _openImage(message.images[index]),
       quote: _buildQuote(message.replyTo, state),
       onReply: _replyAction(message, state),
+      onLongPress: _menuAction(message, state, isMine: isMine),
     );
   }
 
@@ -397,6 +477,7 @@ class _ConversationScreenState extends State<ConversationScreen>
       onImageTap: (index) => _openImage(message.images[index]),
       quote: _buildQuote(message.replyTo, state),
       onReply: _replyAction(message, state),
+      onLongPress: _menuAction(message, state, isMine: isMine),
     );
   }
 
@@ -612,7 +693,7 @@ class _ConversationScreenState extends State<ConversationScreen>
               if (state.findingId == null) _jumpToFound(state);
             },
             child: LoadingOverlay(
-              isLoading: state.isSubmitting,
+              isLoading: state.isSubmitting || _isDownloading,
               child: SafeArea(child: _buildBody(state)),
             ),
           ),

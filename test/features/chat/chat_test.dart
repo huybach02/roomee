@@ -3,11 +3,14 @@ import 'dart:io';
 
 import 'package:dio/dio.dart' show ProgressCallback;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gal/gal.dart';
 import 'package:go_router/go_router.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/media/image_saver.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/core/permission/permission_cubit.dart';
@@ -29,6 +32,7 @@ import 'package:roomee/features/chat/presentation/screens/tenant_conversation_li
 import 'package:roomee/features/chat/presentation/widgets/chat_badge.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_composer.dart';
 import 'package:roomee/features/chat/presentation/widgets/listing_card_bubble.dart';
+import 'package:roomee/features/chat/presentation/widgets/message_action_menu.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_bubble.dart';
 import 'package:roomee/features/chat/presentation/widgets/reply_quote.dart';
 import 'package:roomee/features/chat/chat_formatter.dart';
@@ -389,6 +393,17 @@ class _FakeUploadRepository implements IImageUploadRepository {
     return [
       for (final file in files) ImageModel(path: 'up/${file.path}', url: ''),
     ];
+  }
+}
+
+class _FakeImageSaver implements ImageSaver {
+  Object? error;
+  final List<List<String>> saved = [];
+
+  @override
+  Future<void> saveAll(List<String> urls) async {
+    if (error != null) throw error!;
+    saved.add(urls);
   }
 }
 
@@ -759,6 +774,7 @@ void main() {
       _FakeChatRepository repo, {
       String? conversationId = 'c-1',
       String? listingId,
+      ImageSaver? saver,
     }) async {
       await tester.pumpWidget(
         _app(
@@ -770,6 +786,7 @@ void main() {
             ),
             child: ConversationScreen(
               listingRepository: _FakeListingRepository(),
+              imageSaver: saver,
             ),
           ),
         ),
@@ -879,13 +896,15 @@ void main() {
       expect(find.text('Trả lời', findRichText: true), findsOneWidget);
     });
 
-    testWidgets('vuốt hoặc nhấn giữ để trả lời, gửi kèm mã tin gốc', (
+    testWidgets('vuốt hoặc chọn từ menu để trả lời, gửi kèm mã tin gốc', (
       tester,
     ) async {
       final repo = _FakeChatRepository(stored: [_message(1), _message(2)]);
       await pumpChat(tester, repo);
 
       await tester.longPress(find.text('Tin 1', findRichText: true));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('chatActionReply')));
       await tester.pumpAndSettle();
       expect(find.byType(ReplyQuote), findsOneWidget);
       await tester.tap(find.byIcon(Icons.close_rounded));
@@ -917,6 +936,128 @@ void main() {
       repo.sendGate!.complete();
       await tester.pumpAndSettle();
       expect(repo.sent.single.replyToId, 'm-2');
+    });
+
+    group('menu nhấn giữ', () {
+      const image = ChatImageModel(url: 'http://x/f', thumbnailUrl: 'http://x/t');
+      const photo = ChatMessageModel(
+        id: 'm-9',
+        seq: 9,
+        conversationId: 'c-1',
+        type: ChatMessageType.image,
+        senderRole: ChatSenderRole.staff,
+        images: [image, image],
+      );
+      final menu = find.byType(MessageActionMenu);
+      Finder inMenu(String key) =>
+          find.descendant(of: menu, matching: find.text(t(key)));
+
+      testWidgets('sao chép: tên người thay cho mã nhắc', (tester) async {
+        String? copied;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied = (call.arguments as Map)['text'] as String;
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+        const userId = '2c000000-0000-4000-8000-000000000004';
+        await pumpChat(
+          tester,
+          _FakeChatRepository(
+            stored: [
+              const ChatMessageModel(
+                id: 'm-1',
+                seq: 1,
+                conversationId: 'c-1',
+                senderRole: ChatSenderRole.staff,
+                content: 'Nhờ @[$userId] nhé',
+                mentions: [ChatMentionModel(userId: userId, name: 'Tuấn')],
+              ),
+            ],
+          ),
+        );
+        await tester.longPress(
+          find.textContaining('Nhờ', findRichText: true),
+        );
+        await tester.pumpAndSettle();
+        expect(inMenu('chatActionDownload'), findsNothing);
+        await tester.tap(inMenu('chatActionCopy'));
+        await tester.pumpAndSettle();
+        expect(copied, 'Nhờ @Tuấn nhé');
+        expect(menu, findsNothing);
+      });
+
+      testWidgets('tải về ảnh gốc, lỗi quyền thì hướng dẫn', (tester) async {
+        final saver = _FakeImageSaver();
+        await pumpChat(
+          tester,
+          _FakeChatRepository(stored: [photo]),
+          saver: saver,
+        );
+        Future<void> download() async {
+          await tester.longPress(find.byType(Image).first);
+          await tester.pumpAndSettle();
+          expect(inMenu('chatActionCopy'), findsNothing);
+          await tester.tap(inMenu('chatActionDownload'));
+          await tester.pumpAndSettle();
+        }
+
+        await download();
+        expect(saver.saved.single, ['http://x/f', 'http://x/f']);
+        expect(find.text(t('chatDownloaded', {'count': '2'})), findsOneWidget);
+
+        saver.error = GalException(
+          type: GalExceptionType.permissionDenied,
+          platformException: PlatformException(code: 'ACCESS_DENIED'),
+          stackTrace: StackTrace.empty,
+        );
+        await download();
+        expect(find.text(t('chatDownloadDenied')), findsOneWidget);
+      });
+
+      testWidgets('khu trọ đã xoá: vẫn sao chép được, không trả lời được', (
+        tester,
+      ) async {
+        final repo = _FakeChatRepository(stored: [_message(1)])
+          ..workspace = const ChatWorkspaceModel(
+            id: 'ws-1',
+            name: 'Nhà trọ A',
+            isDeleted: true,
+          );
+        await pumpChat(tester, repo);
+        await tester.longPress(find.text('Tin 1', findRichText: true));
+        await tester.pumpAndSettle();
+        expect(inMenu('chatActionReply'), findsNothing);
+        expect(inMenu('chatActionCopy'), findsOneWidget);
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+        expect(menu, findsNothing);
+      });
+
+      testWidgets('tin rất dài: menu vẫn nằm trọn trong màn hình', (
+        tester,
+      ) async {
+        await pumpChat(
+          tester,
+          _FakeChatRepository(stored: [_message(1, content: 'dài ' * 500)]),
+        );
+        await tester.longPressAt(const Offset(200, 300));
+        await tester.pumpAndSettle();
+        final screen = Offset.zero & tester.view.physicalSize / tester.view.devicePixelRatio;
+        final cell = tester.getRect(inMenu('chatActionCopy'));
+        expect(screen.contains(cell.topLeft), isTrue);
+        expect(screen.contains(cell.bottomRight), isTrue);
+        expect(tester.takeException(), isNull);
+      });
     });
 
     testWidgets('tin ảnh: hiện lưới, chạm để xem toàn màn hình', (
@@ -1357,6 +1498,8 @@ void main() {
         );
         await pumpChat(tester, repo);
         await tester.longPress(find.text('Bớt 200k', findRichText: true));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(t('chatActionReply')));
         await tester.pumpAndSettle();
         expect(find.text(t('chatNotePrivacy')), findsOneWidget);
         expect(find.byType(ReplyQuote), findsOneWidget);
