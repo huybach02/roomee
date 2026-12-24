@@ -23,12 +23,14 @@ class ConversationSendEvent extends ConversationEvent {
   final List<ChatMentionModel> mentions;
   final List<File> images;
   final ChatMessageModel? replyTo;
+  final bool isInternal;
 
   const ConversationSendEvent(
     this.content, {
     this.mentions = const [],
     this.images = const [],
     this.replyTo,
+    this.isInternal = false,
   });
 }
 

@@ -107,6 +107,9 @@ class ChatMessageModel {
   final int seq;
   final String conversationId;
   final ChatMessageType type;
+
+  /// Chỉ phía khu trọ thấy.
+  final bool isInternal;
   final ChatSenderRole senderRole;
   final String? senderId;
   final String? senderName;
@@ -127,6 +130,7 @@ class ChatMessageModel {
     required this.seq,
     required this.conversationId,
     this.type = ChatMessageType.text,
+    this.isInternal = false,
     required this.senderRole,
     this.senderId,
     this.senderName,
@@ -151,6 +155,7 @@ class ChatMessageModel {
       seq: int.tryParse(json['seq']?.toString() ?? '') ?? 0,
       conversationId: json['conversationId']?.toString() ?? '',
       type: ChatMessageType.fromValue(json['type'] as String?),
+      isInternal: json['visibility'] == 'internal',
       senderRole: ChatSenderRole.fromValue(json['senderRole'] as String?),
       senderId: sender?['id'] as String?,
       senderName: sender?['name'] as String?,

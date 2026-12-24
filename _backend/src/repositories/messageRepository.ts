@@ -49,21 +49,26 @@ export class MessageRepository extends Repository<Message> {
       .getOne();
   }
 
-  /** Tin `id` có trả lời được không; tin nội bộ thì không, vì nội dung trích sẽ lộ cho người thuê. */
+  /** Tin `id` có trả lời được không. Tin công khai phải truyền `publicOnly`, nếu không nội dung nội bộ sẽ lộ qua phần trích. */
   public async isReplyable(
     manager: EntityManager,
     conversationId: string,
     id: string,
+    publicOnly: boolean,
   ): Promise<boolean> {
-    return manager
+    const qb = manager
       .createQueryBuilder(Message, "message")
       .where("message.id = :id", { id })
       .andWhere("message.conversationId = :conversationId", { conversationId })
-      .andWhere("message.type != :system", { system: MessageType.SYSTEM })
-      .andWhere("message.visibility = :visibility", {
+      .andWhere("message.type != :system", { system: MessageType.SYSTEM });
+
+    if (publicOnly) {
+      qb.andWhere("message.visibility = :visibility", {
         visibility: MessageVisibility.ALL,
-      })
-      .getExists();
+      });
+    }
+
+    return qb.getExists();
   }
 
   /** Cuộc trò chuyện chứa tin người thuê đã gửi với `clientId`. */

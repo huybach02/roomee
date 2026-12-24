@@ -36,6 +36,12 @@ class ChatComposer extends StatefulWidget {
   final Future<List<ChatMentionModel>> Function()? loadMentionables;
   final ImagePicker? imagePicker;
 
+  /// Đang viết ghi chú nội bộ.
+  final bool isNote;
+
+  /// false khi ô nhập đang bị ẩn.
+  final bool isActive;
+
   const ChatComposer({
     super.key,
     required this.onSend,
@@ -44,6 +50,8 @@ class ChatComposer extends StatefulWidget {
     this.replyQuote,
     this.loadMentionables,
     this.imagePicker,
+    this.isNote = false,
+    this.isActive = true,
   });
 
   @override
@@ -102,6 +110,10 @@ class _ChatComposerState extends State<ChatComposer> {
   @override
   void didUpdateWidget(ChatComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive && !widget.isActive) {
+      _isEmojiOpen = false;
+      _focusNode.unfocus();
+    }
     if (oldWidget.replyQuote == null && widget.replyQuote != null) {
       _isEmojiOpen = false;
       _focusNode.requestFocus();
@@ -326,9 +338,9 @@ class _ChatComposerState extends State<ChatComposer> {
     final listing = widget.attachedListing;
 
     final composer = Container(
-      decoration: const BoxDecoration(
-        color: DefaultColors.white,
-        border: Border(top: BorderSide(color: DefaultColors.divider)),
+      decoration: BoxDecoration(
+        color: widget.isNote ? DefaultColors.note : DefaultColors.white,
+        border: const Border(top: BorderSide(color: DefaultColors.divider)),
       ),
       padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
       child: Column(
@@ -341,6 +353,30 @@ class _ChatComposerState extends State<ChatComposer> {
               child: ListingCardBubble(
                 listing: listing,
                 onRemove: widget.onRemoveListing,
+              ),
+            ),
+          if (widget.isNote)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(
+                    Icons.lock_outline_rounded,
+                    size: 14,
+                    color: DefaultColors.warning,
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      t('chatNotePrivacy'),
+                      style: const TextStyle(
+                        fontSize: FontSizes.small,
+                        color: DefaultColors.warning,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           if (widget.replyQuote != null)
@@ -375,7 +411,9 @@ class _ChatComposerState extends State<ChatComposer> {
                       tooltip: t('chatEmoji'),
                       onPressed: _toggleEmoji,
                     ),
-                    hintText: t('chatInputHint'),
+                    hintText: t(
+                      widget.isNote ? 'chatNoteHint' : 'chatInputHint',
+                    ),
                     maxLines: null,
                     keyboardType: TextInputType.multiline,
                     textInputAction: TextInputAction.newline,
@@ -388,7 +426,9 @@ class _ChatComposerState extends State<ChatComposer> {
                 valueListenable: _controller,
                 builder: (context, _, _) => IconButton(
                   icon: const Icon(Icons.send_rounded),
-                  color: DefaultColors.primary,
+                  color: widget.isNote
+                      ? DefaultColors.warning
+                      : DefaultColors.primary,
                   disabledColor: DefaultColors.disabled,
                   onPressed: _isSendable ? _send : null,
                 ),

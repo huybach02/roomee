@@ -100,6 +100,7 @@ ChatMessageModel _message(
   ChatSenderRole role = ChatSenderRole.staff,
   String? clientId,
   ChatMessageModel? replyTo,
+  bool isInternal = false,
 }) => ChatMessageModel(
   id: 'm-$seq',
   seq: seq,
@@ -109,6 +110,7 @@ ChatMessageModel _message(
   content: content ?? 'Tin $seq',
   clientId: clientId,
   replyTo: replyTo,
+  isInternal: isInternal,
   createdAt: DateTime.now(),
 );
 
@@ -119,6 +121,7 @@ typedef _Sent = ({
   String clientId,
   List<String> imagePaths,
   String? replyToId,
+  bool isInternal,
 });
 
 /// Server giả: gửi lại cùng `clientId` trả về đúng tin đã lưu.
@@ -219,6 +222,7 @@ class _FakeChatRepository implements IChatRepository {
         content: request.content,
         role: ChatSenderRole.tenant,
         clientId: request.clientId,
+        isInternal: request.isInternal,
       );
       stored.add(message);
       hasConversation = true;
@@ -236,6 +240,7 @@ class _FakeChatRepository implements IChatRepository {
     String? replyToId,
     String? listingId,
     String? workspaceId,
+    bool isInternal = false,
   }) => _send((
     conversationId: conversationId,
     listingId: listingId,
@@ -243,6 +248,7 @@ class _FakeChatRepository implements IChatRepository {
     clientId: clientId,
     imagePaths: imagePaths,
     replyToId: replyToId,
+    isInternal: isInternal,
   ));
 
   @override
@@ -259,6 +265,7 @@ class _FakeChatRepository implements IChatRepository {
     clientId: clientId,
     imagePaths: imagePaths,
     replyToId: replyToId,
+    isInternal: false,
   ));
 
   @override
@@ -777,6 +784,7 @@ void main() {
       expect(find.byType(ListingCardBubble), findsOneWidget);
       expect(find.text('2.500.000 đ · 25 m²'), findsOneWidget);
       expect(find.byIcon(Icons.close_rounded), findsNothing);
+      expect(find.text(t('chatNote')), findsNothing);
 
       final send = find.widgetWithIcon(IconButton, Icons.send_rounded);
       await tester.enterText(find.byType(TextField), '   ');
@@ -1280,6 +1288,113 @@ void main() {
       allow(isOwner: true);
       await pumpChat(tester, _FakeChatRepository());
       expect(find.byType(ChatComposer), findsOneWidget);
+    });
+
+    group('ghi chú nội bộ', () {
+      final send = find.widgetWithIcon(IconButton, Icons.send_rounded);
+      Finder noteBubble(String text) => find.byWidgetPredicate(
+        (w) => w is MessageBubble && w.isInternal && w.content == text,
+      );
+
+      testWidgets('mỗi chế độ một bản nháp, gửi xong giữ chế độ', (
+        tester,
+      ) async {
+        allow(isOwner: true);
+        final repo = _FakeChatRepository(stored: [_message(1)]);
+        await pumpChat(tester, repo);
+        expect(find.text(t('chatNotePrivacy')), findsNothing);
+
+        await tester.tap(find.text(t('chatNote')));
+        await tester.pumpAndSettle();
+        expect(find.text(t('chatNotePrivacy')), findsOneWidget);
+        await tester.enterText(find.byType(TextField), 'Khách khó tính');
+        await tester.pump();
+
+        await tester.tap(find.text(t('chatReplyTenant')));
+        await tester.pumpAndSettle();
+        expect(find.text('Khách khó tính'), findsNothing);
+        expect(tester.widget<IconButton>(send).onPressed, isNull);
+
+        await tester.tap(find.text(t('chatNote')));
+        await tester.pumpAndSettle();
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(repo.sent.single.isInternal, isTrue);
+        expect(noteBubble('Khách khó tính'), findsOneWidget);
+        expect(find.text(t('chatNotePrivacy')), findsOneWidget);
+
+        await tester.tap(find.text(t('chatReplyTenant')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'Chào bạn');
+        await tester.pump();
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(repo.sent.last.isInternal, isFalse);
+      });
+
+      testWidgets('gửi lại ghi chú lỗi vẫn là ghi chú', (tester) async {
+        allow(isOwner: true);
+        final repo = _FakeChatRepository()
+          ..sendError = const NoInternetException();
+        await pumpChat(tester, repo);
+        await tester.tap(find.text(t('chatNote')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'Mật');
+        await tester.pump();
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+
+        repo.sendError = null;
+        await tester.tap(find.textContaining(t('chatRetry')));
+        await tester.pumpAndSettle();
+        expect(repo.sent.map((s) => s.isInternal), [true, true]);
+      });
+
+      testWidgets('trích ghi chú thì chuyển sang viết ghi chú', (tester) async {
+        allow(isOwner: true);
+        final repo = _FakeChatRepository(
+          stored: [_message(1, content: 'Bớt 200k', isInternal: true)],
+        );
+        await pumpChat(tester, repo);
+        await tester.longPress(find.text('Bớt 200k', findRichText: true));
+        await tester.pumpAndSettle();
+        expect(find.text(t('chatNotePrivacy')), findsOneWidget);
+        expect(find.byType(ReplyQuote), findsOneWidget);
+
+        // Phần trích không theo sang tin gửi khách.
+        await tester.tap(find.text(t('chatReplyTenant')));
+        await tester.pumpAndSettle();
+        expect(find.byType(ReplyQuote), findsNothing);
+        await tester.enterText(find.byType(TextField), 'Dạ vâng');
+        await tester.pump();
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(repo.sent.single.replyToId, isNull);
+      });
+
+      testWidgets('đổi chế độ thì đóng bảng emoji của ô vừa ẩn', (
+        tester,
+      ) async {
+        allow(isOwner: true);
+        await pumpChat(tester, _FakeChatRepository());
+        await tester.tap(find.byIcon(Icons.emoji_emotions_outlined));
+        await tester.pump();
+        expect(find.byIcon(Icons.keyboard_outlined), findsOneWidget);
+        await tester.tap(find.text(t('chatNote')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byIcon(Icons.keyboard_outlined, skipOffstage: false),
+          findsNothing,
+        );
+      });
+
+      test('dòng xem trước có ổ khoá', () {
+        final note = _message(1, content: 'Bớt 200k', isInternal: true);
+        expect(
+          ChatFormatter.workspacePreview(note, 'u-toi'),
+          '${ChatFormatter.noteMark} Lan: Bớt 200k',
+        );
+      });
     });
 
     testWidgets('tham gia lỗi thì báo và giữ nút Tham gia', (tester) async {

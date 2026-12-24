@@ -359,6 +359,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       mentions: event.mentions,
       images: event.images,
       replyTo: event.replyTo,
+      isInternal: event.isInternal,
       listing: state.attachedListing,
     );
     emit(
@@ -424,6 +425,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
               replyToId: message.replyTo?.id,
               listingId: message.listing?.listingId,
               workspaceId: _workspaceId,
+              isInternal: message.isInternal,
             );
       // Server coi người gửi đã đọc tới tin vừa gửi.
       _lastReadSeq = result.messages.fold(
@@ -473,6 +475,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       listing: listing,
       images: message.images,
       replyTo: message.replyTo,
+      isInternal: message.isInternal,
       imagePaths: imagePaths ?? message.imagePaths,
       error: error,
     );

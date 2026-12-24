@@ -106,6 +106,14 @@ export const sendTenantMessageSchema = messageShape
 
 export type SendTenantMessageDto = z.infer<typeof sendTenantMessageSchema>;
 
+export const sendWorkspaceMessageSchema = messageShape
+  .extend({ isInternal: z.boolean().default(false) })
+  .refine(hasBody, missingBody);
+
+export type SendWorkspaceMessageDto = z.infer<
+  typeof sendWorkspaceMessageSchema
+>;
+
 export const markReadSchema = z.object({ seq: seqRule });
 
 export type MarkReadDto = z.infer<typeof markReadSchema>;

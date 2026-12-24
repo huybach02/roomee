@@ -32,6 +32,9 @@ class MessageBubble extends StatelessWidget {
   /// Khác null thì vuốt sang phải hoặc nhấn giữ để trả lời.
   final VoidCallback? onReply;
 
+  /// Ghi chú nội bộ: cả tin nằm trên nền vàng, có nhãn ổ khoá.
+  final bool isInternal;
+
   const MessageBubble({
     super.key,
     required this.isMine,
@@ -49,6 +52,7 @@ class MessageBubble extends StatelessWidget {
     this.onImageTap,
     this.quote,
     this.onReply,
+    this.isInternal = false,
   });
 
   Widget _buildSender() {
@@ -124,12 +128,16 @@ class MessageBubble extends StatelessWidget {
 
   Widget _buildText() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: isMine ? DefaultColors.primary : DefaultColors.background,
-        borderRadius: BorderRadius.circular(16),
-        border: isMine ? null : Border.all(color: DefaultColors.border),
-      ),
+      padding: isInternal
+          ? null
+          : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: isInternal
+          ? null
+          : BoxDecoration(
+              color: isMine ? DefaultColors.primary : DefaultColors.background,
+              borderRadius: BorderRadius.circular(16),
+              border: isMine ? null : Border.all(color: DefaultColors.border),
+            ),
       child: Text.rich(
         TextSpan(
           children: [
@@ -148,10 +156,49 @@ class MessageBubble extends StatelessWidget {
         style: TextStyle(
           fontSize: FontSizes.standard,
           height: 1.35,
-          color: isMine
+          color: isMine && !isInternal
               ? DefaultColors.textOnPrimary
               : DefaultColors.textPrimary,
         ),
+      ),
+    );
+  }
+
+  Widget _buildNote(List<Widget> parts) {
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: DefaultColors.note,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: DefaultColors.warning.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.lock_outline_rounded,
+                size: 14,
+                color: DefaultColors.warning,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  t('chatNote'),
+                  style: const TextStyle(
+                    fontSize: FontSizes.small,
+                    fontWeight: FontWeight.w600,
+                    color: DefaultColors.warning,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ...parts,
+        ],
       ),
     );
   }
@@ -172,20 +219,23 @@ class MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final parts = [
+      if (quote != null) ...[quote!, const SizedBox(height: 4)],
+      if (listing != null)
+        ListingCardBubble(listing: listing!, onTap: onListingTap),
+      if (listing != null && (images.isNotEmpty || content != null))
+        const SizedBox(height: 6),
+      if (images.isNotEmpty) _buildImages(),
+      if (images.isNotEmpty && content != null) const SizedBox(height: 6),
+      if (content != null) _buildText(),
+    ];
     final body = Column(
       crossAxisAlignment: isMine
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.start,
       children: [
         if (senderName != null) _buildSender(),
-        if (quote != null) ...[quote!, const SizedBox(height: 4)],
-        if (listing != null)
-          ListingCardBubble(listing: listing!, onTap: onListingTap),
-        if (listing != null && (images.isNotEmpty || content != null))
-          const SizedBox(height: 6),
-        if (images.isNotEmpty) _buildImages(),
-        if (images.isNotEmpty && content != null) const SizedBox(height: 6),
-        if (content != null) _buildText(),
+        if (isInternal) _buildNote(parts) else ...parts,
         if (error != null)
           _buildError()
         else if (caption != null)

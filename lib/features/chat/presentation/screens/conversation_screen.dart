@@ -28,6 +28,7 @@ import 'package:roomee/features/chat/presentation/widgets/conversation_members_s
 import 'package:roomee/features/chat/presentation/widgets/message_bubble.dart';
 import 'package:roomee/features/chat/presentation/widgets/reply_quote.dart';
 import 'package:roomee/features/chat/presentation/widgets/system_message_tile.dart';
+import 'package:roomee/features/chat/presentation/widgets/workspace_composer.dart';
 import 'package:roomee/features/home/data/home_listing_repository.dart';
 import 'package:roomee/utils/function_helper.dart';
 
@@ -55,6 +56,10 @@ class _ConversationScreenState extends State<ConversationScreen>
 
   final GlobalKey<ChatMessageListState> _listKey = GlobalKey();
   ChatMessageModel? _replyingTo;
+
+  /// Tin đang được trích trong ghi chú, tách riêng để không lẫn sang tin gửi khách.
+  ChatMessageModel? _notingTo;
+  bool _isNoteMode = false;
 
   /// Tin sẽ cuộn tới sau khi tải xong.
   String? _jumpTargetId;
@@ -107,18 +112,31 @@ class _ConversationScreenState extends State<ConversationScreen>
   void _send(
     String content,
     List<ChatMentionModel> mentions,
-    List<File> images,
-  ) {
+    List<File> images, {
+    bool isInternal = false,
+  }) {
     _bloc.add(
       ConversationSendEvent(
         content,
         mentions: mentions,
         images: images,
-        replyTo: _replyingTo,
+        replyTo: isInternal ? _notingTo : _replyingTo,
+        isInternal: isInternal,
       ),
     );
-    setState(() => _replyingTo = null);
+    _setReplyTarget(null, isNote: isInternal);
     _listKey.currentState?.scrollToLatest();
+  }
+
+  void _setReplyTarget(ChatMessageModel? message, {required bool isNote}) {
+    setState(() => isNote ? _notingTo = message : _replyingTo = message);
+  }
+
+  /// Trích một ghi chú thì chỉ viết được ghi chú.
+  void _reply(ChatMessageModel message) {
+    final isNote = _isNoteMode || message.isInternal;
+    _isNoteMode = isNote;
+    _setReplyTarget(message, isNote: isNote);
   }
 
   String? get _currentUserId {
@@ -128,6 +146,11 @@ class _ConversationScreenState extends State<ConversationScreen>
 
   /// Tên người gửi trong khung trích.
   String _quoteName(ChatMessageModel message, ConversationState state) {
+    final name = _senderLabel(message, state);
+    return message.isInternal ? '${ChatFormatter.noteMark} $name' : name;
+  }
+
+  String _senderLabel(ChatMessageModel message, ConversationState state) {
     final isTenant = message.senderRole == ChatSenderRole.tenant;
     final detail = state.detail;
     final isMine = detail == null
@@ -151,13 +174,13 @@ class _ConversationScreenState extends State<ConversationScreen>
     );
   }
 
-  Widget? _buildReplyingQuote(ConversationState state) {
-    final message = _replyingTo;
+  Widget? _buildReplyingQuote(ConversationState state, {bool isNote = false}) {
+    final message = isNote ? _notingTo : _replyingTo;
     if (message == null) return null;
     return ReplyQuote(
       message: message,
       senderName: _quoteName(message, state),
-      onRemove: () => setState(() => _replyingTo = null),
+      onRemove: () => _setReplyTarget(null, isNote: isNote),
     );
   }
 
@@ -167,7 +190,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     final canSend = detail == null
         ? state.workspace?.isDeleted == false
         : _canSendAsWorkspace(detail);
-    return canSend ? () => setState(() => _replyingTo = message) : null;
+    return canSend ? () => _reply(message) : null;
   }
 
   bool _canSendAsWorkspace(WorkspaceConversationDetailModel detail) {
@@ -354,6 +377,7 @@ class _ConversationScreenState extends State<ConversationScreen>
           ? tenantName
           : ChatFormatter.senderName(message, detail.workspace.name),
       isOwner: !isMine && message.senderRole == ChatSenderRole.landlord,
+      isInternal: message.isInternal,
       avatar: isMine
           ? null
           : isTenant
@@ -384,6 +408,7 @@ class _ConversationScreenState extends State<ConversationScreen>
       listing: message.listing,
       images: [for (final image in message.images) FileImage(image)],
       quote: _buildQuote(message.replyTo, state),
+      isInternal: message.isInternal,
       caption: t('chatSending'),
       error: message.error,
       onRetry: () => _bloc.add(ConversationRetryEvent(message.clientId)),
@@ -430,10 +455,13 @@ class _ConversationScreenState extends State<ConversationScreen>
     final canReply = permissions.can(detail.workspace.id, Perm.chatReply);
 
     if (_canSendAsWorkspace(detail)) {
-      return ChatComposer(
+      return WorkspaceComposer(
+        isNoteMode: _isNoteMode,
+        onModeChanged: (isNote) => setState(() => _isNoteMode = isNote),
         onSend: _send,
         loadMentionables: _bloc.getMentionables,
         replyQuote: _buildReplyingQuote(state),
+        noteQuote: _buildReplyingQuote(state, isNote: true),
       );
     }
     return Container(

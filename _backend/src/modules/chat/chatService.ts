@@ -50,6 +50,7 @@ import {
   MessageQueryDto,
   SendMessageDto,
   SendTenantMessageDto,
+  SendWorkspaceMessageDto,
   TenantConversationQueryDto,
   WorkspaceConversationQueryDto,
 } from "./chatSchema.js";
@@ -407,7 +408,7 @@ export class ChatService {
     workspaceId: string,
     userId: string,
     id: string,
-    dto: SendMessageDto,
+    dto: SendWorkspaceMessageDto,
   ): Promise<SendMessageResult> {
     const workspace = await this.getWorkspaceOrFail(workspaceId);
     const { tenant } = await this.getWorkspaceConversationOrFail(
@@ -443,10 +444,14 @@ export class ChatService {
         ? MessageSenderRole.LANDLORD
         : MessageSenderRole.STAFF,
       dto,
+      visibility: dto.isInternal
+        ? MessageVisibility.INTERNAL
+        : MessageVisibility.ALL,
       mentionedIds,
       resolveConversationId: async () => id,
       beforeSave: async (manager) => {
-        if (!isOwner) return {};
+        // Ghi chú không làm đổi thành viên: tin "đã tham gia" sẽ hiện ra với người thuê.
+        if (!isOwner || dto.isInternal) return {};
         // Chủ trọ không cần bấm Tham gia, trả lời là thành thành viên.
         await this.addSelfMember(manager, id, userId);
         return { after: await this.assignMembers(manager, id, mentionedIds) };
@@ -705,6 +710,7 @@ export class ChatService {
     senderId: string;
     senderRole: MessageSenderRole;
     dto: SendMessageDto;
+    visibility?: MessageVisibility;
     mentionedIds?: string[];
     resolveConversationId: (manager: EntityManager) => Promise<string>;
     beforeSave: (
@@ -712,7 +718,13 @@ export class ChatService {
       conversationId: string,
     ) => Promise<ExtraMessages>;
   }): Promise<SendMessageResult> {
-    const { senderId, senderRole, dto, mentionedIds = [] } = input;
+    const {
+      senderId,
+      senderRole,
+      dto,
+      visibility = MessageVisibility.ALL,
+      mentionedIds = [],
+    } = input;
 
     const result = await AppDataSource.transaction(async (manager) => {
       const conversation = await this.lockOrFail(
@@ -741,6 +753,7 @@ export class ChatService {
           manager,
           conversation.id,
           dto.replyToId,
+          visibility === MessageVisibility.ALL,
         ))
       ) {
         throw AppError.badRequest(t("chat.invalidReply"));
@@ -755,6 +768,7 @@ export class ChatService {
         {
           type:
             dto.imagePaths.length > 0 ? MessageType.IMAGE : MessageType.TEXT,
+          visibility,
           senderRole,
           senderId,
           content: dto.content || null,
@@ -852,8 +866,11 @@ export class ChatService {
     const lastPublic = newestFirst.find(
       (message) => message.visibility === MessageVisibility.ALL,
     );
+    // Ghi chú nội bộ chưa phải là câu trả lời cho người thuê.
     const lastByUser = newestFirst.find(
-      (message) => message.type !== MessageType.SYSTEM,
+      (message) =>
+        message.type !== MessageType.SYSTEM &&
+        message.visibility === MessageVisibility.ALL,
     );
     await this.conversationRepository.updateLastMessage(
       manager,

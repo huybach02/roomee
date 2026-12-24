@@ -15,6 +15,7 @@ import {
   CHAT_PUSH_PREVIEW_LENGTH,
   ImageEntityType,
   MessageSenderRole,
+  MessageVisibility,
 } from "../../utils/constanst.js";
 import { normalizeLocale, SupportedLocale, t } from "../../utils/i18n.js";
 import { CHAT_QUEUE_NAME, ChatPushJobPayload } from "./chatQueue.js";
@@ -48,7 +49,8 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
     const message = await this.messageRepository.findForPush(
       job.data.messageId,
     );
-    if (!message) return;
+    // Ghi chú nội bộ không có push: nội dung sẽ tới máy người thuê.
+    if (!message || message.visibility === MessageVisibility.INTERNAL) return;
 
     const push =
       message.senderRole === MessageSenderRole.TENANT

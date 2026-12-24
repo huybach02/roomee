@@ -94,7 +94,7 @@ export class Message extends Mixin(AuditableTrait) {
   @Column({ type: "uuid", nullable: true })
   clientId: string | null;
 
-  /** Tin được trả lời, luôn là tin công khai trong cùng cuộc trò chuyện. */
+  /** Tin được trả lời, trong cùng cuộc trò chuyện. Tin công khai chỉ trả lời tin công khai. */
   @Column({ type: "uuid", nullable: true })
   replyToId: string | null;
 

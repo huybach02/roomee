@@ -20,6 +20,9 @@ class DefaultColors {
   static const Color success = Color(0xFF28A745);
   static const Color danger = Color(0xFFDC3545);
   static const Color warning = Color(0xFFB45309);
+
+  /// Nền của ghi chú nội bộ trong chat.
+  static const Color note = Color(0xFFFEF3C7);
   static const Color info = Color(0xFF17A2B8);
 
   // Neutral & Disabled

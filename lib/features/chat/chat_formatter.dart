@@ -23,6 +23,9 @@ class ChatFormatter {
     return trimmed.isEmpty ? t('chatStaff') : trimmed;
   }
 
+  /// Đứng trước ghi chú nội bộ ở những chỗ chỉ hiện được một dòng chữ.
+  static const String noteMark = '🔒';
+
   static final RegExp _mentionToken = RegExp(r'@\[([0-9a-fA-F-]{36})\]');
 
   static String mentionToken(String userId) => '@[$userId]';
@@ -94,9 +97,10 @@ class ChatFormatter {
     }
     final content = contentPreview(message);
     if (message.senderRole == ChatSenderRole.tenant) return content;
-    return message.senderId == currentUserId
+    final preview = message.senderId == currentUserId
         ? t('chatYou', {'content': content})
         : '${memberName(message.senderName)}: $content';
+    return message.isInternal ? '$noteMark $preview' : preview;
   }
 
   /// Dòng xem trước trên thẻ khu trọ: như [workspacePreview] nhưng kèm tên người thuê.

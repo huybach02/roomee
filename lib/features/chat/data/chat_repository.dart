@@ -53,6 +53,7 @@ abstract class IChatRepository {
     String? replyToId,
     String? listingId,
     String? workspaceId,
+    bool isInternal = false,
   });
 
   /// Gửi khi chưa có cuộc trò chuyện: server tự tạo và kèm thẻ tin đăng.
@@ -139,6 +140,7 @@ class ChatRepository implements IChatRepository {
     String? replyToId,
     String? listingId,
     String? workspaceId,
+    bool isInternal = false,
   }) async {
     final response = await _remoteDataSource.sendMessage(conversationId, {
       'content': content,
@@ -146,6 +148,7 @@ class ChatRepository implements IChatRepository {
       'replyToId': ?replyToId,
       'clientId': clientId,
       'listingId': ?listingId,
+      if (isInternal) 'isInternal': true,
     }, workspaceId: workspaceId);
     final result = _requireData(response.data);
     _localChanges.add(null);

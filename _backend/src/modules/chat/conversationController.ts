@@ -6,7 +6,7 @@ import {
   MarkReadDto,
   messageQuerySchema,
   parseInput,
-  SendMessageDto,
+  SendWorkspaceMessageDto,
   workspaceConversationParamSchema,
   workspaceConversationQuerySchema,
   workspaceParamSchema,
@@ -116,7 +116,7 @@ export class ConversationController {
         workspaceId,
         req.user?.sub as string,
         id,
-        req.body as SendMessageDto,
+        req.body as SendWorkspaceMessageDto,
       );
       CustomResponse.success(res, result, t("common.success"));
     } catch (error) {

@@ -6,7 +6,7 @@ import { ConversationRead } from "../entities/conversationRead.js";
 import { Message } from "../entities/message.js";
 import { MessageMention } from "../entities/messageMention.js";
 import { AppDataSource } from "../config/data-source.js";
-import { UNREAD_MESSAGE_TYPES } from "../utils/constanst.js";
+import { MessageVisibility, UNREAD_MESSAGE_TYPES } from "../utils/constanst.js";
 
 export type ConversationFilter = "all" | "awaiting" | "mentioned" | "unread";
 
@@ -34,7 +34,10 @@ export class ConversationRepository extends Repository<Conversation> {
   }
 
   /** Điều kiện có tin văn bản hoặc tin ảnh chưa đọc, không tính tin hệ thống; dùng cùng `queryWithRead`. */
-  private unreadCondition(qb: SelectQueryBuilder<Conversation>): string {
+  private unreadCondition(
+    qb: SelectQueryBuilder<Conversation>,
+    publicOnly: boolean = false,
+  ): string {
     const message = qb
       .subQuery()
       .select("1")
@@ -43,9 +46,14 @@ export class ConversationRepository extends Repository<Conversation> {
       .andWhere("message.type IN (:...unreadTypes)", {
         unreadTypes: UNREAD_MESSAGE_TYPES,
       })
-      .andWhere("message.seq > COALESCE(read.lastReadSeq, 0)")
-      .getQuery();
-    return `EXISTS ${message}`;
+      .andWhere("message.seq > COALESCE(read.lastReadSeq, 0)");
+
+    if (publicOnly) {
+      message.andWhere("message.visibility = :visibility", {
+        visibility: MessageVisibility.ALL,
+      });
+    }
+    return `EXISTS ${message.getQuery()}`;
   }
 
   /** Điều kiện có lượt nhắc `userId` chưa đọc; dùng cùng `queryWithRead`. */
@@ -210,7 +218,7 @@ export class ConversationRepository extends Repository<Conversation> {
     const qb = this.queryWithRead(tenantId);
     return qb
       .where("conversation.tenantId = :userId")
-      .andWhere(this.unreadCondition(qb))
+      .andWhere(this.unreadCondition(qb, true))
       .getCount();
   }
 

@@ -12,6 +12,9 @@ class PendingMessage {
   final List<File> images;
   final ChatMessageModel? replyTo;
 
+  /// Ghi chú nội bộ.
+  final bool isInternal;
+
   /// Đường dẫn của [images] trên server, rỗng khi chưa tải lên.
   final List<String> imagePaths;
 
@@ -25,6 +28,7 @@ class PendingMessage {
     this.listing,
     this.images = const [],
     this.replyTo,
+    this.isInternal = false,
     this.imagePaths = const [],
     this.error,
   });
