@@ -76,6 +76,7 @@
 | D20 | **Thu hồi**: chỉ người gửi, tin `text` / `image`, trong 15 phút theo giờ DB. Đặt `recalledAt`, xoá hẳn `content`, ảnh, mention, phần trích; tính lại `awaitingReply`; không tính là chưa đọc, không trả lời được. File ảnh xoá qua `ImageCleanupQueue`, lỗi thì thử lại, hết lượt thì cron dọn ảnh tạm xoá tiếp | Thường do gửi nhầm giấy tờ hoặc thông tin riêng |
 | D21 | **Xoá** chỉ ở phía người xoá (bảng `message_hides`), không giới hạn thời gian | Giữ bằng chứng thoả thuận cho phía còn lại |
 | D22 | **Reaction**: 6 emoji cố định, mỗi người một reaction cho mỗi tin (bảng `message_reactions`). Quyền như gửi tin. Không push, không tính chưa đọc, không đổi thứ tự cuộc trò chuyện; chỉ phát `chat_message` / `updated` | Tương tác nhẹ, không được gây ồn |
+| D23 | **Ghim**: cột `pinnedAt`, tối đa 3 tin công khai và 3 ghi chú nội bộ (tính riêng để người thuê không đoán được có ghi chú). Quyền như gửi tin, hai phía đều bỏ ghim được. Mỗi lần ghim / bỏ ghim sinh một tin hệ thống `pinned` / `unpinned`, cùng `visibility` với tin được ghim, trỏ tới tin đó qua `replyToId` nên thu hồi là mất nội dung. Thu hồi thì tự gỡ ghim | Hai phía cùng thấy tin ghim nên phải biết ai đã ghim |
 
 ---
 

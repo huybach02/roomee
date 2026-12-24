@@ -55,6 +55,16 @@ export class ConversationRoutes {
       requirePermission("chat.reply"),
       this.conversationController.recallMessage,
     );
+    this.router.get(
+      "/:id/pins",
+      requirePermission("chat.view"),
+      this.conversationController.getPins,
+    );
+    this.router
+      .route("/:id/messages/:messageId/pin")
+      .all(requirePermission("chat.reply"), chatSendRateLimiter)
+      .put(this.conversationController.setPinned)
+      .delete(this.conversationController.setPinned);
     this.router.put(
       "/:id/messages/:messageId/reaction",
       requirePermission("chat.reply"),

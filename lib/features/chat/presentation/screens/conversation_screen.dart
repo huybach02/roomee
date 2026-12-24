@@ -31,6 +31,7 @@ import 'package:roomee/features/chat/presentation/widgets/conversation_members_s
 import 'package:roomee/features/chat/presentation/widgets/message_action_menu.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_bubble.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_reactions_sheet.dart';
+import 'package:roomee/features/chat/presentation/widgets/pinned_messages.dart';
 import 'package:roomee/features/chat/presentation/widgets/reply_quote.dart';
 import 'package:roomee/features/chat/presentation/widgets/system_message_tile.dart';
 import 'package:roomee/features/chat/presentation/widgets/workspace_composer.dart';
@@ -190,11 +191,38 @@ class _ConversationScreenState extends State<ConversationScreen>
     return ReplyQuote(
       message: replyTo,
       senderName: _quoteName(replyTo, state),
-      onTap: () {
-        _jumpTargetId = replyTo.id;
-        _bloc.add(ConversationFindMessageEvent(replyTo));
-      },
+      onTap: () => _jumpTo(replyTo),
     );
+  }
+
+  void _jumpTo(ChatMessageModel message) {
+    _jumpTargetId = message.id;
+    _bloc.add(ConversationFindMessageEvent(message));
+  }
+
+  Widget _buildSystemMessage(ChatMessageModel message, String text) {
+    final pinned = message.replyTo;
+    return SystemMessageTile(
+      text: text,
+      onTap: pinned != null ? () => _jumpTo(pinned) : null,
+    );
+  }
+
+  Future<void> _openPins(ConversationState state) async {
+    final result = await PinnedMessagesSheet.show(
+      context,
+      pins: state.pins,
+      nameOf: (message) => _senderLabel(message, state),
+      canUnpin: _canSend(state),
+    );
+    if (!mounted) return;
+    _markSeen();
+    if (result == null) return;
+    if (result.isUnpin) {
+      _bloc.add(ConversationPinEvent(result.message.id, isPinned: false));
+    } else {
+      _jumpTo(result.message);
+    }
   }
 
   Widget? _buildReplyingQuote(ConversationState state, {bool isNote = false}) {
@@ -229,6 +257,8 @@ class _ConversationScreenState extends State<ConversationScreen>
     List<MessageAction> actions() => [
       if (_replyAction(message, state) != null) MessageAction.reply,
       if (message.content != null) MessageAction.copy,
+      if (!message.isRecalled && _canSend(state))
+        message.pinnedAt == null ? MessageAction.pin : MessageAction.unpin,
       if (message.images.isNotEmpty) MessageAction.download,
       if (isMine && _canSend(state) && _isRecallable(message))
         MessageAction.recall,
@@ -268,6 +298,10 @@ class _ConversationScreenState extends State<ConversationScreen>
           _reply(message);
         case MessageAction.copy:
           await _copy(message);
+        case MessageAction.pin:
+          _bloc.add(ConversationPinEvent(message.id, isPinned: true));
+        case MessageAction.unpin:
+          _bloc.add(ConversationPinEvent(message.id, isPinned: false));
         case MessageAction.download:
           await _download(message);
         case MessageAction.recall:
@@ -494,8 +528,9 @@ class _ConversationScreenState extends State<ConversationScreen>
     ConversationState state,
   ) {
     if (message.type == ChatMessageType.system) {
-      return SystemMessageTile(
-        text: ChatFormatter.systemText(message, workspace.name),
+      return _buildSystemMessage(
+        message,
+        ChatFormatter.systemText(message, workspace.name),
       );
     }
     final isMine = message.senderRole == ChatSenderRole.tenant;
@@ -536,7 +571,10 @@ class _ConversationScreenState extends State<ConversationScreen>
     ConversationState state,
   ) {
     if (message.type == ChatMessageType.system) {
-      return SystemMessageTile(text: ChatFormatter.workspaceSystemText(message));
+      return _buildSystemMessage(
+        message,
+        ChatFormatter.workspaceSystemText(message),
+      );
     }
     final isTenant = message.senderRole == ChatSenderRole.tenant;
     final isMine = !isTenant && message.senderId == _currentUserId;
@@ -704,6 +742,12 @@ class _ConversationScreenState extends State<ConversationScreen>
               type: AppBannerType.warning,
               title: t('chatWorkspaceInactive'),
             ),
+          ),
+        if (state.pins.isNotEmpty)
+          PinnedBar(
+            pins: state.pins,
+            onOpen: _jumpTo,
+            onShowAll: () => _openPins(state),
           ),
         if (state.findingId != null) _buildFinding(),
         Expanded(child: _buildMessages(state, workspace)),

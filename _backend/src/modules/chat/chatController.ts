@@ -140,6 +140,43 @@ export class ChatController {
     }
   };
 
+  public getPins = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { id } = parseInput(chatConversationParamSchema, req.params);
+      const result = await this.chatService.getTenantPins(
+        req.user?.sub as string,
+        id,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** PUT là ghim, DELETE là bỏ ghim. */
+  public setPinned = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { id, messageId } = parseInput(chatMessageParamSchema, req.params);
+      const result = await this.chatService.pinAsTenant(
+        req.user?.sub as string,
+        id,
+        messageId,
+        req.method === "PUT",
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   public react = async (
     req: Request,
     res: Response,

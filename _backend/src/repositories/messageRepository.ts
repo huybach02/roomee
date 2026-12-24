@@ -65,7 +65,7 @@ export class MessageRepository extends Repository<Message> {
       .getOne();
   }
 
-  /** Tin `id` có trả lời hoặc thả reaction được không. Tin công khai phải truyền `publicOnly`, nếu không nội dung nội bộ sẽ lộ qua phần trích. */
+  /** Tin `id` có trả lời, thả reaction hoặc ghim được không. Tin công khai phải truyền `publicOnly`, nếu không nội dung nội bộ sẽ lộ qua phần trích. */
   public async isReplyable(
     manager: EntityManager,
     conversationId: string,
@@ -96,7 +96,12 @@ export class MessageRepository extends Repository<Message> {
     const result = await manager
       .createQueryBuilder()
       .update(Message)
-      .set({ recalledAt: () => "NOW()", content: null, replyToId: null })
+      .set({
+        recalledAt: () => "NOW()",
+        content: null,
+        replyToId: null,
+        pinnedAt: null,
+      })
       .where("id = :id", { id })
       .andWhere(
         `"createdAt" > NOW() - INTERVAL '${CHAT_RECALL_WINDOW_MINUTES} minutes'`,
@@ -107,6 +112,45 @@ export class MessageRepository extends Repository<Message> {
     await manager.delete(MessageMention, { messageId: id });
     await manager.delete(MessageReaction, { messageId: id });
     return true;
+  }
+
+  /** Tin ghim sau đứng trước, bỏ các tin `viewerId` đã xoá. */
+  public async findPinned(
+    conversationId: string,
+    options: { publicOnly: boolean; viewerId: string },
+  ): Promise<Message[]> {
+    const qb = this.createQueryBuilder("message")
+      .leftJoin(
+        MessageHide,
+        "hide",
+        "hide.messageId = message.id AND hide.userId = :viewerId",
+        { viewerId: options.viewerId },
+      )
+      .where("message.conversationId = :conversationId", { conversationId })
+      .andWhere("message.pinnedAt IS NOT NULL")
+      .andWhere("hide.messageId IS NULL")
+      .orderBy("message.pinnedAt", "DESC");
+
+    if (options.publicOnly) {
+      qb.andWhere("message.visibility = :visibility", {
+        visibility: MessageVisibility.ALL,
+      });
+    }
+
+    return qb.getMany();
+  }
+
+  public async countPinned(
+    manager: EntityManager,
+    conversationId: string,
+    visibility: MessageVisibility,
+  ): Promise<number> {
+    return manager
+      .createQueryBuilder(Message, "message")
+      .where("message.conversationId = :conversationId", { conversationId })
+      .andWhere("message.pinnedAt IS NOT NULL")
+      .andWhere("message.visibility = :visibility", { visibility })
+      .getCount();
   }
 
   /** Tin gần nhất do người dùng gửi mà người thuê thấy được, không tính tin đã thu hồi. */

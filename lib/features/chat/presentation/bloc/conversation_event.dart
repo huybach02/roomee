@@ -58,6 +58,17 @@ class ConversationRecallEvent extends ConversationEvent {
   const ConversationRecallEvent(this.messageId);
 }
 
+class ConversationPinEvent extends ConversationEvent {
+  final String messageId;
+  final bool isPinned;
+
+  const ConversationPinEvent(this.messageId, {required this.isPinned});
+}
+
+class ConversationPinsRefreshEvent extends ConversationEvent {
+  const ConversationPinsRefreshEvent();
+}
+
 /// Đặt reaction [emoji] của [userId], null là bỏ.
 class ConversationReactEvent extends ConversationEvent {
   final String messageId;

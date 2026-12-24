@@ -62,6 +62,9 @@ class ConversationState {
   /// Tin mới nhất trước.
   final List<ChatMessageModel> messages;
 
+  /// Tin ghim sau đứng trước, có thể chưa nằm trong [messages].
+  final List<ChatMessageModel> pins;
+
   /// Theo thứ tự gửi.
   final List<PendingMessage> pending;
 
@@ -86,6 +89,7 @@ class ConversationState {
     this.workspace,
     this.detail,
     this.messages = const [],
+    this.pins = const [],
     this.pending = const [],
     this.attachedListing,
     this.hasReachedMax = false,
@@ -103,6 +107,7 @@ class ConversationState {
     ChatWorkspaceModel? workspace,
     WorkspaceConversationDetailModel? detail,
     List<ChatMessageModel>? messages,
+    List<ChatMessageModel>? pins,
     List<PendingMessage>? pending,
     ListingCardModel? Function()? attachedListing,
     bool? hasReachedMax,
@@ -118,6 +123,7 @@ class ConversationState {
       workspace: workspace ?? this.workspace,
       detail: detail ?? this.detail,
       messages: messages ?? this.messages,
+      pins: pins ?? this.pins,
       pending: pending ?? this.pending,
       attachedListing: attachedListing != null
           ? attachedListing()
@@ -143,6 +149,11 @@ class ConversationState {
           else
             m,
       ],
+      pins: [
+        for (final p in pins)
+          if (p.id != message.id) p,
+        if (message.pinnedAt != null) message,
+      ]..sort((a, b) => b.pinnedAt!.compareTo(a.pinnedAt!)),
       // Server từ chối trả lời tin đã thu hồi.
       pending: [
         for (final p in pending)
@@ -177,8 +188,10 @@ class ConversationState {
     );
   }
 
-  ConversationState removeMessage(String id) =>
-      copyWith(messages: messages.where((m) => m.id != id).toList());
+  ConversationState removeMessage(String id) => copyWith(
+    messages: messages.where((m) => m.id != id).toList(),
+    pins: pins.where((m) => m.id != id).toList(),
+  );
 
   /// Gộp [incoming] theo `id`, sắp theo `seq` và bỏ các tin chờ đã được xác nhận.
   ConversationState mergeMessages(List<ChatMessageModel> incoming) {

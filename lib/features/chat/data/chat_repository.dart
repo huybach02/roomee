@@ -71,6 +71,20 @@ abstract class IChatRepository {
     String? workspaceId,
   });
 
+  /// Tin ghim sau đứng trước.
+  Future<List<ChatMessageModel>> getPins(
+    String conversationId, {
+    String? workspaceId,
+  });
+
+  /// Ghim hoặc bỏ ghim. Trả về tin vừa đổi rồi tới tin hệ thống báo việc đó (nếu có đổi).
+  Future<List<ChatMessageModel>> setPinned(
+    String conversationId,
+    String messageId, {
+    required bool isPinned,
+    String? workspaceId,
+  });
+
   /// Đặt reaction của mình, null là bỏ. Trả về tin sau khi đổi.
   Future<ChatMessageModel> react(
     String conversationId,
@@ -209,6 +223,36 @@ class ChatRepository implements IChatRepository {
     final message = _requireData(response.data);
     _localChanges.add(null);
     return message;
+  }
+
+  @override
+  Future<List<ChatMessageModel>> getPins(
+    String conversationId, {
+    String? workspaceId,
+  }) async {
+    final response = await _remoteDataSource.getPins(
+      conversationId,
+      workspaceId: workspaceId,
+    );
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<List<ChatMessageModel>> setPinned(
+    String conversationId,
+    String messageId, {
+    required bool isPinned,
+    String? workspaceId,
+  }) async {
+    final response = await _remoteDataSource.setPinned(
+      conversationId,
+      messageId,
+      isPinned: isPinned,
+      workspaceId: workspaceId,
+    );
+    final messages = _requireData(response.data);
+    _localChanges.add(null);
+    return messages;
   }
 
   @override

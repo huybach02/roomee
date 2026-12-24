@@ -83,6 +83,19 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
             state.removeMessage(event.messageId);
       }),
     );
+    on<ConversationPinEvent>(
+      (event, emit) => _runMessageAction(emit, (conversationId) async {
+        final [message, ...notices] = await _repository.setPinned(
+          conversationId,
+          event.messageId,
+          isPinned: event.isPinned,
+          workspaceId: _workspaceId,
+        );
+        return (ConversationState state) =>
+            state.applyUpdate(message).mergeMessages(notices);
+      }),
+    );
+    on<ConversationPinsRefreshEvent>(_onPinsRefresh);
     on<ConversationReactEvent>(_onReact);
     on<ConversationMessageHiddenEvent>(
       (event, emit) => emit(state.removeMessage(event.messageId)),
@@ -215,6 +228,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
               hasReachedMax: messages.length < chatMessagesPageSize,
             ),
       );
+      if (!isClosed) add(const ConversationPinsRefreshEvent());
     } catch (e) {
       emit(
         state.copyWith(
@@ -333,6 +347,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
             .mergeMessages(messages)
             .copyWith(workspace: header.workspace, detail: header.detail),
       );
+      if (!isClosed) add(const ConversationPinsRefreshEvent());
     } catch (_) {
       // Làm mới ngầm thất bại thì giữ nguyên tin đang hiển thị
     }
@@ -376,6 +391,23 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     // Lỗi cũng tải lại vì thường do thành viên vừa bị người khác thay đổi.
     await _onRefresh(const ConversationRefreshEvent(), emit);
     emit(state.copyWith(isSubmitting: false, actionError: () => error));
+  }
+
+  Future<void> _onPinsRefresh(
+    ConversationPinsRefreshEvent event,
+    Emitter<ConversationState> emit,
+  ) async {
+    final conversationId = state.conversationId;
+    if (conversationId == null) return;
+    try {
+      final pins = await _repository.getPins(
+        conversationId,
+        workspaceId: _workspaceId,
+      );
+      emit(state.copyWith(pins: pins));
+    } catch (_) {
+      // Không tải được tin ghim thì vẫn chat bình thường
+    }
   }
 
   /// Hiện ngay rồi mới gọi server; lỗi thì trả lại reaction cũ.

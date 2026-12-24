@@ -69,15 +69,49 @@ class ChatFormatter {
       ChatSystemEvent.added => 'chatSystemAdded',
       ChatSystemEvent.left => 'chatSystemLeft',
       ChatSystemEvent.removed => 'chatSystemRemoved',
-      null => null,
+      ChatSystemEvent.pinned || ChatSystemEvent.unpinned || null => null,
     };
-    if (key == null) return '';
-    return t(key, {'name': memberName(message.systemTargetName)});
+    if (key != null) {
+      return t(key, {'name': memberName(message.systemTargetName)});
+    }
+    return _pinText(
+      message,
+      message.systemTargetRole == ChatSenderRole.tenant
+          ? tenantName(message.systemTargetName)
+          : memberName(message.systemTargetName),
+    );
+  }
+
+  /// Rỗng nếu không phải tin báo ghim hoặc bỏ ghim.
+  static String _pinText(ChatMessageModel message, String name) {
+    if (message.systemEvent == ChatSystemEvent.unpinned) {
+      return t('chatSystemUnpinned', {'name': name});
+    }
+    if (message.systemEvent != ChatSystemEvent.pinned) return '';
+    final pinned = message.replyTo;
+    if (pinned == null || pinned.isRecalled) {
+      return t('chatSystemPinned', {'name': name});
+    }
+    return t('chatSystemPinnedContent', {
+      'name': name,
+      'content': contentPreview(pinned),
+    });
   }
 
   /// Nội dung tin hệ thống người thuê nhìn thấy.
   static String systemText(ChatMessageModel message, String workspaceName) {
-    if (message.systemEvent != ChatSystemEvent.joined) return '';
+    if (message.systemEvent != ChatSystemEvent.joined) {
+      return _pinText(
+        message,
+        message.systemTargetRole == ChatSenderRole.tenant
+            ? t('chatYouName')
+            : sideName(
+                message.systemTargetName,
+                workspaceName,
+                isOwner: message.systemTargetRole == ChatSenderRole.landlord,
+              ),
+      );
+    }
     return t('chatSystemJoinedTenant', {
       'name': memberName(message.systemTargetName),
       'workspace': workspaceName,

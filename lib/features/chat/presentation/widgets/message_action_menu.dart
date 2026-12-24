@@ -9,6 +9,8 @@ import 'package:roomee/utils/constanst.dart';
 enum MessageAction {
   reply('chatActionReply', Icons.reply_rounded),
   copy('chatActionCopy', Icons.copy_rounded),
+  pin('chatActionPin', Icons.push_pin_outlined),
+  unpin('chatActionUnpin', Icons.push_pin_rounded),
   download('chatActionDownload', Icons.download_rounded),
   recall('chatActionRecall', Icons.undo_rounded, isDanger: true),
   hide('chatActionDelete', Icons.delete_outline_rounded, isDanger: true);

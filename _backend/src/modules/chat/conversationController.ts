@@ -148,6 +148,51 @@ export class ConversationController {
     }
   };
 
+  public getPins = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id } = parseInput(
+        workspaceConversationParamSchema,
+        req.params,
+      );
+      const result = await this.chatService.getWorkspacePins(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** PUT là ghim, DELETE là bỏ ghim. */
+  public setPinned = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id, messageId } = parseInput(
+        workspaceMessageParamSchema,
+        req.params,
+      );
+      const result = await this.chatService.pinAsWorkspace(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+        messageId,
+        req.method === "PUT",
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   public react = async (
     req: Request,
     res: Response,

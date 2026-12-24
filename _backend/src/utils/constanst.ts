@@ -105,6 +105,8 @@ export enum ConversationJoinedVia {
 }
 
 export const CHAT_MESSAGE_MAX_LENGTH = 2000;
+/** Số tin ghim tối đa; tin công khai và ghi chú nội bộ tính riêng, để người thuê không đoán được có ghi chú. */
+export const CHAT_MAX_PINS = 3;
 /** Các reaction được phép, khớp với danh sách trên app. */
 export const CHAT_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
 /** Quá thời gian này kể từ lúc gửi thì không thu hồi được. */

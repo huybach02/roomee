@@ -34,6 +34,7 @@ import 'package:roomee/features/chat/presentation/widgets/chat_composer.dart';
 import 'package:roomee/features/chat/presentation/widgets/listing_card_bubble.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_action_menu.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_bubble.dart';
+import 'package:roomee/features/chat/presentation/widgets/pinned_messages.dart';
 import 'package:roomee/features/chat/presentation/widgets/reply_quote.dart';
 import 'package:roomee/features/chat/chat_formatter.dart';
 import 'package:roomee/features/general/data/general_repository.dart';
@@ -130,6 +131,19 @@ ChatMessageModel _message(
   isInternal: isInternal,
   createdAt: createdAt ?? DateTime.now(),
 );
+
+ChatMessageModel _pinned(ChatMessageModel m, {bool isPinned = true}) =>
+    ChatMessageModel(
+      id: m.id,
+      seq: m.seq,
+      conversationId: m.conversationId,
+      senderRole: m.senderRole,
+      senderName: m.senderName,
+      content: m.content,
+      isInternal: m.isInternal,
+      createdAt: m.createdAt,
+      pinnedAt: isPinned ? DateTime(2026, 1, 1, 0, 0, m.seq) : null,
+    );
 
 typedef _Sent = ({
   String? conversationId,
@@ -299,6 +313,44 @@ class _FakeChatRepository implements IChatRepository {
       role: stored[index].senderRole,
       isRecalled: true,
     );
+  }
+
+  List<ChatMessageModel> pins = [];
+
+  @override
+  Future<List<ChatMessageModel>> getPins(
+    String conversationId, {
+    String? workspaceId,
+  }) async => pins;
+
+  @override
+  Future<List<ChatMessageModel>> setPinned(
+    String conversationId,
+    String messageId, {
+    required bool isPinned,
+    String? workspaceId,
+  }) async {
+    actions.add('${isPinned ? 'pin' : 'unpin'} $messageId');
+    if (actionError != null) throw actionError!;
+    final message = _pinned(
+      stored.firstWhere((m) => m.id == messageId),
+      isPinned: isPinned,
+    );
+    stored[stored.indexWhere((m) => m.id == messageId)] = message;
+    pins = stored.where((m) => m.pinnedAt != null).toList();
+    final notice = ChatMessageModel(
+      id: 'n-${stored.length}',
+      seq: stored.last.seq + 1,
+      conversationId: 'c-1',
+      type: ChatMessageType.system,
+      senderRole: ChatSenderRole.system,
+      systemEvent: isPinned ? ChatSystemEvent.pinned : ChatSystemEvent.unpinned,
+      systemTargetName: 'Hùng',
+      systemTargetRole: ChatSenderRole.landlord,
+      replyTo: message,
+    );
+    stored.add(notice);
+    return [message, notice];
   }
 
   Object? reactError;
@@ -736,6 +788,31 @@ void main() {
       expect(messages.first.replyTo!.content, isNull);
     });
 
+    test('realtime: ghim tin chưa tải, thu hồi thì gỡ khỏi thanh ghim', () async {
+      repo = _FakeChatRepository(
+        stored: List.generate(40, (i) => _message(i + 1)),
+      );
+      final bloc = await open();
+      Map<String, dynamic> change({String? pinnedAt, bool isRecalled = false}) => {
+        'id': 'm-5',
+        'seq': '5',
+        'conversationId': 'c-1',
+        'type': 'text',
+        'senderRole': 'staff',
+        'content': isRecalled ? null : 'Tin 5',
+        'pinnedAt': pinnedAt,
+        'isRecalled': isRecalled,
+      };
+      realtime.emitChange('updated', 'm-5', change(pinnedAt: '2026-12-24T00:00:00Z'));
+      await _settle();
+      expect(bloc.state.pins.single.id, 'm-5');
+      expect(seqs(bloc).last, 11);
+
+      realtime.emitChange('updated', 'm-5', change(isRecalled: true));
+      await _settle();
+      expect(bloc.state.pins, isEmpty);
+    });
+
     test('tin gốc bị thu hồi khi tin trả lời đang gửi lỗi: gửi lại không kèm trích', () async {
       repo = _FakeChatRepository(stored: [_message(1)])
         ..sendError = const NoInternetException();
@@ -825,6 +902,40 @@ void main() {
       await slow.close();
       expect(repo.reads, [1, 1]);
     });
+  });
+
+  test('tin báo ghim: tên theo người xem, mất nội dung khi tin bị thu hồi', () {
+    ChatMessageModel notice(String role, {bool isRecalled = false}) =>
+        ChatMessageModel.fromJson({
+          'id': 'n-1',
+          'seq': '2',
+          'conversationId': 'c-1',
+          'type': 'system',
+          'senderRole': 'system',
+          'system': {'event': 'pinned', 'targetName': 'Lan', 'targetRole': role},
+          'replyTo': {
+            'id': 'm-1',
+            'seq': '1',
+            'type': 'text',
+            'senderRole': 'staff',
+            'content': isRecalled ? null : 'Cọc 1 triệu',
+            'isRecalled': isRecalled,
+          },
+        });
+    String pinned(String name) =>
+        t('chatSystemPinnedContent', {'name': name, 'content': 'Cọc 1 triệu'});
+
+    expect(ChatFormatter.systemText(notice('staff'), 'A'), pinned('Lan · A'));
+    expect(ChatFormatter.systemText(notice('landlord'), 'A'), pinned('Lan'));
+    expect(
+      ChatFormatter.systemText(notice('tenant'), 'A'),
+      pinned(t('chatYouName')),
+    );
+    expect(ChatFormatter.workspaceSystemText(notice('tenant')), pinned('Lan'));
+    expect(
+      ChatFormatter.workspaceSystemText(notice('staff', isRecalled: true)),
+      t('chatSystemPinned', {'name': 'Lan'}),
+    );
   });
 
   test('tin ảnh: đọc từ API và dòng xem trước', () {
@@ -1050,6 +1161,79 @@ void main() {
       repo.sendGate!.complete();
       await tester.pumpAndSettle();
       expect(repo.sent.single.replyToId, 'm-2');
+    });
+
+    group('ghim', () {
+      Finder pinNotice(String text) => find.text(
+        t('chatSystemPinnedContent', {'name': 'Hùng', 'content': text}),
+      );
+
+      testWidgets('ghim từ menu, bỏ ghim từ danh sách', (tester) async {
+        final repo = _FakeChatRepository(stored: [_message(1), _message(2)]);
+        await pumpChat(tester, repo);
+        expect(find.byType(PinnedBar), findsNothing);
+
+        for (final text in ['Tin 1', 'Tin 2']) {
+          await tester.longPress(find.text(text, findRichText: true).last);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(t('chatActionPin')));
+          await tester.pumpAndSettle();
+        }
+        expect(pinNotice('Tin 1'), findsOneWidget);
+        final bar = find.byType(PinnedBar);
+        // Tin ghim sau hiện trước.
+        expect(
+          find.descendant(of: bar, matching: find.text('Tin 2')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.descendant(of: bar, matching: find.text('2')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(ListTile), findsNWidgets(2));
+        await tester.tap(find.byTooltip(t('chatActionUnpin')).first);
+        await tester.pumpAndSettle();
+        expect(repo.actions, ['pin m-1', 'pin m-2', 'unpin m-2']);
+        expect(
+          find.descendant(of: bar, matching: find.text('Tin 1')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(t('chatSystemUnpinned', {'name': 'Hùng'})),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('đủ 3 tin thì báo lỗi của server', (tester) async {
+        final repo = _FakeChatRepository(stored: [_message(1)])
+          ..actionError = const ClientException(message: 'Đủ 3', statusCode: 409);
+        await pumpChat(tester, repo);
+        await tester.longPress(find.text('Tin 1', findRichText: true));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(t('chatActionPin')));
+        await tester.pumpAndSettle();
+        expect(find.text('Đủ 3'), findsOneWidget);
+        expect(find.byType(PinnedBar), findsNothing);
+      });
+
+      testWidgets('chạm thanh ghim: tải và cuộn tới tin cũ', (tester) async {
+        final repo = _FakeChatRepository(
+          stored: List.generate(200, (i) => _message(i + 1)),
+        )..pins = [_pinned(_message(20))];
+        await pumpChat(tester, repo);
+        expect(find.text('Tin 20', findRichText: true), findsOneWidget);
+        await tester.tap(find.byType(PinnedBar));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(MessageBubble),
+            matching: find.text('Tin 20', findRichText: true),
+          ),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(seconds: 2));
+      });
     });
 
     group('reaction', () {

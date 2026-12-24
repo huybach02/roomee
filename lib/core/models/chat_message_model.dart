@@ -28,7 +28,9 @@ enum ChatSystemEvent {
   joined('joined'),
   added('added'),
   left('left'),
-  removed('removed');
+  removed('removed'),
+  pinned('pinned'),
+  unpinned('unpinned');
 
   final String value;
   const ChatSystemEvent(this.value);
@@ -157,9 +159,14 @@ class ChatMessageModel {
   final ListingCardModel? listing;
   final ChatSystemEvent? systemEvent;
   final String? systemTargetName;
+
+  /// Chỉ có với tin báo ghim và bỏ ghim.
+  final ChatSenderRole? systemTargetRole;
   final String? clientId;
 
-  /// Tin được trả lời.
+  final DateTime? pinnedAt;
+
+  /// Tin được trả lời; với tin báo ghim và bỏ ghim thì là tin được ghim.
   final ChatMessageModel? replyTo;
   final DateTime? createdAt;
 
@@ -180,7 +187,9 @@ class ChatMessageModel {
     this.listing,
     this.systemEvent,
     this.systemTargetName,
+    this.systemTargetRole,
     this.clientId,
+    this.pinnedAt,
     this.replyTo,
     this.createdAt,
   });
@@ -223,7 +232,11 @@ class ChatMessageModel {
           : null,
       systemEvent: ChatSystemEvent.fromValue(system?['event'] as String?),
       systemTargetName: system?['targetName'] as String?,
+      systemTargetRole: system?['targetRole'] != null
+          ? ChatSenderRole.fromValue(system!['targetRole'] as String?)
+          : null,
       clientId: json['clientId'] as String?,
+      pinnedAt: DateTime.tryParse(json['pinnedAt']?.toString() ?? ''),
       replyTo: replyTo != null
           ? ChatMessageModel.fromJson(Map<String, dynamic>.from(replyTo))
           : null,
@@ -252,7 +265,9 @@ class ChatMessageModel {
     listing: listing,
     systemEvent: systemEvent,
     systemTargetName: systemTargetName,
+    systemTargetRole: systemTargetRole,
     clientId: clientId,
+    pinnedAt: pinnedAt,
     replyTo: replyTo ?? this.replyTo,
     createdAt: createdAt,
   );

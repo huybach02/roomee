@@ -40,6 +40,7 @@ import { ImageService } from "../../services/imageService.js";
 import { PermissionService } from "../../services/permissionService.js";
 import { AppError } from "../../utils/appError.js";
 import {
+  CHAT_MAX_PINS,
   CHAT_RECALL_WINDOW_MINUTES,
   ConversationJoinedVia,
   ImageEntityType,
@@ -83,12 +84,14 @@ export interface MessageDto {
   mentions: MentionDto[];
   images: { url: string; thumbnailUrl: string }[];
   reactions: ReactionDto[];
+  pinnedAt: Date | null;
   /** Nội dung và ảnh đã bị xoá. */
   isRecalled: boolean;
   listing: ListingCardPayload | null;
   system: {
     event: SystemMessagePayload["event"];
     targetName: string | null;
+    targetRole: MessageSenderRole | null;
   } | null;
   clientId: string | null;
   /** Tin được trả lời; tin đó lại trả lời tin khác thì không lấy tiếp. */
@@ -356,6 +359,38 @@ export class ChatService {
     return this.recall(tenantId, id, messageId);
   }
 
+  public async getTenantPins(
+    tenantId: string,
+    id: string,
+  ): Promise<MessageDto[]> {
+    await this.getTenantConversationOrFail(tenantId, id);
+    return this.toMessageDtos(
+      await this.messageRepository.findPinned(id, {
+        publicOnly: true,
+        viewerId: tenantId,
+      }),
+    );
+  }
+
+  public async pinAsTenant(
+    tenantId: string,
+    id: string,
+    messageId: string,
+    isPinned: boolean,
+  ): Promise<MessageDto[]> {
+    const conversation = await this.getTenantConversationOrFail(tenantId, id);
+    if (conversation.workspace.deletedAt) {
+      throw AppError.conflict(t("chat.workspaceInactive"));
+    }
+    return this.setPinned({
+      userId: tenantId,
+      role: MessageSenderRole.TENANT,
+      conversationId: id,
+      messageId,
+      isPinned,
+    });
+  }
+
   public async reactAsTenant(
     tenantId: string,
     id: string,
@@ -530,6 +565,42 @@ export class ChatService {
   ): Promise<MessageDto> {
     await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
     return this.recall(userId, id, messageId);
+  }
+
+  public async getWorkspacePins(
+    workspaceId: string,
+    userId: string,
+    id: string,
+  ): Promise<MessageDto[]> {
+    await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
+    return this.toMessageDtos(
+      await this.messageRepository.findPinned(id, {
+        publicOnly: false,
+        viewerId: userId,
+      }),
+    );
+  }
+
+  public async pinAsWorkspace(
+    workspaceId: string,
+    userId: string,
+    id: string,
+    messageId: string,
+    isPinned: boolean,
+  ): Promise<MessageDto[]> {
+    const workspace = await this.getWorkspaceOrFail(workspaceId);
+    await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
+    await this.assertCanSend(workspace, userId, id);
+    return this.setPinned({
+      userId,
+      role:
+        workspace.userId === userId
+          ? MessageSenderRole.LANDLORD
+          : MessageSenderRole.STAFF,
+      conversationId: id,
+      messageId,
+      isPinned,
+    });
   }
 
   public async reactAsWorkspace(
@@ -957,6 +1028,86 @@ export class ChatService {
         });
     }
     return message;
+  }
+
+  /**
+   * Ghim hoặc bỏ ghim, kèm tin hệ thống báo cho những người thấy được tin đó.
+   * Trả về tin vừa đổi rồi tới tin hệ thống; không có gì đổi thì chỉ có tin.
+   */
+  private async setPinned(input: {
+    userId: string;
+    role: MessageSenderRole;
+    conversationId: string;
+    messageId: string;
+    isPinned: boolean;
+  }): Promise<MessageDto[]> {
+    const { userId, role, conversationId, messageId, isPinned } = input;
+
+    const result = await AppDataSource.transaction(
+      async (manager): Promise<WriteResult> => {
+        const conversation = await this.lockOrFail(manager, conversationId);
+        const message = await manager.findOneBy(Message, { id: messageId });
+        const isAllowed = await this.messageRepository.isReplyable(
+          manager,
+          conversationId,
+          messageId,
+          role === MessageSenderRole.TENANT,
+        );
+        if (!message || !isAllowed) {
+          throw AppError.notFound(t("chat.messageNotFound"));
+        }
+        if ((message.pinnedAt !== null) === isPinned) {
+          return { conversation, messages: [] };
+        }
+
+        if (isPinned) {
+          const count = await this.messageRepository.countPinned(
+            manager,
+            conversationId,
+            message.visibility,
+          );
+          if (count >= CHAT_MAX_PINS) {
+            throw AppError.conflict(t("chat.pinLimit", { max: CHAT_MAX_PINS }));
+          }
+        }
+        await manager.update(
+          Message,
+          { id: messageId },
+          { pinnedAt: isPinned ? new Date() : null },
+        );
+        return {
+          conversation,
+          messages: await this.saveMessages(manager, conversationId, [
+            {
+              type: MessageType.SYSTEM,
+              senderRole: MessageSenderRole.SYSTEM,
+              // Tin báo ghim ghi chú nội bộ cũng phải là nội bộ.
+              visibility: message.visibility,
+              payload: {
+                event: isPinned ? "pinned" : "unpinned",
+                targetUserId: userId,
+                targetRole: role,
+              },
+              replyToId: messageId,
+            },
+          ]),
+        };
+      },
+    );
+
+    const [message, ...notices] = await this.toMessageDtos([
+      ...(await this.messageRepository.findByIds([messageId])),
+      ...result.messages,
+    ]);
+    if (notices.length > 0) {
+      this.emitMessages(
+        result.conversation,
+        [message],
+        RealtimeAction.UPDATED,
+      );
+      this.emitWritten(result.conversation, notices);
+    }
+    return [message, ...notices];
   }
 
   /** Không tính là tin mới: không push, không đổi số chưa đọc và thứ tự cuộc trò chuyện. */
@@ -1463,6 +1614,7 @@ export class ChatService {
         reactions: reactions
           .filter((reaction) => reaction.messageId === message.id)
           .map(({ messageId: _, ...reaction }) => reaction),
+        pinnedAt: message.pinnedAt ?? null,
         isRecalled: message.recalledAt != null,
         listing:
           message.type === MessageType.LISTING
@@ -1472,6 +1624,8 @@ export class ChatService {
           ? {
               event: (message.payload as SystemMessagePayload).event,
               targetName: names.get(targetId) ?? null,
+              targetRole:
+                (message.payload as SystemMessagePayload).targetRole ?? null,
             }
           : null,
         clientId: message.clientId ?? null,

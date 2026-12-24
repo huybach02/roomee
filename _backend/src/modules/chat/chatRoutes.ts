@@ -54,6 +54,15 @@ export class ChatRoutes {
       "/conversations/:id/messages/:messageId/recall",
       this.chatController.recallMessage,
     );
+    this.router.get(
+      "/conversations/:id/pins",
+      this.chatController.getPins,
+    );
+    this.router
+      .route("/conversations/:id/messages/:messageId/pin")
+      .all(chatSendRateLimiter)
+      .put(this.chatController.setPinned)
+      .delete(this.chatController.setPinned);
     this.router.put(
       "/conversations/:id/messages/:messageId/reaction",
       validate(reactSchema),

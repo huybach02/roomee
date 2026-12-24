@@ -204,6 +204,7 @@
     "messageNotFound": "Không tìm thấy tin nhắn.",
     "cannotRecall": "Bạn chỉ thu hồi được tin nhắn của mình.",
     "recallExpired": "Đã quá {minutes} phút nên không thể thu hồi tin nhắn.",
+    "pinLimit": "Chỉ ghim được tối đa {max} tin, hãy bỏ ghim bớt trước.",
     "unnamedTenant": "Người thuê"
   },
   "notification": {

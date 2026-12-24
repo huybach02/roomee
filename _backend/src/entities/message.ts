@@ -27,11 +27,16 @@ export interface ListingCardPayload {
 }
 
 export interface SystemMessagePayload {
-  event: "joined" | "added" | "left" | "removed";
+  event: "joined" | "added" | "left" | "removed" | "pinned" | "unpinned";
   targetUserId: string;
+  /** Chỉ có khi ghim hoặc bỏ ghim, vì người thuê cũng làm được. */
+  targetRole?: MessageSenderRole;
 }
 
 @Entity({ name: "messages" })
+@Index("IDX_messages_conversation_pinned", ["conversationId"], {
+  where: '"pinnedAt" IS NOT NULL',
+})
 @Index("IDX_messages_conversation_seq", ["conversationId", "seq"])
 @Index("UQ_messages_conversation_client", ["conversationId", "clientId"], {
   unique: true,
@@ -98,7 +103,13 @@ export class Message extends Mixin(AuditableTrait) {
   @Column({ type: "timestamptz", nullable: true })
   recalledAt: Date | null;
 
-  /** Tin được trả lời, trong cùng cuộc trò chuyện. Tin công khai chỉ trả lời tin công khai. */
+  @Column({ type: "timestamptz", nullable: true })
+  pinnedAt: Date | null;
+
+  /**
+   * Tin được trả lời, trong cùng cuộc trò chuyện. Tin công khai chỉ trả lời tin công khai.
+   * Với tin hệ thống ghim / bỏ ghim thì là tin được ghim.
+   */
   @Column({ type: "uuid", nullable: true })
   replyToId: string | null;
 

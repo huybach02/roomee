@@ -94,6 +94,34 @@ class ChatRemoteDataSource extends BaseService {
     );
   }
 
+  static List<ChatMessageModel> _parseMessages(dynamic json) =>
+      (json as List<dynamic>)
+          .map((e) => ChatMessageModel.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+  Future<ApiResponse<List<ChatMessageModel>>> getPins(
+    String conversationId, {
+    String? workspaceId,
+  }) {
+    return getDataAll<List<ChatMessageModel>>(
+      '${_conversationPath(conversationId, workspaceId)}/pins',
+      fromJsonT: _parseMessages,
+    );
+  }
+
+  Future<ApiResponse<List<ChatMessageModel>>> setPinned(
+    String conversationId,
+    String messageId, {
+    required bool isPinned,
+    String? workspaceId,
+  }) {
+    final path =
+        '${_conversationPath(conversationId, workspaceId)}/messages/$messageId/pin';
+    return isPinned
+        ? putData(path, fromJsonT: _parseMessages)
+        : deleteData(path, fromJsonT: _parseMessages);
+  }
+
   Future<ApiResponse<ChatMessageModel>> react(
     String conversationId,
     String messageId,
