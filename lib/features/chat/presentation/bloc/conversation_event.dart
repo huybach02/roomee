@@ -22,11 +22,13 @@ class ConversationSendEvent extends ConversationEvent {
   final String content;
   final List<ChatMentionModel> mentions;
   final List<File> images;
+  final ChatMessageModel? replyTo;
 
   const ConversationSendEvent(
     this.content, {
     this.mentions = const [],
     this.images = const [],
+    this.replyTo,
   });
 }
 
@@ -38,6 +40,17 @@ class ConversationRetryEvent extends ConversationEvent {
 
 class ConversationListingRemovedEvent extends ConversationEvent {
   const ConversationListingRemovedEvent();
+}
+
+/// Tải tin cũ dần cho tới khi có tin [messageId].
+class ConversationFindMessageEvent extends ConversationEvent {
+  final String messageId;
+
+  const ConversationFindMessageEvent(this.messageId);
+}
+
+class ConversationFindCancelledEvent extends ConversationEvent {
+  const ConversationFindCancelledEvent();
 }
 
 /// Người dùng đang nhìn thấy các tin mới nhất.

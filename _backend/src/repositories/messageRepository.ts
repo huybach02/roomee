@@ -49,6 +49,23 @@ export class MessageRepository extends Repository<Message> {
       .getOne();
   }
 
+  /** Tin `id` có trả lời được không; tin nội bộ thì không, vì nội dung trích sẽ lộ cho người thuê. */
+  public async isReplyable(
+    manager: EntityManager,
+    conversationId: string,
+    id: string,
+  ): Promise<boolean> {
+    return manager
+      .createQueryBuilder(Message, "message")
+      .where("message.id = :id", { id })
+      .andWhere("message.conversationId = :conversationId", { conversationId })
+      .andWhere("message.type != :system", { system: MessageType.SYSTEM })
+      .andWhere("message.visibility = :visibility", {
+        visibility: MessageVisibility.ALL,
+      })
+      .getExists();
+  }
+
   /** Cuộc trò chuyện chứa tin người thuê đã gửi với `clientId`. */
   public async findConversationIdByClientId(
     tenantId: string,

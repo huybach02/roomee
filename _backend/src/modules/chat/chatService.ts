@@ -77,6 +77,8 @@ export interface MessageDto {
     targetName: string | null;
   } | null;
   clientId: string | null;
+  /** Tin được trả lời; tin đó lại trả lời tin khác thì không lấy tiếp. */
+  replyTo: Omit<MessageDto, "replyTo"> | null;
   createdAt: Date;
 }
 
@@ -733,6 +735,16 @@ export class ChatService {
         );
         return { conversation, messages, messageId: sent.id };
       }
+      if (
+        dto.replyToId &&
+        !(await this.messageRepository.isReplyable(
+          manager,
+          conversation.id,
+          dto.replyToId,
+        ))
+      ) {
+        throw AppError.badRequest(t("chat.invalidReply"));
+      }
 
       const { before = [], after = [] } = await input.beforeSave(
         manager,
@@ -747,6 +759,7 @@ export class ChatService {
           senderId,
           content: dto.content || null,
           clientId: dto.clientId,
+          replyToId: dto.replyToId ?? null,
         },
         ...after,
       ]);
@@ -1126,6 +1139,24 @@ export class ChatService {
   // ─── Dựng DTO ────────────────────────────────────────────────
 
   private async toMessageDtos(messages: Message[]): Promise<MessageDto[]> {
+    const replied = await this.messageRepository.findByIds([
+      ...new Set(
+        messages.flatMap((message) => message.replyToId ?? []),
+      ),
+    ]);
+    const dtos = await this.buildMessageDtos([...messages, ...replied]);
+    const repliedDtos = new Map(
+      dtos.slice(messages.length).map((dto) => [dto.id, dto]),
+    );
+    return messages.map((message, index) => ({
+      ...dtos[index],
+      replyTo: repliedDtos.get(message.replyToId ?? "") ?? null,
+    }));
+  }
+
+  private async buildMessageDtos(
+    messages: Message[],
+  ): Promise<Omit<MessageDto, "replyTo">[]> {
     const targetIdOf = (message: Message): string | null =>
       message.type === MessageType.SYSTEM
         ? (message.payload as SystemMessagePayload).targetUserId

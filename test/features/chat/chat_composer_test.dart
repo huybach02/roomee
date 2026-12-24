@@ -1,10 +1,10 @@
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_composer.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeImagePicker extends Fake implements ImagePicker {
   int count = 2;
@@ -26,7 +26,15 @@ class _FakeImagePicker extends Fake implements ImagePicker {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(AppLocalizations.preload);
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  // Bảng emoji lưu các emoji dùng gần đây qua shared_preferences.
+  setUp(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/shared_preferences'),
+          (call) async =>
+              call.method.startsWith('get') ? <String, Object>{} : true,
+        ),
+  );
 
   late List<(String, List<String>)> sent;
   late _FakeImagePicker picker;

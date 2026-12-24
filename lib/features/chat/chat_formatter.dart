@@ -77,7 +77,7 @@ class ChatFormatter {
     if (message.type == ChatMessageType.system) {
       return systemText(message, workspaceName);
     }
-    final content = _content(message);
+    final content = contentPreview(message);
     return message.senderRole == ChatSenderRole.tenant
         ? t('chatYou', {'content': content})
         : content;
@@ -92,7 +92,7 @@ class ChatFormatter {
     if (message.type == ChatMessageType.system) {
       return workspaceSystemText(message);
     }
-    final content = _content(message);
+    final content = contentPreview(message);
     if (message.senderRole == ChatSenderRole.tenant) return content;
     return message.senderId == currentUserId
         ? t('chatYou', {'content': content})
@@ -110,7 +110,8 @@ class ChatFormatter {
         : preview;
   }
 
-  static String _content(ChatMessageModel message) {
+  /// Nội dung tin rút gọn thành một dòng chữ, không kèm tên người gửi.
+  static String contentPreview(ChatMessageModel message) {
     if (message.type == ChatMessageType.listing) {
       return '[${t('chatListingCard')}] ${message.listing?.title ?? ''}'.trim();
     }

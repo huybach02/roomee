@@ -231,6 +231,7 @@ Index:
 | `content` | text, nullable | Bắt buộc với `text`, tùy chọn với `image`, `NULL` với loại khác |
 | `payload` | jsonb, nullable | `listing`: `{ listingId, title, rentPrice, coverImageUrl, area }`. `system`: `{ event, targetUserId }` |
 | `clientId` | uuid, nullable | D14 |
+| `replyToId` | uuid, nullable | FK `messages` `ON DELETE SET NULL`. Tin được trả lời: cùng conversation, không phải tin hệ thống, `visibility = all` (chặn trích nội dung nội bộ), sai thì 400 |
 
 Index:
 

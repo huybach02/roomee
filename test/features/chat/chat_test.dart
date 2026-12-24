@@ -29,6 +29,8 @@ import 'package:roomee/features/chat/presentation/screens/tenant_conversation_li
 import 'package:roomee/features/chat/presentation/widgets/chat_badge.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_composer.dart';
 import 'package:roomee/features/chat/presentation/widgets/listing_card_bubble.dart';
+import 'package:roomee/features/chat/presentation/widgets/message_bubble.dart';
+import 'package:roomee/features/chat/presentation/widgets/reply_quote.dart';
 import 'package:roomee/features/chat/chat_formatter.dart';
 import 'package:roomee/features/general/data/general_repository.dart';
 import 'package:roomee/features/home/data/home_listing_repository.dart';
@@ -97,6 +99,7 @@ ChatMessageModel _message(
   String? content,
   ChatSenderRole role = ChatSenderRole.staff,
   String? clientId,
+  ChatMessageModel? replyTo,
 }) => ChatMessageModel(
   id: 'm-$seq',
   seq: seq,
@@ -105,6 +108,7 @@ ChatMessageModel _message(
   senderName: 'Lan',
   content: content ?? 'Tin $seq',
   clientId: clientId,
+  replyTo: replyTo,
   createdAt: DateTime.now(),
 );
 
@@ -114,6 +118,7 @@ typedef _Sent = ({
   String content,
   String clientId,
   List<String> imagePaths,
+  String? replyToId,
 });
 
 /// Server giả: gửi lại cùng `clientId` trả về đúng tin đã lưu.
@@ -137,6 +142,7 @@ class _FakeChatRepository implements IChatRepository {
   final List<_Sent> sent = [];
   final List<int> reads = [];
   int listCalls = 0;
+  final List<int> fetchLimits = [];
 
   _FakeChatRepository({
     List<ChatMessageModel>? stored,
@@ -190,6 +196,7 @@ class _FakeChatRepository implements IChatRepository {
     int? before,
     required int limit,
   }) async {
+    fetchLimits.add(limit);
     final page = stored.reversed
         .where((m) => before == null || m.seq < before)
         .take(limit)
@@ -226,6 +233,7 @@ class _FakeChatRepository implements IChatRepository {
     required String content,
     required String clientId,
     List<String> imagePaths = const [],
+    String? replyToId,
     String? listingId,
     String? workspaceId,
   }) => _send((
@@ -234,6 +242,7 @@ class _FakeChatRepository implements IChatRepository {
     content: content,
     clientId: clientId,
     imagePaths: imagePaths,
+    replyToId: replyToId,
   ));
 
   @override
@@ -242,12 +251,14 @@ class _FakeChatRepository implements IChatRepository {
     required String content,
     required String clientId,
     List<String> imagePaths = const [],
+    String? replyToId,
   }) => _send((
     conversationId: null,
     listingId: listingId,
     content: content,
     clientId: clientId,
     imagePaths: imagePaths,
+    replyToId: replyToId,
   ));
 
   @override
@@ -782,6 +793,122 @@ void main() {
       expect(repo.sent.single.content, 'Còn phòng không?');
       expect(find.text('Còn phòng không?'), findsOneWidget);
       expect(find.text(t('chatStart', {'name': 'Nhà trọ A'})), findsNothing);
+    });
+
+    /// 400 tin, tin mới nhất trả lời tin số [target]; chạm khung trích rồi kiểm tra tin gốc hiện ra.
+    Future<_FakeChatRepository> pumpQuote(WidgetTester tester, int target) async {
+      final repo = _FakeChatRepository(
+        stored: [
+          for (var i = 1; i < 400; i++)
+            _message(i, content: 'Tin $i${'\ndài' * (i % 4)}'),
+          _message(400, content: 'Trả lời', replyTo: _message(target)),
+        ],
+      );
+      await pumpChat(tester, repo);
+      return repo;
+    }
+
+    Finder original(int seq) =>
+        find.textContaining(RegExp('^Tin $seq(\n|\$)'), findRichText: true);
+
+    for (final target in [1, 3, 150, 385, 399]) {
+      testWidgets('chạm khung trích: cuộn tới tin $target', (tester) async {
+        await pumpQuote(tester, target);
+        final list = tester.getRect(find.byType(CustomScrollView));
+        await tester.tap(find.byType(ReplyQuote));
+        await tester.pumpAndSettle();
+
+        final bubble = find.descendant(
+          of: find.byType(MessageBubble),
+          matching: original(target),
+        );
+        final rects = bubble.evaluate().map(
+          (e) => tester.getRect(find.byElementPredicate((x) => x == e)),
+        );
+        expect(
+          rects.any((r) => r.top >= list.top && r.bottom <= list.bottom),
+          isTrue,
+        );
+        // Không hở khoảng trống phía trên tin cũ nhất.
+        if (target == 1) {
+          expect(
+            tester.getRect(find.byType(MessageBubble).last).top,
+            closeTo(list.top + 8, 1),
+          );
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 2));
+      });
+    }
+
+    testWidgets('từ tin cũ quay về tin mới nhất', (tester) async {
+      final repo = await pumpQuote(tester, 150);
+      await tester.tap(find.byType(ReplyQuote));
+      await tester.pumpAndSettle();
+      expect(repo.fetchLimits, [30, 100, 100, 100]);
+      expect(find.text('Trả lời', findRichText: true), findsNothing);
+
+      await tester.tap(find.byTooltip(t('chatScrollToLatest')));
+      await tester.pumpAndSettle();
+      expect(find.text('Trả lời', findRichText: true), findsOneWidget);
+      expect(find.byTooltip(t('chatScrollToLatest')), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('huỷ khi đang tìm tin gốc', (tester) async {
+      final repo = await pumpQuote(tester, 1);
+      repo.fetchGate = Completer<void>();
+      await tester.tap(find.byType(ReplyQuote));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(t('chatFindingMessage')), findsOneWidget);
+
+      await tester.tap(find.text(t('cancel')));
+      repo.fetchGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(t('chatFindingMessage')), findsNothing);
+      expect(repo.fetchLimits, [30, 100]);
+      expect(find.text('Trả lời', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('vuốt hoặc nhấn giữ để trả lời, gửi kèm mã tin gốc', (
+      tester,
+    ) async {
+      final repo = _FakeChatRepository(stored: [_message(1), _message(2)]);
+      await pumpChat(tester, repo);
+
+      await tester.longPress(find.text('Tin 1', findRichText: true));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReplyQuote), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReplyQuote), findsNothing);
+
+      await tester.drag(
+        find.text('Tin 2', findRichText: true),
+        const Offset(300, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ReplyQuote), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Vâng');
+      await tester.pump();
+      repo.sendGate = Completer<void>();
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.send_rounded));
+      await tester.pump();
+      await tester.pump();
+      // Khung trích chuyển từ ô nhập sang tin đang gửi.
+      expect(
+        find.descendant(
+          of: find.byType(MessageBubble),
+          matching: find.byType(ReplyQuote),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(ReplyQuote), findsOneWidget);
+      repo.sendGate!.complete();
+      await tester.pumpAndSettle();
+      expect(repo.sent.single.replyToId, 'm-2');
     });
 
     testWidgets('tin ảnh: hiện lưới, chạm để xem toàn màn hình', (

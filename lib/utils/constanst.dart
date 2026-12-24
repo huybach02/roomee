@@ -9,6 +9,9 @@ const int defaultPageSize = 20;
 const int maxPageLimit = 100;
 const int chatMessagesPageSize = 30;
 
+/// Số tin mỗi lần tải khi tìm tin cũ, bằng giới hạn của server.
+const int chatFindPageSize = 100;
+
 /// Số ảnh tối đa trong một tin nhắn.
 const int chatImagesMax = 10;
 const int maxServiceFeesPerWorkspace = 50;

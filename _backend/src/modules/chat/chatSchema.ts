@@ -89,6 +89,7 @@ const messageShape = z.object({
     .max(UPLOAD_MAX_FILES)
     .default([]),
   clientId: ruleValidates.uuidRule("Client ID"),
+  replyToId: ruleValidates.uuidRule("Reply to ID").nullish(),
 });
 
 const hasBody = (dto: { content: string; imagePaths: string[] }): boolean =>

@@ -200,6 +200,7 @@
     "cannotRemoveOwner": "The landlord cannot be removed from the conversation.",
     "memberNotFound": "This person is not in the conversation.",
     "invalidMention": "You cannot mention this person in the conversation.",
+    "invalidReply": "You cannot reply to this message.",
     "unnamedTenant": "Tenant"
   },
   "notification": {

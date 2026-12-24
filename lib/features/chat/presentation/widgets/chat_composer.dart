@@ -29,6 +29,9 @@ class ChatComposer extends StatefulWidget {
   final ListingCardModel? attachedListing;
   final VoidCallback? onRemoveListing;
 
+  /// Khung trích tin đang được trả lời.
+  final Widget? replyQuote;
+
   /// null thì không có gợi ý nhắc tên.
   final Future<List<ChatMentionModel>> Function()? loadMentionables;
   final ImagePicker? imagePicker;
@@ -38,6 +41,7 @@ class ChatComposer extends StatefulWidget {
     required this.onSend,
     this.attachedListing,
     this.onRemoveListing,
+    this.replyQuote,
     this.loadMentionables,
     this.imagePicker,
   });
@@ -92,6 +96,15 @@ class _ChatComposerState extends State<ChatComposer> {
     super.initState();
     if (widget.loadMentionables != null) {
       _controller.addListener(_onTextChanged);
+    }
+  }
+
+  @override
+  void didUpdateWidget(ChatComposer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.replyQuote == null && widget.replyQuote != null) {
+      _isEmojiOpen = false;
+      _focusNode.requestFocus();
     }
   }
 
@@ -329,6 +342,11 @@ class _ChatComposerState extends State<ChatComposer> {
                 listing: listing,
                 onRemove: widget.onRemoveListing,
               ),
+            ),
+          if (widget.replyQuote != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 8, right: 8, bottom: 8),
+              child: widget.replyQuote,
             ),
           if (_images.isNotEmpty) _buildImages(),
           Row(

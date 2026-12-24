@@ -23,8 +23,10 @@ import 'package:roomee/core/models/chat_message_model.dart';
 import 'package:roomee/core/models/conversation_model.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_bloc.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_composer.dart';
+import 'package:roomee/features/chat/presentation/widgets/chat_message_list.dart';
 import 'package:roomee/features/chat/presentation/widgets/conversation_members_sheet.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_bubble.dart';
+import 'package:roomee/features/chat/presentation/widgets/reply_quote.dart';
 import 'package:roomee/features/chat/presentation/widgets/system_message_tile.dart';
 import 'package:roomee/features/home/data/home_listing_repository.dart';
 import 'package:roomee/utils/function_helper.dart';
@@ -51,7 +53,11 @@ class _ConversationScreenState extends State<ConversationScreen>
     with WidgetsBindingObserver {
   static final Set<_ConversationScreenState> _opened = {};
 
-  final ScrollController _scrollController = ScrollController();
+  final GlobalKey<ChatMessageListState> _listKey = GlobalKey();
+  ChatMessageModel? _replyingTo;
+
+  /// Tin sẽ cuộn tới sau khi tải xong.
+  String? _jumpTargetId;
   bool _isOpeningListing = false;
 
   ConversationBloc get _bloc => context.read<ConversationBloc>();
@@ -61,7 +67,6 @@ class _ConversationScreenState extends State<ConversationScreen>
     super.initState();
     _opened.add(this);
     WidgetsBinding.instance.addObserver(this);
-    _scrollController.addListener(_onScroll);
     _bloc.add(const ConversationLoadEvent());
   }
 
@@ -69,7 +74,6 @@ class _ConversationScreenState extends State<ConversationScreen>
   void dispose() {
     _opened.remove(this);
     WidgetsBinding.instance.removeObserver(this);
-    _scrollController.dispose();
     super.dispose();
   }
 
@@ -85,13 +89,6 @@ class _ConversationScreenState extends State<ConversationScreen>
         lifecycle == null || lifecycle == AppLifecycleState.resumed;
     if (isForeground && (ModalRoute.of(context)?.isCurrent ?? true)) {
       _bloc.add(const ConversationSeenEvent());
-    }
-  }
-
-  void _onScroll() {
-    // Danh sách đảo ngược nên phần còn lại phía sau là các tin cũ hơn.
-    if (_scrollController.position.extentAfter <= 200) {
-      _bloc.add(const ConversationLoadMoreEvent());
     }
   }
 
@@ -113,9 +110,116 @@ class _ConversationScreenState extends State<ConversationScreen>
     List<File> images,
   ) {
     _bloc.add(
-      ConversationSendEvent(content, mentions: mentions, images: images),
+      ConversationSendEvent(
+        content,
+        mentions: mentions,
+        images: images,
+        replyTo: _replyingTo,
+      ),
     );
-    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    setState(() => _replyingTo = null);
+    _listKey.currentState?.scrollToLatest();
+  }
+
+  String? get _currentUserId {
+    final authState = context.read<AuthBloc>().state;
+    return authState is Authenticated ? authState.user?.id : null;
+  }
+
+  /// Tên người gửi trong khung trích.
+  String _quoteName(ChatMessageModel message, ConversationState state) {
+    final isTenant = message.senderRole == ChatSenderRole.tenant;
+    final detail = state.detail;
+    final isMine = detail == null
+        ? isTenant
+        : !isTenant && message.senderId == _currentUserId;
+    if (isMine) return t('chatYouName');
+    return isTenant
+        ? ChatFormatter.tenantName(detail?.tenant.name)
+        : ChatFormatter.senderName(message, state.workspace?.name ?? '');
+  }
+
+  Widget? _buildQuote(ChatMessageModel? replyTo, ConversationState state) {
+    if (replyTo == null) return null;
+    return ReplyQuote(
+      message: replyTo,
+      senderName: _quoteName(replyTo, state),
+      onTap: () {
+        _jumpTargetId = replyTo.id;
+        _bloc.add(ConversationFindMessageEvent(replyTo.id));
+      },
+    );
+  }
+
+  Widget? _buildReplyingQuote(ConversationState state) {
+    final message = _replyingTo;
+    if (message == null) return null;
+    return ReplyQuote(
+      message: message,
+      senderName: _quoteName(message, state),
+      onRemove: () => setState(() => _replyingTo = null),
+    );
+  }
+
+  /// null khi người đang xem không gửi tin được.
+  VoidCallback? _replyAction(ChatMessageModel message, ConversationState state) {
+    final detail = state.detail;
+    final canSend = detail == null
+        ? state.workspace?.isDeleted == false
+        : _canSendAsWorkspace(detail);
+    return canSend ? () => setState(() => _replyingTo = message) : null;
+  }
+
+  bool _canSendAsWorkspace(WorkspaceConversationDetailModel detail) {
+    final workspaceId = detail.workspace.id;
+    final permissions = context.read<PermissionCubit>().state;
+    return (permissions.byWorkspace[workspaceId]?.isOwner ?? false) ||
+        (permissions.can(workspaceId, Perm.chatReply) && detail.isMember);
+  }
+
+  void _jumpToFound(ConversationState state) {
+    final id = _jumpTargetId;
+    if (id == null || !state.messages.any((m) => m.id == id)) return;
+    _jumpTargetId = null;
+    // Chờ danh sách dựng lại với các tin vừa tải.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _listKey.currentState?.scrollTo(id),
+    );
+  }
+
+  Widget _buildFinding() {
+    return Container(
+      color: DefaultColors.background,
+      padding: const EdgeInsets.only(left: 16, right: 4),
+      child: Row(
+        children: [
+          const SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: DefaultColors.primary,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              t('chatFindingMessage'),
+              style: const TextStyle(
+                fontSize: FontSizes.standard,
+                color: DefaultColors.textSecondary,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () {
+              _jumpTargetId = null;
+              _bloc.add(const ConversationFindCancelledEvent());
+            },
+            child: Text(t('cancel')),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openListing(String listingId) async {
@@ -185,7 +289,11 @@ class _ConversationScreenState extends State<ConversationScreen>
     );
   }
 
-  Widget _buildMessage(ChatMessageModel message, ChatWorkspaceModel workspace) {
+  Widget _buildMessage(
+    ChatMessageModel message,
+    ChatWorkspaceModel workspace,
+    ConversationState state,
+  ) {
     if (message.type == ChatMessageType.system) {
       return SystemMessageTile(
         text: ChatFormatter.systemText(message, workspace.name),
@@ -214,22 +322,21 @@ class _ConversationScreenState extends State<ConversationScreen>
           ? () => _openListing(listing.listingId)
           : null,
       onImageTap: (index) => _openImage(message.images[index]),
+      quote: _buildQuote(message.replyTo, state),
+      onReply: _replyAction(message, state),
     );
   }
 
   Widget _buildWorkspaceSideMessage(
     ChatMessageModel message,
     WorkspaceConversationDetailModel detail,
+    ConversationState state,
   ) {
     if (message.type == ChatMessageType.system) {
       return SystemMessageTile(text: ChatFormatter.workspaceSystemText(message));
     }
-    final authState = context.read<AuthBloc>().state;
-    final currentUserId = authState is Authenticated
-        ? authState.user?.id
-        : null;
     final isTenant = message.senderRole == ChatSenderRole.tenant;
-    final isMine = !isTenant && message.senderId == currentUserId;
+    final isMine = !isTenant && message.senderId == _currentUserId;
     final listing = message.listing;
     final tenantName = ChatFormatter.tenantName(detail.tenant.name);
 
@@ -264,16 +371,19 @@ class _ConversationScreenState extends State<ConversationScreen>
           ? () => _openListing(listing.listingId)
           : null,
       onImageTap: (index) => _openImage(message.images[index]),
+      quote: _buildQuote(message.replyTo, state),
+      onReply: _replyAction(message, state),
     );
   }
 
-  Widget _buildPending(PendingMessage message) {
+  Widget _buildPending(PendingMessage message, ConversationState state) {
     return MessageBubble(
       isMine: true,
       content: message.content.isEmpty ? null : message.content,
       mentions: message.mentions,
       listing: message.listing,
       images: [for (final image in message.images) FileImage(image)],
+      quote: _buildQuote(message.replyTo, state),
       caption: t('chatSending'),
       error: message.error,
       onRetry: () => _bloc.add(ConversationRetryEvent(message.clientId)),
@@ -290,44 +400,40 @@ class _ConversationScreenState extends State<ConversationScreen>
       );
     }
 
-    final count = pending.length + messages.length;
-    return ListView.builder(
-      controller: _scrollController,
-      reverse: true,
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: count + (state.isLoadingMore ? 1 : 0),
+    return ChatMessageList(
+      key: _listKey,
+      ids: [
+        for (final message in pending.reversed) message.clientId,
+        for (final message in messages) message.id,
+      ],
+      isLoadingMore: state.isLoadingMore,
+      onLoadMore: () => _bloc.add(const ConversationLoadMoreEvent()),
       itemBuilder: (context, index) {
         if (index < pending.length) {
-          return _buildPending(pending[pending.length - 1 - index]);
+          return _buildPending(pending[pending.length - 1 - index], state);
         }
-        if (index < count) {
-          final message = messages[index - pending.length];
-          final detail = state.detail;
-          return detail == null
-              ? _buildMessage(message, workspace)
-              : _buildWorkspaceSideMessage(message, detail);
-        }
-        return const Padding(
-          padding: EdgeInsets.all(16),
-          child: Center(
-            child: CircularProgressIndicator(color: DefaultColors.primary),
-          ),
-        );
+        final message = messages[index - pending.length];
+        final detail = state.detail;
+        return detail == null
+            ? _buildMessage(message, workspace, state)
+            : _buildWorkspaceSideMessage(message, detail, state);
       },
     );
   }
 
   /// Thanh dưới cùng phía khu trọ: ô nhập, nút Tham gia hoặc dòng chỉ xem.
-  Widget _buildWorkspaceBottomBar(WorkspaceConversationDetailModel detail) {
-    final workspaceId = detail.workspace.id;
+  Widget _buildWorkspaceBottomBar(
+    WorkspaceConversationDetailModel detail,
+    ConversationState state,
+  ) {
     final permissions = context.watch<PermissionCubit>().state;
-    final isOwner = permissions.byWorkspace[workspaceId]?.isOwner ?? false;
-    final canReply = permissions.can(workspaceId, Perm.chatReply);
+    final canReply = permissions.can(detail.workspace.id, Perm.chatReply);
 
-    if (isOwner || (canReply && detail.isMember)) {
+    if (_canSendAsWorkspace(detail)) {
       return ChatComposer(
         onSend: _send,
         loadMentionables: _bloc.getMentionables,
+        replyQuote: _buildReplyingQuote(state),
       );
     }
     return Container(
@@ -387,18 +493,20 @@ class _ConversationScreenState extends State<ConversationScreen>
               title: t('chatWorkspaceInactive'),
             ),
           ),
+        if (state.findingId != null) _buildFinding(),
         Expanded(child: _buildMessages(state, workspace)),
         if (detail != null)
           // Đổi quyền trả lời làm đổi tư cách thành viên của người đang xem.
           BlocListener<PermissionCubit, PermissionState>(
             listener: (context, _) =>
                 _bloc.add(const ConversationHeaderRefreshEvent()),
-            child: _buildWorkspaceBottomBar(detail),
+            child: _buildWorkspaceBottomBar(detail, state),
           )
         else if (!workspace.isDeleted)
           ChatComposer(
             onSend: _send,
             attachedListing: state.attachedListing,
+            replyQuote: _buildReplyingQuote(state),
             // Tin đầu tiên luôn kèm thẻ tin đăng nên chưa cho bỏ.
             onRemoveListing: state.conversationId != null
                 ? () => _bloc.add(const ConversationListingRemovedEvent())
@@ -468,10 +576,12 @@ class _ConversationScreenState extends State<ConversationScreen>
           ),
           body: BlocListener<ConversationBloc, ConversationState>(
             listenWhen: (previous, current) =>
-                previous.isSubmitting && !current.isSubmitting,
+                (previous.isSubmitting && !current.isSubmitting) ||
+                (previous.findingId != null && current.findingId == null),
             listener: (context, state) {
               final error = state.actionError;
               if (error != null) AppNotification.showError(context, error);
+              if (state.findingId == null) _jumpToFound(state);
             },
             child: LoadingOverlay(
               isLoading: state.isSubmitting,

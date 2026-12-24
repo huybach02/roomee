@@ -58,6 +58,10 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     on<ConversationListingRemovedEvent>(
       (event, emit) => emit(state.copyWith(attachedListing: () => null)),
     );
+    on<ConversationFindMessageEvent>(_onFindMessage);
+    on<ConversationFindCancelledEvent>(
+      (event, emit) => emit(state.copyWith(findingId: () => null)),
+    );
     on<ConversationSeenEvent>(_onSeen);
     on<ConversationMessageReceivedEvent>(_onMessageReceived);
     on<ConversationHeaderRefreshEvent>(_onHeaderRefresh);
@@ -107,12 +111,16 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
   Future<List<ChatMentionModel>> getMentionables() =>
       _repository.getMentionables(_workspaceId!, state.conversationId!);
 
-  Future<List<ChatMessageModel>> _fetchMessages(String id, {int? before}) =>
+  Future<List<ChatMessageModel>> _fetchMessages(
+    String id, {
+    int? before,
+    int limit = chatMessagesPageSize,
+  }) =>
       _repository.getMessages(
         id,
         workspaceId: _workspaceId,
         before: before,
-        limit: chatMessagesPageSize,
+        limit: limit,
       );
 
   Future<
@@ -221,6 +229,40 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     }
   }
 
+  Future<void> _onFindMessage(
+    ConversationFindMessageEvent event,
+    Emitter<ConversationState> emit,
+  ) async {
+    final id = event.messageId;
+    final conversationId = state.conversationId;
+    if (conversationId == null || state.findingId == id) return;
+
+    emit(state.copyWith(findingId: () => id, actionError: () => null));
+    String? error;
+    try {
+      while (!state.hasReachedMax && !state.messages.any((m) => m.id == id)) {
+        final oldestSeq = state.messages.last.seq;
+        final messages = await _fetchMessages(
+          conversationId,
+          before: oldestSeq,
+          limit: chatFindPageSize,
+        );
+        if (isClosed || state.findingId != id) return;
+        // Danh sách vừa đổi trong lúc tải thì trang này có thể không còn liền mạch.
+        if (state.messages.last.seq != oldestSeq) continue;
+        emit(
+          state
+              .mergeMessages(messages)
+              .copyWith(hasReachedMax: messages.length < chatFindPageSize),
+        );
+      }
+    } catch (e) {
+      error = e is ApiException ? e.message : t('errors.unexpected');
+    }
+    if (state.findingId != id) return;
+    emit(state.copyWith(findingId: () => null, actionError: () => error));
+  }
+
   Future<void> _onRefresh(
     ConversationRefreshEvent event,
     Emitter<ConversationState> emit,
@@ -316,6 +358,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       content: event.content,
       mentions: event.mentions,
       images: event.images,
+      replyTo: event.replyTo,
       listing: state.attachedListing,
     );
     emit(
@@ -371,12 +414,14 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
               content: message.content,
               clientId: clientId,
               imagePaths: imagePaths,
+              replyToId: message.replyTo?.id,
             )
           : await _repository.sendMessage(
               conversationId,
               content: message.content,
               clientId: clientId,
               imagePaths: imagePaths,
+              replyToId: message.replyTo?.id,
               listingId: message.listing?.listingId,
               workspaceId: _workspaceId,
             );
@@ -427,6 +472,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       mentions: message.mentions,
       listing: listing,
       images: message.images,
+      replyTo: message.replyTo,
       imagePaths: imagePaths ?? message.imagePaths,
       error: error,
     );

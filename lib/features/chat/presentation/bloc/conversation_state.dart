@@ -10,6 +10,7 @@ class PendingMessage {
   final List<ChatMentionModel> mentions;
   final ListingCardModel? listing;
   final List<File> images;
+  final ChatMessageModel? replyTo;
 
   /// Đường dẫn của [images] trên server, rỗng khi chưa tải lên.
   final List<String> imagePaths;
@@ -23,6 +24,7 @@ class PendingMessage {
     this.mentions = const [],
     this.listing,
     this.images = const [],
+    this.replyTo,
     this.imagePaths = const [],
     this.error,
   });
@@ -53,10 +55,13 @@ class ConversationState {
   final bool hasReachedMax;
   final bool isLoadingMore;
 
+  /// Tin cũ đang được tải để cuộn tới.
+  final String? findingId;
+
   /// Đang tham gia, rời hoặc gỡ thành viên.
   final bool isSubmitting;
 
-  /// Lỗi của thao tác thành viên gần nhất.
+  /// Lỗi của thao tác thành viên hoặc lần tìm tin cũ gần nhất.
   final String? actionError;
 
   const ConversationState({
@@ -70,6 +75,7 @@ class ConversationState {
     this.attachedListing,
     this.hasReachedMax = false,
     this.isLoadingMore = false,
+    this.findingId,
     this.isSubmitting = false,
     this.actionError,
   });
@@ -86,6 +92,7 @@ class ConversationState {
     ListingCardModel? Function()? attachedListing,
     bool? hasReachedMax,
     bool? isLoadingMore,
+    String? Function()? findingId,
     bool? isSubmitting,
     String? Function()? actionError,
   }) {
@@ -102,6 +109,7 @@ class ConversationState {
           : this.attachedListing,
       hasReachedMax: hasReachedMax ?? this.hasReachedMax,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      findingId: findingId != null ? findingId() : this.findingId,
       isSubmitting: isSubmitting ?? this.isSubmitting,
       actionError: actionError != null ? actionError() : this.actionError,
     );

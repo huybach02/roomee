@@ -117,6 +117,9 @@ class ChatMessageModel {
   final ChatSystemEvent? systemEvent;
   final String? systemTargetName;
   final String? clientId;
+
+  /// Tin được trả lời.
+  final ChatMessageModel? replyTo;
   final DateTime? createdAt;
 
   const ChatMessageModel({
@@ -134,6 +137,7 @@ class ChatMessageModel {
     this.systemEvent,
     this.systemTargetName,
     this.clientId,
+    this.replyTo,
     this.createdAt,
   });
 
@@ -141,6 +145,7 @@ class ChatMessageModel {
     final sender = json['sender'] as Map?;
     final listing = json['listing'] as Map?;
     final system = json['system'] as Map?;
+    final replyTo = json['replyTo'] as Map?;
     return ChatMessageModel(
       id: json['id']?.toString() ?? '',
       seq: int.tryParse(json['seq']?.toString() ?? '') ?? 0,
@@ -167,6 +172,9 @@ class ChatMessageModel {
       systemEvent: ChatSystemEvent.fromValue(system?['event'] as String?),
       systemTargetName: system?['targetName'] as String?,
       clientId: json['clientId'] as String?,
+      replyTo: replyTo != null
+          ? ChatMessageModel.fromJson(Map<String, dynamic>.from(replyTo))
+          : null,
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
     );
   }

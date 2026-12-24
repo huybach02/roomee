@@ -93,4 +93,12 @@ export class Message extends Mixin(AuditableTrait) {
   /** Mã do thiết bị gửi sinh ra, dùng để chống gửi trùng. */
   @Column({ type: "uuid", nullable: true })
   clientId: string | null;
+
+  /** Tin được trả lời, luôn là tin công khai trong cùng cuộc trò chuyện. */
+  @Column({ type: "uuid", nullable: true })
+  replyToId: string | null;
+
+  @ManyToOne(() => Message, { onDelete: "SET NULL" })
+  @JoinColumn({ name: "replyToId" })
+  replyTo: Relation<Message> | null;
 }

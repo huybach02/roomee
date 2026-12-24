@@ -26,6 +26,12 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onListingTap;
   final ValueChanged<int>? onImageTap;
 
+  /// Khung trích tin được trả lời.
+  final Widget? quote;
+
+  /// Khác null thì vuốt sang phải hoặc nhấn giữ để trả lời.
+  final VoidCallback? onReply;
+
   const MessageBubble({
     super.key,
     required this.isMine,
@@ -41,6 +47,8 @@ class MessageBubble extends StatelessWidget {
     this.onRetry,
     this.onListingTap,
     this.onImageTap,
+    this.quote,
+    this.onReply,
   });
 
   Widget _buildSender() {
@@ -170,6 +178,7 @@ class MessageBubble extends StatelessWidget {
           : CrossAxisAlignment.start,
       children: [
         if (senderName != null) _buildSender(),
+        if (quote != null) ...[quote!, const SizedBox(height: 4)],
         if (listing != null)
           ListingCardBubble(listing: listing!, onTap: onListingTap),
         if (listing != null && (images.isNotEmpty || content != null))
@@ -193,7 +202,7 @@ class MessageBubble extends StatelessWidget {
       ],
     );
 
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       child: Row(
         mainAxisAlignment: isMine
@@ -207,12 +216,33 @@ class MessageBubble extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 290),
               child: GestureDetector(
                 onTap: error != null ? onRetry : null,
+                onLongPress: onReply,
                 child: body,
               ),
             ),
           ),
         ],
       ),
+    );
+    if (onReply == null) return row;
+
+    return Dismissible(
+      key: const ValueKey('reply'),
+      direction: DismissDirection.startToEnd,
+      dismissThresholds: const {DismissDirection.startToEnd: 0.2},
+      // Chỉ mượn thao tác vuốt, tin luôn trượt về chỗ cũ.
+      confirmDismiss: (_) async {
+        onReply!();
+        return false;
+      },
+      background: const Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: EdgeInsets.only(left: 16),
+          child: Icon(Icons.reply_rounded, color: DefaultColors.secondary),
+        ),
+      ),
+      child: row,
     );
   }
 }

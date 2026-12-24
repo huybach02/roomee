@@ -200,6 +200,7 @@
     "cannotRemoveOwner": "Không thể gỡ chủ trọ khỏi cuộc trò chuyện.",
     "memberNotFound": "Người này không tham gia cuộc trò chuyện.",
     "invalidMention": "Bạn không thể nhắc người này trong cuộc trò chuyện.",
+    "invalidReply": "Bạn không thể trả lời tin nhắn này.",
     "unnamedTenant": "Người thuê"
   },
   "notification": {
