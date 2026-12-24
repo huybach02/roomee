@@ -58,6 +58,17 @@ class ConversationRecallEvent extends ConversationEvent {
   const ConversationRecallEvent(this.messageId);
 }
 
+/// Đặt reaction [emoji] của [userId], null là bỏ.
+class ConversationReactEvent extends ConversationEvent {
+  final String messageId;
+  final String? emoji;
+
+  /// null ở phía người thuê, vì chỉ có một người thuê.
+  final String? userId;
+
+  const ConversationReactEvent(this.messageId, this.emoji, {this.userId});
+}
+
 /// Xoá tin chỉ ở phía mình.
 class ConversationHideMessageEvent extends ConversationEvent {
   final String messageId;

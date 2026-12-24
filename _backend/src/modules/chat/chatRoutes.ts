@@ -6,6 +6,7 @@ import { chatSendRateLimiter } from "../../middlewares/rateLimitMiddleware.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
 import {
   markReadSchema,
+  reactSchema,
   sendMessageSchema,
   sendTenantMessageSchema,
 } from "./chatSchema.js";
@@ -52,6 +53,11 @@ export class ChatRoutes {
     this.router.post(
       "/conversations/:id/messages/:messageId/recall",
       this.chatController.recallMessage,
+    );
+    this.router.put(
+      "/conversations/:id/messages/:messageId/reaction",
+      validate(reactSchema),
+      this.chatController.react,
     );
     // Chỉ xoá ở phía người gọi.
     this.router.delete(

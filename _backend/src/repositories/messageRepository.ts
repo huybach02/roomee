@@ -3,6 +3,7 @@ import { EntityManager, Repository } from "typeorm";
 import { ConversationRead } from "../entities/conversationRead.js";
 import { MessageHide } from "../entities/messageHide.js";
 import { MessageMention } from "../entities/messageMention.js";
+import { MessageReaction } from "../entities/messageReaction.js";
 import { ListingCardPayload, Message } from "../entities/message.js";
 import { AppDataSource } from "../config/data-source.js";
 import {
@@ -64,7 +65,7 @@ export class MessageRepository extends Repository<Message> {
       .getOne();
   }
 
-  /** Tin `id` có trả lời được không. Tin công khai phải truyền `publicOnly`, nếu không nội dung nội bộ sẽ lộ qua phần trích. */
+  /** Tin `id` có trả lời hoặc thả reaction được không. Tin công khai phải truyền `publicOnly`, nếu không nội dung nội bộ sẽ lộ qua phần trích. */
   public async isReplyable(
     manager: EntityManager,
     conversationId: string,
@@ -104,6 +105,7 @@ export class MessageRepository extends Repository<Message> {
     if (result.affected !== 1) return false;
 
     await manager.delete(MessageMention, { messageId: id });
+    await manager.delete(MessageReaction, { messageId: id });
     return true;
   }
 

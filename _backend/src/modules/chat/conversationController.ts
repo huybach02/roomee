@@ -6,6 +6,7 @@ import {
   MarkReadDto,
   messageQuerySchema,
   parseInput,
+  ReactDto,
   SendWorkspaceMessageDto,
   workspaceConversationParamSchema,
   workspaceConversationQuerySchema,
@@ -140,6 +141,29 @@ export class ConversationController {
         req.user?.sub as string,
         id,
         messageId,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public react = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id, messageId } = parseInput(
+        workspaceMessageParamSchema,
+        req.params,
+      );
+      const result = await this.chatService.reactAsWorkspace(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+        messageId,
+        req.body as ReactDto,
       );
       CustomResponse.success(res, result, t("common.success"));
     } catch (error) {

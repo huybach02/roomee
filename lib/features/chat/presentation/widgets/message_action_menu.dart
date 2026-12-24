@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:roomee/core/configs/app_theme.dart';
 import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/utils/constanst.dart';
 
 enum MessageAction {
   reply('chatActionReply', Icons.reply_rounded),
@@ -19,11 +20,16 @@ enum MessageAction {
   const MessageAction(this.labelKey, this.icon, {this.isDanger = false});
 }
 
+/// Người dùng chọn một thao tác, hoặc một reaction.
+typedef MessageMenuResult = ({MessageAction? action, String? emoji});
+
 /// Menu mở khi nhấn giữ một tin: tin được giữ nguyên chỗ, xung quanh tối đi,
-/// các lựa chọn xếp thành lưới ngay bên dưới.
+/// các reaction nằm phía trên, các lựa chọn xếp thành lưới ngay bên dưới.
 class MessageActionMenu extends StatelessWidget {
   static const int _columns = 4;
   static const double _cellWidth = 72;
+  static const double _reactionSize = 44;
+  static const double _gap = 8;
 
   /// Vẽ lại tin thay vì khoét nền, vì bàn phím đóng lại sẽ làm tin gốc xê dịch.
   final Widget bubble;
@@ -33,24 +39,34 @@ class MessageActionMenu extends StatelessWidget {
   final bool isMine;
   final List<MessageAction> actions;
 
+  /// Có thả reaction được không.
+  final bool canReact;
+
+  /// Reaction đang có của người xem.
+  final String? myReaction;
+
   const MessageActionMenu({
     super.key,
     required this.bubble,
     required this.rect,
     required this.isMine,
     required this.actions,
+    this.canReact = false,
+    this.myReaction,
   });
 
   /// null nếu người dùng đóng menu mà không chọn gì.
-  static Future<MessageAction?> show(
+  static Future<MessageMenuResult?> show(
     BuildContext context, {
     required Widget bubble,
     required Rect rect,
     required bool isMine,
     required List<MessageAction> actions,
+    bool canReact = false,
+    String? myReaction,
   }) {
     HapticFeedback.mediumImpact();
-    return showGeneralDialog<MessageAction>(
+    return showGeneralDialog<MessageMenuResult>(
       context: context,
       barrierDismissible: true,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
@@ -63,6 +79,8 @@ class MessageActionMenu extends StatelessWidget {
         rect: rect,
         isMine: isMine,
         actions: actions,
+        canReact: canReact,
+        myReaction: myReaction,
       ),
     );
   }
@@ -70,7 +88,7 @@ class MessageActionMenu extends StatelessWidget {
   Widget _buildCell(BuildContext context, MessageAction action) {
     final color = action.isDanger ? DefaultColors.danger : null;
     return InkWell(
-      onTap: () => Navigator.of(context).pop(action),
+      onTap: () => Navigator.of(context).pop((action: action, emoji: null)),
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
         width: _cellWidth,
@@ -97,6 +115,25 @@ class MessageActionMenu extends StatelessWidget {
     );
   }
 
+  Widget _buildReaction(BuildContext context, String emoji) {
+    return InkWell(
+      onTap: () => Navigator.of(context).pop((action: null, emoji: emoji)),
+      customBorder: const CircleBorder(),
+      child: Container(
+        width: _reactionSize,
+        height: _reactionSize,
+        alignment: Alignment.center,
+        decoration: emoji == myReaction
+            ? const BoxDecoration(
+                shape: BoxShape.circle,
+                color: DefaultColors.border,
+              )
+            : null,
+        child: Text(emoji, style: const TextStyle(fontSize: 26)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
@@ -104,6 +141,7 @@ class MessageActionMenu extends StatelessWidget {
       delegate: _MenuLayout(
         rect: rect,
         isMine: isMine,
+        bubbleOffset: canReact ? _reactionSize + _gap : 0,
         safeArea: EdgeInsets.only(
           left: 12,
           right: 12,
@@ -117,6 +155,21 @@ class MessageActionMenu extends StatelessWidget {
             ? CrossAxisAlignment.end
             : CrossAxisAlignment.start,
         children: [
+          if (canReact) ...[
+            Material(
+              color: DefaultColors.white,
+              borderRadius: BorderRadius.circular(_reactionSize / 2),
+              clipBehavior: Clip.antiAlias,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final emoji in chatReactions)
+                    _buildReaction(context, emoji),
+                ],
+              ),
+            ),
+            const SizedBox(height: _gap),
+          ],
           // Tin quá dài thì co lại để luôn đủ chỗ cho các lựa chọn.
           Flexible(
             child: IgnorePointer(
@@ -131,7 +184,7 @@ class MessageActionMenu extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: _gap),
           Material(
             color: DefaultColors.white,
             borderRadius: BorderRadius.circular(16),
@@ -158,11 +211,15 @@ class MessageActionMenu extends StatelessWidget {
 class _MenuLayout extends SingleChildLayoutDelegate {
   final Rect rect;
   final bool isMine;
+
+  /// Khoảng cách từ mép trên của menu tới tin.
+  final double bubbleOffset;
   final EdgeInsets safeArea;
 
   const _MenuLayout({
     required this.rect,
     required this.isMine,
+    required this.bubbleOffset,
     required this.safeArea,
   });
 
@@ -175,7 +232,7 @@ class _MenuLayout extends SingleChildLayoutDelegate {
     final left = isMine ? rect.right - childSize.width : rect.left;
     return Offset(
       left.clamp(safeArea.left, size.width - safeArea.right - childSize.width),
-      rect.top.clamp(
+      (rect.top - bubbleOffset).clamp(
         safeArea.top,
         size.height - safeArea.bottom - childSize.height,
       ),
@@ -186,5 +243,6 @@ class _MenuLayout extends SingleChildLayoutDelegate {
   bool shouldRelayout(_MenuLayout oldDelegate) =>
       rect != oldDelegate.rect ||
       isMine != oldDelegate.isMine ||
+      bubbleOffset != oldDelegate.bubbleOffset ||
       safeArea != oldDelegate.safeArea;
 }

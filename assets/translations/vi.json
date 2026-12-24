@@ -699,6 +699,7 @@
   "chatDeleteTitle": "Xoá tin nhắn?",
   "chatDeleteConfirm": "Tin này chỉ bị xoá ở phía bạn. Người khác vẫn nhìn thấy.",
   "chatOriginalDeleted": "Bạn đã xoá tin nhắn này",
+  "chatReactions": "Cảm xúc",
   "chatCopied": "Đã sao chép",
   "chatDownloaded": "Đã lưu {count} ảnh vào thư viện",
   "chatDownloadFailed": "Không tải được ảnh, vui lòng thử lại",

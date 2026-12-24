@@ -105,6 +105,8 @@ export enum ConversationJoinedVia {
 }
 
 export const CHAT_MESSAGE_MAX_LENGTH = 2000;
+/** Các reaction được phép, khớp với danh sách trên app. */
+export const CHAT_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
 /** Quá thời gian này kể từ lúc gửi thì không thu hồi được. */
 export const CHAT_RECALL_WINDOW_MINUTES = 15;
 /** Loại tin tính vào số tin chưa đọc. */

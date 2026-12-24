@@ -28,6 +28,10 @@ import {
 } from "../../repositories/conversationRepository.js";
 import { ListingRepository } from "../../repositories/listingRepository.js";
 import { MessageMentionRepository } from "../../repositories/messageMentionRepository.js";
+import {
+  MessageReactionRepository,
+  type MessageReactionRow,
+} from "../../repositories/messageReactionRepository.js";
 import { MessageRepository } from "../../repositories/messageRepository.js";
 import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
 import { UserRepository } from "../../repositories/userRepository.js";
@@ -51,6 +55,7 @@ import { todayInVietnam } from "../listing/listingService.js";
 import { NotificationService } from "../notification/notificationService.js";
 import {
   MessageQueryDto,
+  ReactDto,
   SendMessageDto,
   SendTenantMessageDto,
   SendWorkspaceMessageDto,
@@ -64,6 +69,8 @@ export interface MentionDto {
   isOwner: boolean;
 }
 
+export type ReactionDto = Omit<MessageReactionRow, "messageId">;
+
 export interface MessageDto {
   id: string;
   seq: string;
@@ -75,6 +82,7 @@ export interface MessageDto {
   content: string | null;
   mentions: MentionDto[];
   images: { url: string; thumbnailUrl: string }[];
+  reactions: ReactionDto[];
   /** Nội dung và ảnh đã bị xoá. */
   isRecalled: boolean;
   listing: ListingCardPayload | null;
@@ -176,6 +184,7 @@ export class ChatService {
     private conversationRepository: ConversationRepository,
     private messageRepository: MessageRepository,
     private mentionRepository: MessageMentionRepository,
+    private reactionRepository: MessageReactionRepository,
     private memberRepository: ConversationMemberRepository,
     private roleAssignmentRepository: RoleAssignmentRepository,
     private listingRepository: ListingRepository,
@@ -347,6 +356,19 @@ export class ChatService {
     return this.recall(tenantId, id, messageId);
   }
 
+  public async reactAsTenant(
+    tenantId: string,
+    id: string,
+    messageId: string,
+    dto: ReactDto,
+  ): Promise<MessageDto> {
+    const conversation = await this.getTenantConversationOrFail(tenantId, id);
+    if (conversation.workspace.deletedAt) {
+      throw AppError.conflict(t("chat.workspaceInactive"));
+    }
+    return this.react(tenantId, id, messageId, dto.emoji, true);
+  }
+
   public async hideTenantMessage(
     tenantId: string,
     id: string,
@@ -450,15 +472,7 @@ export class ChatService {
     );
 
     const isOwner = workspace.userId === userId;
-    if (!isOwner) {
-      const [member, canReply] = await Promise.all([
-        this.memberRepository.findMember(id, userId),
-        this.canReply(workspaceId, userId),
-      ]);
-      if (!member || !canReply) {
-        throw AppError.forbidden(t("chat.notMember"));
-      }
-    }
+    await this.assertCanSend(workspace, userId, id);
 
     const mentionedIds = parseMentionIds(dto.content).filter(
       (mentionedId) => mentionedId !== userId,
@@ -516,6 +530,19 @@ export class ChatService {
   ): Promise<MessageDto> {
     await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
     return this.recall(userId, id, messageId);
+  }
+
+  public async reactAsWorkspace(
+    workspaceId: string,
+    userId: string,
+    id: string,
+    messageId: string,
+    dto: ReactDto,
+  ): Promise<MessageDto> {
+    const workspace = await this.getWorkspaceOrFail(workspaceId);
+    await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
+    await this.assertCanSend(workspace, userId, id);
+    return this.react(userId, id, messageId, dto.emoji, false);
   }
 
   public async hideWorkspaceMessage(
@@ -932,6 +959,40 @@ export class ChatService {
     return message;
   }
 
+  /** Không tính là tin mới: không push, không đổi số chưa đọc và thứ tự cuộc trò chuyện. */
+  private async react(
+    userId: string,
+    conversationId: string,
+    messageId: string,
+    emoji: string | null,
+    publicOnly: boolean,
+  ): Promise<MessageDto> {
+    const conversation = await AppDataSource.transaction(async (manager) => {
+      // Khoá để không thả vào tin đang được thu hồi.
+      const conversation = await this.lockOrFail(manager, conversationId);
+      const isAllowed = await this.messageRepository.isReplyable(
+        manager,
+        conversationId,
+        messageId,
+        publicOnly,
+      );
+      if (!isAllowed) throw AppError.notFound(t("chat.messageNotFound"));
+      await this.reactionRepository.setReaction(
+        manager,
+        messageId,
+        userId,
+        emoji,
+      );
+      return conversation;
+    });
+
+    const [message] = await this.toMessageDtos(
+      await this.messageRepository.findByIds([messageId]),
+    );
+    this.emitMessages(conversation, [message], RealtimeAction.UPDATED);
+    return message;
+  }
+
   /** Xoá tin chỉ ở phía `userId`. */
   private async hide(
     { id, workspaceId }: Conversation,
@@ -1137,34 +1198,64 @@ export class ChatService {
     messages: MessageDto[],
     action: RealtimeActionType = RealtimeAction.CREATED,
   ): void {
-    const { id, workspaceId, tenantId, lastMessageId } = conversation;
-    const workspaceRoom = Rooms.workspaceModule(workspaceId, "chat");
-    const allRooms = [workspaceRoom, Rooms.user(tenantId)];
-    const isPublic = (message: MessageDto): boolean =>
-      message.visibility === MessageVisibility.ALL;
+    this.emitMessages(conversation, messages, action);
 
+    const { id, workspaceId, lastMessageId } = conversation;
+    this.realtimeService.emit(this.roomsFor(conversation, messages), {
+      entity: RealtimeEntity.CONVERSATION,
+      action: lastMessageId ? RealtimeAction.UPDATED : RealtimeAction.CREATED,
+      id,
+      workspaceId,
+    });
+  }
+
+  private emitMessages(
+    conversation: Conversation,
+    messages: MessageDto[],
+    action: RealtimeActionType,
+  ): void {
     for (const message of messages) {
-      this.realtimeService.emit(isPublic(message) ? allRooms : workspaceRoom, {
+      this.realtimeService.emit(this.roomsFor(conversation, [message]), {
         entity: RealtimeEntity.CHAT_MESSAGE,
         action,
         id: message.id,
-        workspaceId,
+        workspaceId: conversation.workspaceId,
         data: message,
       });
     }
+  }
 
-    this.realtimeService.emit(
-      messages.some(isPublic) ? allRooms : workspaceRoom,
-      {
-        entity: RealtimeEntity.CONVERSATION,
-        action: lastMessageId ? RealtimeAction.UPDATED : RealtimeAction.CREATED,
-        id,
-        workspaceId,
-      },
-    );
+  /** Người thuê chỉ được báo khi có ít nhất một tin công khai. */
+  private roomsFor(
+    { workspaceId, tenantId }: Conversation,
+    messages: MessageDto[],
+  ): string[] {
+    const workspaceRoom = Rooms.workspaceModule(workspaceId, "chat");
+    return messages.some(
+      (message) => message.visibility === MessageVisibility.ALL,
+    )
+      ? [workspaceRoom, Rooms.user(tenantId)]
+      : [workspaceRoom];
   }
 
   // ─── Kiểm tra & tra cứu ──────────────────────────────────────
+
+  /** Chủ trọ, hoặc nhân sự đã tham gia và còn quyền trả lời. */
+  private async assertCanSend(
+    workspace: Workspace,
+    userId: string,
+    conversationId: string,
+  ): Promise<void> {
+    if (workspace.userId === userId) return;
+
+    const [member, canReply] = await Promise.all([
+      this.memberRepository.findMember(conversationId, userId),
+      this.canReply(workspace.id, userId),
+    ]);
+    if (!member || !canReply) {
+      throw AppError.forbidden(t("chat.notMember"));
+    }
+  }
 
   private assertTenant(userRole: string): void {
     if (userRole !== UserRole.TENANT) {
@@ -1333,6 +1424,9 @@ export class ChatService {
     const mentions = await this.mentionRepository.findByMessages(
       messages.map((message) => message.id),
     );
+    const reactions = await this.reactionRepository.findByMessages(
+      messages.map((message) => message.id),
+    );
     const images = await this.imageService.getImagesMap(
       ImageEntityType.MESSAGE,
       messages
@@ -1366,6 +1460,9 @@ export class ChatService {
           url,
           thumbnailUrl: this.imageService.buildThumbnailUrl(path),
         })),
+        reactions: reactions
+          .filter((reaction) => reaction.messageId === message.id)
+          .map(({ messageId: _, ...reaction }) => reaction),
         isRecalled: message.recalledAt != null,
         listing:
           message.type === MessageType.LISTING

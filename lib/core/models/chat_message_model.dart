@@ -100,6 +100,38 @@ class ChatMentionModel {
   }
 }
 
+class ChatReactionModel {
+  final String emoji;
+  final String userId;
+  final String? name;
+  final bool isOwner;
+
+  /// Người thuê của cuộc trò chuyện, chỉ có một.
+  final bool isTenant;
+
+  const ChatReactionModel({
+    required this.emoji,
+    required this.userId,
+    this.name,
+    this.isOwner = false,
+    this.isTenant = false,
+  });
+
+  /// [userId] null là hỏi về người thuê.
+  bool belongsTo(String? userId) =>
+      userId == null ? isTenant : this.userId == userId;
+
+  factory ChatReactionModel.fromJson(Map<String, dynamic> json) {
+    return ChatReactionModel(
+      emoji: json['emoji'] as String? ?? '',
+      userId: json['userId']?.toString() ?? '',
+      name: json['name'] as String?,
+      isOwner: json['isOwner'] as bool? ?? false,
+      isTenant: json['isTenant'] as bool? ?? false,
+    );
+  }
+}
+
 class ChatMessageModel {
   final String id;
 
@@ -119,6 +151,9 @@ class ChatMessageModel {
   final String? content;
   final List<ChatMentionModel> mentions;
   final List<ChatImageModel> images;
+
+  /// Người thả trước đứng trước, mỗi người một reaction.
+  final List<ChatReactionModel> reactions;
   final ListingCardModel? listing;
   final ChatSystemEvent? systemEvent;
   final String? systemTargetName;
@@ -141,6 +176,7 @@ class ChatMessageModel {
     this.content,
     this.mentions = const [],
     this.images = const [],
+    this.reactions = const [],
     this.listing,
     this.systemEvent,
     this.systemTargetName,
@@ -176,6 +212,12 @@ class ChatMessageModel {
             (e) => ChatImageModel.fromJson(Map<String, dynamic>.from(e as Map)),
           )
           .toList(),
+      reactions: (json['reactions'] as List<dynamic>? ?? [])
+          .map(
+            (e) =>
+                ChatReactionModel.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList(),
       listing: listing != null
           ? ListingCardModel.fromJson(Map<String, dynamic>.from(listing))
           : null,
@@ -189,8 +231,11 @@ class ChatMessageModel {
     );
   }
 
-  /// Thay phần trích, dùng khi tin gốc vừa bị thu hồi.
-  ChatMessageModel withReplyTo(ChatMessageModel replyTo) => ChatMessageModel(
+  /// Phần trích đổi khi tin gốc bị thu hồi.
+  ChatMessageModel copyWith({
+    ChatMessageModel? replyTo,
+    List<ChatReactionModel>? reactions,
+  }) => ChatMessageModel(
     id: id,
     seq: seq,
     conversationId: conversationId,
@@ -203,11 +248,12 @@ class ChatMessageModel {
     content: content,
     mentions: mentions,
     images: images,
+    reactions: reactions ?? this.reactions,
     listing: listing,
     systemEvent: systemEvent,
     systemTargetName: systemTargetName,
     clientId: clientId,
-    replyTo: replyTo,
+    replyTo: replyTo ?? this.replyTo,
     createdAt: createdAt,
   );
 }

@@ -5,12 +5,22 @@ class ChatFormatter {
   ChatFormatter._();
 
   /// Tên người gửi phía khu trọ, ví dụ "Lan · Nhà trọ A".
-  static String senderName(ChatMessageModel message, String workspaceName) {
-    final name = message.senderName?.trim() ?? '';
-    if (message.senderRole == ChatSenderRole.landlord) {
-      return name.isEmpty ? workspaceName : name;
-    }
-    return '${memberName(name)} · $workspaceName';
+  static String senderName(ChatMessageModel message, String workspaceName) =>
+      sideName(
+        message.senderName,
+        workspaceName,
+        isOwner: message.senderRole == ChatSenderRole.landlord,
+      );
+
+  /// Tên một người phía khu trọ: chủ trọ hiện tên riêng, nhân sự kèm tên khu trọ.
+  static String sideName(
+    String? name,
+    String workspaceName, {
+    required bool isOwner,
+  }) {
+    final trimmed = name?.trim() ?? '';
+    if (isOwner) return trimmed.isEmpty ? workspaceName : trimmed;
+    return '${memberName(trimmed)} · $workspaceName';
   }
 
   static String tenantName(String? name) {

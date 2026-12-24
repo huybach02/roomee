@@ -139,7 +139,7 @@ class ConversationState {
           if (m.id == message.id)
             message
           else if (m.replyTo?.id == message.id)
-            m.withReplyTo(message)
+            m.copyWith(replyTo: message)
           else
             m,
       ],
@@ -150,6 +150,30 @@ class ConversationState {
               ? p.withoutReply()
               : p,
       ],
+    );
+  }
+
+  /// Đổi reaction của một người; [userId] null là người thuê.
+  ConversationState setReaction(
+    String messageId, {
+    required String? emoji,
+    required String? userId,
+  }) {
+    final message = messages.where((m) => m.id == messageId).firstOrNull;
+    if (message == null) return this;
+    return applyUpdate(
+      message.copyWith(
+        reactions: [
+          for (final reaction in message.reactions)
+            if (!reaction.belongsTo(userId)) reaction,
+          if (emoji != null)
+            ChatReactionModel(
+              emoji: emoji,
+              userId: userId ?? '',
+              isTenant: userId == null,
+            ),
+        ],
+      ),
     );
   }
 

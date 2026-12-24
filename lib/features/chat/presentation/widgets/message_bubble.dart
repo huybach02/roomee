@@ -41,6 +41,10 @@ class MessageBubble extends StatelessWidget {
   /// Đã thu hồi: chỉ hiện dòng thông báo thay cho nội dung.
   final bool isRecalled;
 
+  /// Emoji của từng người đã thả.
+  final List<String> reactions;
+  final VoidCallback? onReactionsTap;
+
   const MessageBubble({
     super.key,
     required this.isMine,
@@ -61,6 +65,8 @@ class MessageBubble extends StatelessWidget {
     this.onLongPress,
     this.isInternal = false,
     this.isRecalled = false,
+    this.reactions = const [],
+    this.onReactionsTap,
   });
 
   Widget _buildSender() {
@@ -211,6 +217,36 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
+  /// Mỗi loại emoji hiện một lần, kèm tổng số người thả.
+  Widget _buildReactions() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Material(
+        color: DefaultColors.white,
+        shape: const StadiumBorder(
+          side: BorderSide(color: DefaultColors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onReactionsTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            child: Text(
+              [
+                reactions.toSet().join(),
+                if (reactions.length > 1) '${reactions.length}',
+              ].join(' '),
+              style: const TextStyle(
+                fontSize: FontSizes.small,
+                color: DefaultColors.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildRecalled() {
     return Container(
       padding: isInternal
@@ -267,6 +303,7 @@ class MessageBubble extends StatelessWidget {
       children: [
         if (senderName != null) _buildSender(),
         if (isInternal) _buildNote(parts) else ...parts,
+        if (reactions.isNotEmpty) _buildReactions(),
         if (error != null)
           _buildError()
         else if (caption != null)

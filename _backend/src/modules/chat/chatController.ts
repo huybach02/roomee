@@ -8,6 +8,7 @@ import {
   MarkReadDto,
   messageQuerySchema,
   parseInput,
+  ReactDto,
   SendMessageDto,
   SendTenantMessageDto,
   tenantConversationQuerySchema,
@@ -132,6 +133,25 @@ export class ChatController {
         req.user?.sub as string,
         id,
         messageId,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public react = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { id, messageId } = parseInput(chatMessageParamSchema, req.params);
+      const result = await this.chatService.reactAsTenant(
+        req.user?.sub as string,
+        id,
+        messageId,
+        req.body as ReactDto,
       );
       CustomResponse.success(res, result, t("common.success"));
     } catch (error) {

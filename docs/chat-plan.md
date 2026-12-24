@@ -75,6 +75,7 @@
 | D19 | **Ghi chú nội bộ** = tin `text` / `image` có `visibility = internal`, gửi bằng cờ `isInternal` (chỉ API phía khu trọ). Quyền viết như quyền trả lời. Không push, không đổi `awaitingReply`, không thêm thành viên; mention chỉ tạo thông báo `chat.mention`, không giao việc | Người thuê không được thấy nội dung lẫn dấu hiệu có ghi chú |
 | D20 | **Thu hồi**: chỉ người gửi, tin `text` / `image`, trong 15 phút theo giờ DB. Đặt `recalledAt`, xoá hẳn `content`, ảnh, mention, phần trích; tính lại `awaitingReply`; không tính là chưa đọc, không trả lời được. File ảnh xoá qua `ImageCleanupQueue`, lỗi thì thử lại, hết lượt thì cron dọn ảnh tạm xoá tiếp | Thường do gửi nhầm giấy tờ hoặc thông tin riêng |
 | D21 | **Xoá** chỉ ở phía người xoá (bảng `message_hides`), không giới hạn thời gian | Giữ bằng chứng thoả thuận cho phía còn lại |
+| D22 | **Reaction**: 6 emoji cố định, mỗi người một reaction cho mỗi tin (bảng `message_reactions`). Quyền như gửi tin. Không push, không tính chưa đọc, không đổi thứ tự cuộc trò chuyện; chỉ phát `chat_message` / `updated` | Tương tác nhẹ, không được gây ồn |
 
 ---
 

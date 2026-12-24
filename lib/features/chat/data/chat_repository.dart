@@ -71,6 +71,14 @@ abstract class IChatRepository {
     String? workspaceId,
   });
 
+  /// Đặt reaction của mình, null là bỏ. Trả về tin sau khi đổi.
+  Future<ChatMessageModel> react(
+    String conversationId,
+    String messageId,
+    String? emoji, {
+    String? workspaceId,
+  });
+
   /// Xoá tin chỉ ở phía mình.
   Future<void> hideMessage(
     String conversationId,
@@ -201,6 +209,22 @@ class ChatRepository implements IChatRepository {
     final message = _requireData(response.data);
     _localChanges.add(null);
     return message;
+  }
+
+  @override
+  Future<ChatMessageModel> react(
+    String conversationId,
+    String messageId,
+    String? emoji, {
+    String? workspaceId,
+  }) async {
+    final response = await _remoteDataSource.react(
+      conversationId,
+      messageId,
+      emoji,
+      workspaceId: workspaceId,
+    );
+    return _requireData(response.data);
   }
 
   @override

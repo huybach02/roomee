@@ -5,6 +5,7 @@ import { baseQuerySchema } from "../../utils/queryHelper.js";
 import {
   CHAT_MESSAGE_MAX_LENGTH,
   CHAT_MESSAGES_PAGE_SIZE,
+  CHAT_REACTIONS,
   MAX_PAGE_LIMIT,
   UPLOAD_MAX_FILES,
 } from "../../utils/constanst.js";
@@ -122,6 +123,13 @@ export const sendWorkspaceMessageSchema = messageShape
 export type SendWorkspaceMessageDto = z.infer<
   typeof sendWorkspaceMessageSchema
 >;
+
+/** null là bỏ reaction. */
+export const reactSchema = z.object({
+  emoji: z.enum(CHAT_REACTIONS).nullable(),
+});
+
+export type ReactDto = z.infer<typeof reactSchema>;
 
 export const markReadSchema = z.object({ seq: seqRule });
 

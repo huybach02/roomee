@@ -94,6 +94,20 @@ class ChatRemoteDataSource extends BaseService {
     );
   }
 
+  Future<ApiResponse<ChatMessageModel>> react(
+    String conversationId,
+    String messageId,
+    String? emoji, {
+    String? workspaceId,
+  }) {
+    return putData<ChatMessageModel>(
+      '${_conversationPath(conversationId, workspaceId)}/messages/$messageId/reaction',
+      data: {'emoji': emoji},
+      fromJsonT: (json) =>
+          ChatMessageModel.fromJson(json as Map<String, dynamic>),
+    );
+  }
+
   Future<ApiResponse<void>> hideMessage(
     String conversationId,
     String messageId, {

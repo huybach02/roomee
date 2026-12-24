@@ -83,6 +83,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
             state.removeMessage(event.messageId);
       }),
     );
+    on<ConversationReactEvent>(_onReact);
     on<ConversationMessageHiddenEvent>(
       (event, emit) => emit(state.removeMessage(event.messageId)),
     );
@@ -375,6 +376,46 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     // Lỗi cũng tải lại vì thường do thành viên vừa bị người khác thay đổi.
     await _onRefresh(const ConversationRefreshEvent(), emit);
     emit(state.copyWith(isSubmitting: false, actionError: () => error));
+  }
+
+  /// Hiện ngay rồi mới gọi server; lỗi thì trả lại reaction cũ.
+  Future<void> _onReact(
+    ConversationReactEvent event,
+    Emitter<ConversationState> emit,
+  ) async {
+    final conversationId = state.conversationId;
+    final message = state.messages
+        .where((m) => m.id == event.messageId)
+        .firstOrNull;
+    if (conversationId == null || message == null) return;
+
+    final previous = message.reactions
+        .where((r) => r.belongsTo(event.userId))
+        .firstOrNull
+        ?.emoji;
+    ConversationState withEmoji(String? emoji) => state.setReaction(
+      event.messageId,
+      emoji: emoji,
+      userId: event.userId,
+    );
+
+    emit(withEmoji(event.emoji).copyWith(actionError: () => null));
+    try {
+      final updated = await _repository.react(
+        conversationId,
+        event.messageId,
+        event.emoji,
+        workspaceId: _workspaceId,
+      );
+      emit(state.applyUpdate(updated));
+    } catch (e) {
+      emit(
+        withEmoji(previous).copyWith(
+          actionError: () =>
+              e is ApiException ? e.message : t('errors.unexpected'),
+        ),
+      );
+    }
   }
 
   Future<void> _runMessageAction(

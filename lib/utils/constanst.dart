@@ -12,6 +12,9 @@ const int chatMessagesPageSize = 30;
 /// Số tin mỗi lần tải khi tìm tin cũ, bằng giới hạn của server.
 const int chatFindPageSize = 100;
 
+/// Các reaction của tin nhắn, khớp với danh sách server cho phép.
+const List<String> chatReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
 /// Hạn thu hồi tin nhắn, khớp với server.
 const Duration chatRecallWindow = Duration(minutes: 15);
 

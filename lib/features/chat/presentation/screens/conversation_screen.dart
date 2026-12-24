@@ -30,6 +30,7 @@ import 'package:roomee/features/chat/presentation/widgets/chat_message_list.dart
 import 'package:roomee/features/chat/presentation/widgets/conversation_members_sheet.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_action_menu.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_bubble.dart';
+import 'package:roomee/features/chat/presentation/widgets/message_reactions_sheet.dart';
 import 'package:roomee/features/chat/presentation/widgets/reply_quote.dart';
 import 'package:roomee/features/chat/presentation/widgets/system_message_tile.dart';
 import 'package:roomee/features/chat/presentation/widgets/workspace_composer.dart';
@@ -235,16 +236,34 @@ class _ConversationScreenState extends State<ConversationScreen>
     ];
 
     return (rect, bubble) async {
-      final action = await MessageActionMenu.show(
+      final userId = state.detail == null ? null : _currentUserId;
+      final myReaction = message.reactions
+          .where((r) => r.belongsTo(userId))
+          .firstOrNull
+          ?.emoji;
+      final result = await MessageActionMenu.show(
         context,
         bubble: bubble,
         rect: rect,
         isMine: isMine,
         actions: actions(),
+        canReact: !message.isRecalled && _canSend(state),
+        myReaction: myReaction,
       );
       if (!mounted) return;
       _markSeen();
-      switch (action) {
+      final emoji = result?.emoji;
+      if (emoji != null) {
+        _bloc.add(
+          ConversationReactEvent(
+            message.id,
+            // Chọn lại reaction đang có là bỏ.
+            emoji == myReaction ? null : emoji,
+            userId: userId,
+          ),
+        );
+      }
+      switch (result?.action) {
         case MessageAction.reply:
           _reply(message);
         case MessageAction.copy:
@@ -268,6 +287,28 @@ class _ConversationScreenState extends State<ConversationScreen>
         case null:
       }
     };
+  }
+
+  Future<void> _openReactions(
+    ChatMessageModel message,
+    ConversationState state,
+  ) async {
+    final detail = state.detail;
+    final myId = detail == null ? null : _currentUserId;
+    await MessageReactionsSheet.show(
+      context,
+      reactions: message.reactions,
+      nameOf: (reaction) {
+        if (reaction.belongsTo(myId)) return t('chatYouName');
+        if (reaction.isTenant) return ChatFormatter.tenantName(reaction.name);
+        return ChatFormatter.sideName(
+          reaction.name,
+          state.workspace?.name ?? '',
+          isOwner: reaction.isOwner,
+        );
+      },
+    );
+    if (mounted) _markSeen();
   }
 
   /// Chỉ để ẩn bớt lựa chọn, server mới là nơi quyết định theo giờ của server.
@@ -472,6 +513,8 @@ class _ConversationScreenState extends State<ConversationScreen>
           : ChatFormatter.senderName(message, workspace.name),
       isOwner: message.senderRole == ChatSenderRole.landlord,
       isRecalled: message.isRecalled,
+      reactions: [for (final r in message.reactions) r.emoji],
+      onReactionsTap: () => _openReactions(message, state),
       avatar: isMine ? null : _buildAvatar(workspace, 32),
       caption: FunctionHelper.formatTimeOrDate(
         message.createdAt,
@@ -516,6 +559,8 @@ class _ConversationScreenState extends State<ConversationScreen>
       isOwner: !isMine && message.senderRole == ChatSenderRole.landlord,
       isInternal: message.isInternal,
       isRecalled: message.isRecalled,
+      reactions: [for (final r in message.reactions) r.emoji],
+      onReactionsTap: () => _openReactions(message, state),
       avatar: isMine
           ? null
           : isTenant
@@ -744,7 +789,8 @@ class _ConversationScreenState extends State<ConversationScreen>
           body: BlocListener<ConversationBloc, ConversationState>(
             listenWhen: (previous, current) =>
                 (previous.isSubmitting && !current.isSubmitting) ||
-                (previous.findingId != null && current.findingId == null),
+                (previous.findingId != null && current.findingId == null) ||
+                (previous.actionError == null && current.actionError != null),
             listener: (context, state) {
               final error = state.actionError;
               if (error != null) AppNotification.showError(context, error);

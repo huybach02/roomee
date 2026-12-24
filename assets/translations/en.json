@@ -699,6 +699,7 @@
   "chatDeleteTitle": "Delete this message?",
   "chatDeleteConfirm": "This message is only deleted for you. Others can still see it.",
   "chatOriginalDeleted": "You deleted this message",
+  "chatReactions": "Reactions",
   "chatCopied": "Copied",
   "chatDownloaded": "Saved {count} photo(s) to your library",
   "chatDownloadFailed": "Could not download the photos, please try again",

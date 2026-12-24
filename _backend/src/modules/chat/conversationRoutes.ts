@@ -7,7 +7,11 @@ import {
 } from "../../middlewares/permissionMiddleware.js";
 import { chatSendRateLimiter } from "../../middlewares/rateLimitMiddleware.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
-import { markReadSchema, sendWorkspaceMessageSchema } from "./chatSchema.js";
+import {
+  markReadSchema,
+  reactSchema,
+  sendWorkspaceMessageSchema,
+} from "./chatSchema.js";
 
 @injectable()
 export class ConversationRoutes {
@@ -50,6 +54,12 @@ export class ConversationRoutes {
       "/:id/messages/:messageId/recall",
       requirePermission("chat.reply"),
       this.conversationController.recallMessage,
+    );
+    this.router.put(
+      "/:id/messages/:messageId/reaction",
+      requirePermission("chat.reply"),
+      validate(reactSchema),
+      this.conversationController.react,
     );
     // Chỉ xoá ở phía người gọi.
     this.router.delete(

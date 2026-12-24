@@ -301,6 +301,30 @@ class _FakeChatRepository implements IChatRepository {
     );
   }
 
+  Object? reactError;
+
+  @override
+  Future<ChatMessageModel> react(
+    String conversationId,
+    String messageId,
+    String? emoji, {
+    String? workspaceId,
+  }) async {
+    actions.add('react $messageId $emoji');
+    await sendGate?.future;
+    if (reactError != null) throw reactError!;
+    final index = stored.indexWhere((m) => m.id == messageId);
+    final isTenant = workspaceId == null;
+    return stored[index] = stored[index].copyWith(
+      reactions: [
+        for (final r in stored[index].reactions)
+          if (r.isTenant != isTenant) r,
+        if (emoji != null)
+          ChatReactionModel(emoji: emoji, userId: 'u-me', isTenant: isTenant),
+      ],
+    );
+  }
+
   @override
   Future<void> hideMessage(
     String conversationId,
@@ -1026,6 +1050,83 @@ void main() {
       repo.sendGate!.complete();
       await tester.pumpAndSettle();
       expect(repo.sent.single.replyToId, 'm-2');
+    });
+
+    group('reaction', () {
+      final bar = find.byType(MessageActionMenu);
+      Finder choice(String emoji) =>
+          find.descendant(of: bar, matching: find.text(emoji)).first;
+      Future<void> pick(WidgetTester tester, String emoji) async {
+        await tester.longPress(find.text('Tin 1', findRichText: true));
+        await tester.pumpAndSettle();
+        await tester.tap(choice(emoji));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      testWidgets('hiện ngay, đổi, chọn lại để bỏ', (tester) async {
+        final repo = _FakeChatRepository(
+          stored: [
+            _message(1).copyWith(
+              reactions: const [
+                ChatReactionModel(emoji: '👍', userId: 'u-lan', name: 'Lan'),
+              ],
+            ),
+          ],
+        )..sendGate = Completer<void>();
+        await pumpChat(tester, repo);
+        expect(find.text('👍'), findsOneWidget);
+
+        await pick(tester, '👍');
+        expect(find.text('👍 2'), findsOneWidget);
+        repo.sendGate!.complete();
+        await tester.pumpAndSettle();
+        await pick(tester, '❤️');
+        await tester.pumpAndSettle();
+        expect(find.text('👍❤️ 2'), findsOneWidget);
+
+        await tester.tap(find.text('👍❤️ 2'));
+        await tester.pumpAndSettle();
+        expect(find.text('Lan · Nhà trọ A'), findsWidgets);
+        expect(find.text(t('chatYouName')), findsOneWidget);
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+
+        await pick(tester, '❤️');
+        await tester.pumpAndSettle();
+        expect(find.text('👍'), findsOneWidget);
+        expect(repo.actions, [
+          'react m-1 👍',
+          'react m-1 ❤️',
+          'react m-1 null',
+        ]);
+      });
+
+      testWidgets('lỗi thì trả lại như cũ và báo', (tester) async {
+        final repo = _FakeChatRepository(stored: [_message(1)])
+          ..reactError = const ServerException(message: 'Hỏng');
+        await pumpChat(tester, repo);
+        await pick(tester, '😂');
+        await tester.pumpAndSettle();
+        expect(find.text('😂'), findsNothing);
+        expect(find.text('Hỏng'), findsOneWidget);
+      });
+
+      testWidgets('tin đã thu hồi thì không thả được', (
+        tester,
+      ) async {
+        final repo = _FakeChatRepository(
+          stored: [_message(1), _message(2, isRecalled: true)],
+        );
+        await pumpChat(tester, repo);
+        await tester.longPress(find.text(t('chatRecalled')));
+        await tester.pumpAndSettle();
+        expect(bar, findsOneWidget);
+        expect(
+          find.descendant(of: bar, matching: find.text('👍')),
+          findsNothing,
+        );
+      });
     });
 
     group('thu hồi và xoá', () {
