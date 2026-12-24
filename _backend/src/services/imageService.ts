@@ -424,6 +424,25 @@ export class ImageService {
   }
 
   /**
+   * Gỡ ảnh khỏi tin bị thu hồi, trong cùng transaction. Trả về id ảnh để xoá file sau khi commit.
+   */
+  public async detachFromMessage(
+    manager: EntityManager,
+    messageId: string,
+  ): Promise<string[]> {
+    const images = await this.imageRepository.findByEntity(
+      ImageEntityType.MESSAGE,
+      messageId,
+    );
+    await this.imageRepository.detachToTemp(
+      manager,
+      ImageEntityType.MESSAGE,
+      messageId,
+    );
+    return images.map((image) => image.id);
+  }
+
+  /**
    * Nhân bản toàn bộ ảnh của 1 bản ghi sang bản ghi khác (phục vụ duplicate).
    * Ảnh được upload lại trên Cloudinary dưới tên mới rồi gắn ACTIVE vào bản ghi đích.
    */
@@ -656,10 +675,40 @@ export class ImageService {
 
     if (expiredImages.length === 0) return 0;
 
-    await this.cloudinaryService.deleteManyByPublicIds(
-      expiredImages.map((img) => img.publicId),
+    const failedCount = await this.deleteFiles(expiredImages);
+    return expiredImages.length - failedCount;
+  }
+
+  /** Xoá các ảnh tạm trong `ids`; ném lỗi nếu còn ảnh chưa xoá được để hàng đợi thử lại. */
+  public async deleteTempImages(ids: string[]): Promise<void> {
+    const failedCount = await this.deleteFiles(
+      await this.imageRepository.findTempByIds(ids),
     );
-    await this.imageRepository.remove(expiredImages);
-    return expiredImages.length;
+    if (failedCount > 0) {
+      throw new Error(`Failed to delete ${failedCount} image file(s)`);
+    }
+  }
+
+  /** Chỉ xoá bản ghi khi file đã mất, nếu không sẽ không còn gì để biết mà xoá file. Trả về số ảnh lỗi. */
+  private async deleteFiles(images: Image[]): Promise<number> {
+    const results = await Promise.allSettled(
+      images.map((image) =>
+        this.cloudinaryService.deleteOrThrow(image.publicId),
+      ),
+    );
+    for (const [index, result] of results.entries()) {
+      if (result.status === "rejected") {
+        console.error(
+          `[ImageService] Failed to delete file "${images[index].publicId}":`,
+          result.reason,
+        );
+      }
+    }
+
+    const deleted = images.filter(
+      (_, index) => results[index].status === "fulfilled",
+    );
+    await this.imageRepository.remove(deleted);
+    return images.length - deleted.length;
   }
 }

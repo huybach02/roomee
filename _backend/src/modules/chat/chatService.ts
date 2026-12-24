@@ -13,10 +13,12 @@ import { MessageMention } from "../../entities/messageMention.js";
 import { User } from "../../entities/user.js";
 import { Workspace } from "../../entities/workspace.js";
 import { ChatQueue } from "../../queues/chat/chatQueue.js";
+import { ImageCleanupQueue } from "../../queues/image/imageCleanupQueue.js";
 import { Rooms } from "../../realtime/realtimeRooms.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
 import {
   RealtimeAction,
+  type RealtimeActionType,
   RealtimeEntity,
 } from "../../realtime/realtimeTypes.js";
 import { ConversationMemberRepository } from "../../repositories/conversationMemberRepository.js";
@@ -34,6 +36,7 @@ import { ImageService } from "../../services/imageService.js";
 import { PermissionService } from "../../services/permissionService.js";
 import { AppError } from "../../utils/appError.js";
 import {
+  CHAT_RECALL_WINDOW_MINUTES,
   ConversationJoinedVia,
   ImageEntityType,
   MessageSenderRole,
@@ -72,6 +75,8 @@ export interface MessageDto {
   content: string | null;
   mentions: MentionDto[];
   images: { url: string; thumbnailUrl: string }[];
+  /** Nội dung và ảnh đã bị xoá. */
+  isRecalled: boolean;
   listing: ListingCardPayload | null;
   system: {
     event: SystemMessagePayload["event"];
@@ -181,6 +186,7 @@ export class ChatService {
     private realtimeService: RealtimeService,
     private notificationService: NotificationService,
     private chatQueue: ChatQueue,
+    private imageCleanupQueue: ImageCleanupQueue,
   ) {}
 
   // ─── Phía người thuê ─────────────────────────────────────────
@@ -215,7 +221,11 @@ export class ChatService {
   ): Promise<MessageDto[]> {
     await this.getTenantConversationOrFail(tenantId, id);
     return this.toMessageDtos(
-      await this.messageRepository.findPage(id, { ...query, publicOnly: true }),
+      await this.messageRepository.findPage(id, {
+        ...query,
+        publicOnly: true,
+        viewerId: tenantId,
+      }),
     );
   }
 
@@ -325,6 +335,27 @@ export class ChatService {
     );
   }
 
+  public async recallTenantMessage(
+    tenantId: string,
+    id: string,
+    messageId: string,
+  ): Promise<MessageDto> {
+    const conversation = await this.getTenantConversationOrFail(tenantId, id);
+    if (conversation.workspace.deletedAt) {
+      throw AppError.conflict(t("chat.workspaceInactive"));
+    }
+    return this.recall(tenantId, id, messageId);
+  }
+
+  public async hideTenantMessage(
+    tenantId: string,
+    id: string,
+    messageId: string,
+  ): Promise<void> {
+    const conversation = await this.getTenantConversationOrFail(tenantId, id);
+    await this.hide(conversation, tenantId, messageId, true);
+  }
+
   // ─── Phía khu trọ ────────────────────────────────────────────
 
   public async getWorkspaceConversations(
@@ -400,6 +431,7 @@ export class ChatService {
       await this.messageRepository.findPage(id, {
         ...query,
         publicOnly: false,
+        viewerId: userId,
       }),
     );
   }
@@ -474,6 +506,30 @@ export class ChatService {
       });
     }
     return result;
+  }
+
+  public async recallWorkspaceMessage(
+    workspaceId: string,
+    userId: string,
+    id: string,
+    messageId: string,
+  ): Promise<MessageDto> {
+    await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
+    return this.recall(userId, id, messageId);
+  }
+
+  public async hideWorkspaceMessage(
+    workspaceId: string,
+    userId: string,
+    id: string,
+    messageId: string,
+  ): Promise<void> {
+    const conversation = await this.getWorkspaceConversationOrFail(
+      workspaceId,
+      userId,
+      id,
+    );
+    await this.hide(conversation, userId, messageId, false);
   }
 
   /** Những người `userId` nhắc được trong cuộc trò chuyện, chủ trọ đứng đầu. */
@@ -617,9 +673,11 @@ export class ChatService {
           workspaceIds,
         ),
       ]);
-    const lastMessages = await this.findMessageDtoMap([
-      ...latestMessageIds.values(),
-    ]);
+    const lastMessages = await this.findLastMessageMap(
+      [...latestMessageIds.values()],
+      userId,
+      false,
+    );
 
     const summaries = await Promise.all(
       workspaces.map(async (workspace) => {
@@ -817,6 +875,95 @@ export class ChatService {
     return { conversationId: result.conversation.id, messages };
   }
 
+  /** Thu hồi tin của chính mình ở mọi phía; thu hồi lại tin đã thu hồi thì không làm gì. */
+  private async recall(
+    userId: string,
+    conversationId: string,
+    messageId: string,
+  ): Promise<MessageDto> {
+    const result = await AppDataSource.transaction(async (manager) => {
+      const conversation = await this.lockOrFail(manager, conversationId);
+      const message = await manager.findOneBy(Message, {
+        id: messageId,
+        conversationId,
+      });
+      if (!message) throw AppError.notFound(t("chat.messageNotFound"));
+      if (
+        message.senderId !== userId ||
+        ![MessageType.TEXT, MessageType.IMAGE].includes(message.type)
+      ) {
+        throw AppError.forbidden(t("chat.cannotRecall"));
+      }
+      if (message.recalledAt) return { conversation, removedImageIds: [] };
+
+      if (!(await this.messageRepository.recall(manager, messageId))) {
+        throw AppError.conflict(
+          t("chat.recallExpired", { minutes: CHAT_RECALL_WINDOW_MINUTES }),
+        );
+      }
+      const removedImageIds = await this.imageService.detachFromMessage(
+        manager,
+        messageId,
+      );
+      const last = await this.messageRepository.findLastPublicByUser(
+        manager,
+        conversationId,
+      );
+      await this.conversationRepository.updateLastMessage(
+        manager,
+        conversationId,
+        { awaitingReply: last?.senderRole === MessageSenderRole.TENANT },
+      );
+      return { conversation, removedImageIds };
+    });
+
+    const [message] = await this.toMessageDtos(
+      await this.messageRepository.findByIds([messageId]),
+    );
+    this.emitWritten(result.conversation, [message], RealtimeAction.UPDATED);
+    if (result.removedImageIds.length > 0) {
+      // Không chờ: hàng đợi lỗi thì cron dọn ảnh tạm vẫn xoá file.
+      this.imageCleanupQueue
+        .addCleanupJob(result.removedImageIds)
+        .catch((error) => {
+          console.error("[ChatService] Failed to enqueue cleanup:", error);
+        });
+    }
+    return message;
+  }
+
+  /** Xoá tin chỉ ở phía `userId`. */
+  private async hide(
+    { id, workspaceId }: Conversation,
+    userId: string,
+    messageId: string,
+    publicOnly: boolean,
+  ): Promise<void> {
+    const [message] = await this.messageRepository.findByIds([messageId]);
+    if (
+      message?.conversationId !== id ||
+      message.type === MessageType.SYSTEM ||
+      (publicOnly && message.visibility !== MessageVisibility.ALL)
+    ) {
+      throw AppError.notFound(t("chat.messageNotFound"));
+    }
+
+    await this.messageRepository.hide(messageId, userId);
+    const room = Rooms.user(userId);
+    this.realtimeService.emit(room, {
+      entity: RealtimeEntity.CHAT_MESSAGE,
+      action: RealtimeAction.DELETED,
+      id: messageId,
+      workspaceId,
+    });
+    this.realtimeService.emit(room, {
+      entity: RealtimeEntity.CONVERSATION,
+      action: RealtimeAction.UPDATED,
+      id,
+      workspaceId,
+    });
+  }
+
   /** Đổi thành viên và ghi tin hệ thống kèm theo; `change` trả về null nghĩa là không có gì đổi. */
   private async changeMembers(
     conversationId: string,
@@ -985,7 +1132,11 @@ export class ChatService {
   }
 
   /** Gọi sau khi commit. `conversation` là trạng thái trước khi ghi. */
-  private emitWritten(conversation: Conversation, messages: MessageDto[]): void {
+  private emitWritten(
+    conversation: Conversation,
+    messages: MessageDto[],
+    action: RealtimeActionType = RealtimeAction.CREATED,
+  ): void {
     const { id, workspaceId, tenantId, lastMessageId } = conversation;
     const workspaceRoom = Rooms.workspaceModule(workspaceId, "chat");
     const allRooms = [workspaceRoom, Rooms.user(tenantId)];
@@ -995,7 +1146,7 @@ export class ChatService {
     for (const message of messages) {
       this.realtimeService.emit(isPublic(message) ? allRooms : workspaceRoom, {
         entity: RealtimeEntity.CHAT_MESSAGE,
-        action: RealtimeAction.CREATED,
+        action,
         id: message.id,
         workspaceId,
         data: message,
@@ -1185,7 +1336,10 @@ export class ChatService {
     const images = await this.imageService.getImagesMap(
       ImageEntityType.MESSAGE,
       messages
-        .filter((message) => message.type === MessageType.IMAGE)
+        .filter(
+          (message) =>
+            message.type === MessageType.IMAGE && !message.recalledAt,
+        )
         .map((message) => message.id),
     );
     const names = await this.findUserNames(
@@ -1212,6 +1366,7 @@ export class ChatService {
           url,
           thumbnailUrl: this.imageService.buildThumbnailUrl(path),
         })),
+        isRecalled: message.recalledAt != null,
         listing:
           message.type === MessageType.LISTING
             ? (message.payload as ListingCardPayload)
@@ -1244,14 +1399,38 @@ export class ChatService {
     return new Map(users.map((user) => [user.id, user.fullName]));
   }
 
-  private async findMessageDtoMap(
+  /** id tin cuối → tin hiện ở dòng xem trước. `viewerId` đã xoá tin cuối thì lấy tin liền trước còn thấy được. */
+  private async findLastMessageMap(
     ids: (string | null)[],
+    viewerId: string,
+    publicOnly: boolean,
   ): Promise<Map<string, MessageDto>> {
     const messages = await this.messageRepository.findByIds(
       ids.filter((id) => id !== null),
     );
-    const dtos = await this.toMessageDtos(messages);
-    return new Map(dtos.map((dto) => [dto.id, dto]));
+    const hiddenIds = await this.messageRepository.findHiddenIds(
+      messages.map((message) => message.id),
+      viewerId,
+    );
+    const shown = await Promise.all(
+      messages.map(async (message) =>
+        hiddenIds.has(message.id)
+          ? this.messageRepository.findPage(message.conversationId, {
+              limit: 1,
+              publicOnly,
+              viewerId,
+            })
+          : [message],
+      ),
+    );
+    const dtos = await this.toMessageDtos(shown.flat());
+    const byId = new Map(dtos.map((dto) => [dto.id, dto]));
+    return new Map(
+      messages.flatMap((message, index) => {
+        const dto = byId.get(shown[index][0]?.id ?? "");
+        return dto ? [[message.id, dto] as const] : [];
+      }),
+    );
   }
 
   private async toTenantConversationDtos(
@@ -1259,8 +1438,10 @@ export class ChatService {
     tenantId: string,
   ): Promise<TenantConversationDto[]> {
     const [lastMessages, unreadCounts] = await Promise.all([
-      this.findMessageDtoMap(
+      this.findLastMessageMap(
         conversations.map((conversation) => conversation.lastPublicMessageId),
+        tenantId,
+        true,
       ),
       this.messageRepository.countUnread(
         conversations.map((conversation) => conversation.id),
@@ -1288,8 +1469,10 @@ export class ChatService {
   ): Promise<WorkspaceConversationDto[]> {
     const ids = conversations.map((conversation) => conversation.id);
     const [lastMessages, unreadCounts, mentionedIds] = await Promise.all([
-      this.findMessageDtoMap(
+      this.findLastMessageMap(
         conversations.map((conversation) => conversation.lastMessageId),
+        userId,
+        false,
       ),
       this.messageRepository.countUnread(ids, userId, false),
       this.conversationRepository.findMentionedIds(ids, userId),

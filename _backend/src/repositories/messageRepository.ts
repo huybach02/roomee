@@ -1,9 +1,12 @@
 import { injectable } from "tsyringe";
 import { EntityManager, Repository } from "typeorm";
 import { ConversationRead } from "../entities/conversationRead.js";
+import { MessageHide } from "../entities/messageHide.js";
+import { MessageMention } from "../entities/messageMention.js";
 import { ListingCardPayload, Message } from "../entities/message.js";
 import { AppDataSource } from "../config/data-source.js";
 import {
+  CHAT_RECALL_WINDOW_MINUTES,
   MessageType,
   MessageVisibility,
   UNREAD_MESSAGE_TYPES,
@@ -15,13 +18,25 @@ export class MessageRepository extends Repository<Message> {
     super(Message, AppDataSource.manager);
   }
 
-  /** Tin mới nhất trước; `before` là `seq` nhỏ nhất đang có ở trang trước. */
+  /** Tin mới nhất trước, bỏ các tin `viewerId` đã xoá; `before` là `seq` nhỏ nhất đang có ở trang trước. */
   public async findPage(
     conversationId: string,
-    options: { before?: string; limit: number; publicOnly: boolean },
+    options: {
+      before?: string;
+      limit: number;
+      publicOnly: boolean;
+      viewerId: string;
+    },
   ): Promise<Message[]> {
     const qb = this.createQueryBuilder("message")
+      .leftJoin(
+        MessageHide,
+        "hide",
+        "hide.messageId = message.id AND hide.userId = :viewerId",
+        { viewerId: options.viewerId },
+      )
       .where("message.conversationId = :conversationId", { conversationId })
+      .andWhere("hide.messageId IS NULL")
       .orderBy("message.seq", "DESC")
       .limit(options.limit);
 
@@ -60,7 +75,8 @@ export class MessageRepository extends Repository<Message> {
       .createQueryBuilder(Message, "message")
       .where("message.id = :id", { id })
       .andWhere("message.conversationId = :conversationId", { conversationId })
-      .andWhere("message.type != :system", { system: MessageType.SYSTEM });
+      .andWhere("message.type != :system", { system: MessageType.SYSTEM })
+      .andWhere("message.recalledAt IS NULL");
 
     if (publicOnly) {
       qb.andWhere("message.visibility = :visibility", {
@@ -69,6 +85,70 @@ export class MessageRepository extends Repository<Message> {
     }
 
     return qb.getExists();
+  }
+
+  /**
+   * Xoá hẳn nội dung và đánh dấu đã thu hồi; false nếu đã quá hạn.
+   * So giờ ở DB vì `createdAt` cũng do DB ghi.
+   */
+  public async recall(manager: EntityManager, id: string): Promise<boolean> {
+    const result = await manager
+      .createQueryBuilder()
+      .update(Message)
+      .set({ recalledAt: () => "NOW()", content: null, replyToId: null })
+      .where("id = :id", { id })
+      .andWhere(
+        `"createdAt" > NOW() - INTERVAL '${CHAT_RECALL_WINDOW_MINUTES} minutes'`,
+      )
+      .execute();
+    if (result.affected !== 1) return false;
+
+    await manager.delete(MessageMention, { messageId: id });
+    return true;
+  }
+
+  /** Tin gần nhất do người dùng gửi mà người thuê thấy được, không tính tin đã thu hồi. */
+  public async findLastPublicByUser(
+    manager: EntityManager,
+    conversationId: string,
+  ): Promise<Message | null> {
+    return manager
+      .createQueryBuilder(Message, "message")
+      .where("message.conversationId = :conversationId", { conversationId })
+      .andWhere("message.type != :system", { system: MessageType.SYSTEM })
+      .andWhere("message.visibility = :visibility", {
+        visibility: MessageVisibility.ALL,
+      })
+      .andWhere("message.recalledAt IS NULL")
+      .orderBy("message.seq", "DESC")
+      .limit(1)
+      .getOne();
+  }
+
+  /** Xoá tin ở phía `userId`; gọi lại nhiều lần cũng không lỗi. */
+  public async hide(id: string, userId: string): Promise<void> {
+    await this.manager
+      .createQueryBuilder()
+      .insert()
+      .into(MessageHide)
+      .values({ messageId: id, userId, createdBy: userId, updatedBy: userId })
+      .orIgnore()
+      .execute();
+  }
+
+  /** Các tin (trong `ids`) mà `userId` đã xoá ở phía mình. */
+  public async findHiddenIds(
+    ids: string[],
+    userId: string,
+  ): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+
+    const hides = await this.manager
+      .createQueryBuilder(MessageHide, "hide")
+      .where("hide.messageId IN (:...ids)", { ids })
+      .andWhere("hide.userId = :userId", { userId })
+      .getMany();
+    return new Set(hides.map((hide) => hide.messageId));
   }
 
   /** Cuộc trò chuyện chứa tin người thuê đã gửi với `clientId`. */
@@ -171,6 +251,7 @@ export class MessageRepository extends Repository<Message> {
         conversationIds,
       })
       .andWhere("message.type IN (:...types)", { types: UNREAD_MESSAGE_TYPES })
+      .andWhere("message.recalledAt IS NULL")
       .andWhere("message.seq > COALESCE(read.lastReadSeq, 0)")
       .groupBy("message.conversationId");
 

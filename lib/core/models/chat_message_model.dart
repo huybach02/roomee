@@ -110,6 +110,9 @@ class ChatMessageModel {
 
   /// Chỉ phía khu trọ thấy.
   final bool isInternal;
+
+  /// Đã thu hồi: không còn nội dung và ảnh.
+  final bool isRecalled;
   final ChatSenderRole senderRole;
   final String? senderId;
   final String? senderName;
@@ -131,6 +134,7 @@ class ChatMessageModel {
     required this.conversationId,
     this.type = ChatMessageType.text,
     this.isInternal = false,
+    this.isRecalled = false,
     required this.senderRole,
     this.senderId,
     this.senderName,
@@ -156,6 +160,7 @@ class ChatMessageModel {
       conversationId: json['conversationId']?.toString() ?? '',
       type: ChatMessageType.fromValue(json['type'] as String?),
       isInternal: json['visibility'] == 'internal',
+      isRecalled: json['isRecalled'] == true,
       senderRole: ChatSenderRole.fromValue(json['senderRole'] as String?),
       senderId: sender?['id'] as String?,
       senderName: sender?['name'] as String?,
@@ -183,6 +188,28 @@ class ChatMessageModel {
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
     );
   }
+
+  /// Thay phần trích, dùng khi tin gốc vừa bị thu hồi.
+  ChatMessageModel withReplyTo(ChatMessageModel replyTo) => ChatMessageModel(
+    id: id,
+    seq: seq,
+    conversationId: conversationId,
+    type: type,
+    isInternal: isInternal,
+    isRecalled: isRecalled,
+    senderRole: senderRole,
+    senderId: senderId,
+    senderName: senderName,
+    content: content,
+    mentions: mentions,
+    images: images,
+    listing: listing,
+    systemEvent: systemEvent,
+    systemTargetName: systemTargetName,
+    clientId: clientId,
+    replyTo: replyTo,
+    createdAt: createdAt,
+  );
 }
 
 class SendMessageResult {

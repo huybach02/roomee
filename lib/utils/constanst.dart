@@ -12,6 +12,9 @@ const int chatMessagesPageSize = 30;
 /// Số tin mỗi lần tải khi tìm tin cũ, bằng giới hạn của server.
 const int chatFindPageSize = 100;
 
+/// Hạn thu hồi tin nhắn, khớp với server.
+const Duration chatRecallWindow = Duration(minutes: 15);
+
 /// Số ảnh tối đa trong một tin nhắn.
 const int chatImagesMax = 10;
 const int maxServiceFeesPerWorkspace = 50;

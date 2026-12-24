@@ -8,12 +8,15 @@ import 'package:roomee/core/localization/app_localizations.dart';
 enum MessageAction {
   reply('chatActionReply', Icons.reply_rounded),
   copy('chatActionCopy', Icons.copy_rounded),
-  download('chatActionDownload', Icons.download_rounded);
+  download('chatActionDownload', Icons.download_rounded),
+  recall('chatActionRecall', Icons.undo_rounded, isDanger: true),
+  hide('chatActionDelete', Icons.delete_outline_rounded, isDanger: true);
 
   final String labelKey;
   final IconData icon;
+  final bool isDanger;
 
-  const MessageAction(this.labelKey, this.icon);
+  const MessageAction(this.labelKey, this.icon, {this.isDanger = false});
 }
 
 /// Menu mở khi nhấn giữ một tin: tin được giữ nguyên chỗ, xung quanh tối đi,
@@ -65,6 +68,7 @@ class MessageActionMenu extends StatelessWidget {
   }
 
   Widget _buildCell(BuildContext context, MessageAction action) {
+    final color = action.isDanger ? DefaultColors.danger : null;
     return InkWell(
       onTap: () => Navigator.of(context).pop(action),
       borderRadius: BorderRadius.circular(12),
@@ -75,15 +79,15 @@ class MessageActionMenu extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(action.icon, color: DefaultColors.primary),
+              Icon(action.icon, color: color ?? DefaultColors.primary),
               const SizedBox(height: 6),
               Text(
                 t(action.labelKey),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: FontSizes.small,
-                  color: DefaultColors.textPrimary,
+                  color: color ?? DefaultColors.textPrimary,
                 ),
               ),
             ],

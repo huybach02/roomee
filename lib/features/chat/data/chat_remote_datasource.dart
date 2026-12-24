@@ -82,6 +82,29 @@ class ChatRemoteDataSource extends BaseService {
     );
   }
 
+  Future<ApiResponse<ChatMessageModel>> recallMessage(
+    String conversationId,
+    String messageId, {
+    String? workspaceId,
+  }) {
+    return postData<ChatMessageModel>(
+      '${_conversationPath(conversationId, workspaceId)}/messages/$messageId/recall',
+      fromJsonT: (json) =>
+          ChatMessageModel.fromJson(json as Map<String, dynamic>),
+    );
+  }
+
+  Future<ApiResponse<void>> hideMessage(
+    String conversationId,
+    String messageId, {
+    String? workspaceId,
+  }) {
+    return deleteData<void>(
+      '${_conversationPath(conversationId, workspaceId)}/messages',
+      id: messageId,
+    );
+  }
+
   Future<ApiResponse<void>> markRead(
     String conversationId,
     int seq, {

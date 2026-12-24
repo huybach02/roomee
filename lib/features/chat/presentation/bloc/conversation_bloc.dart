@@ -62,6 +62,30 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     on<ConversationFindCancelledEvent>(
       (event, emit) => emit(state.copyWith(findingId: () => null)),
     );
+    on<ConversationRecallEvent>(
+      (event, emit) => _runMessageAction(emit, (conversationId) async {
+        final message = await _repository.recallMessage(
+          conversationId,
+          event.messageId,
+          workspaceId: _workspaceId,
+        );
+        return (ConversationState state) => state.applyUpdate(message);
+      }),
+    );
+    on<ConversationHideMessageEvent>(
+      (event, emit) => _runMessageAction(emit, (conversationId) async {
+        await _repository.hideMessage(
+          conversationId,
+          event.messageId,
+          workspaceId: _workspaceId,
+        );
+        return (ConversationState state) =>
+            state.removeMessage(event.messageId);
+      }),
+    );
+    on<ConversationMessageHiddenEvent>(
+      (event, emit) => emit(state.removeMessage(event.messageId)),
+    );
     on<ConversationSeenEvent>(_onSeen);
     on<ConversationMessageReceivedEvent>(_onMessageReceived);
     on<ConversationHeaderRefreshEvent>(_onHeaderRefresh);
@@ -87,11 +111,18 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       _messageSub = realtimeClient.on(RealtimeEntity.chatMessage).listen((
         event,
       ) {
+        if (isClosed) return;
+        final id = event.id;
+        if (event.action == RealtimeAction.deleted && id != null) {
+          add(ConversationMessageHiddenEvent(id));
+          return;
+        }
         final data = event.data;
-        if (isClosed || data is! Map) return;
+        if (data is! Map) return;
         add(
           ConversationMessageReceivedEvent(
             ChatMessageModel.fromJson(Map<String, dynamic>.from(data)),
+            isUpdate: event.action == RealtimeAction.updated,
           ),
         );
       });
@@ -233,14 +264,16 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     ConversationFindMessageEvent event,
     Emitter<ConversationState> emit,
   ) async {
-    final id = event.messageId;
+    final id = event.message.id;
     final conversationId = state.conversationId;
     if (conversationId == null || state.findingId == id) return;
 
     emit(state.copyWith(findingId: () => id, actionError: () => null));
     String? error;
     try {
-      while (!state.hasReachedMax && !state.messages.any((m) => m.id == id)) {
+      // Đã tải qua vị trí của tin mà không thấy nghĩa là mình đã xoá tin đó.
+      while (!state.hasReachedMax &&
+          state.messages.last.seq > event.message.seq) {
         final oldestSeq = state.messages.last.seq;
         final messages = await _fetchMessages(
           conversationId,
@@ -255,6 +288,9 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
               .mergeMessages(messages)
               .copyWith(hasReachedMax: messages.length < chatFindPageSize),
         );
+      }
+      if (!state.messages.any((m) => m.id == id)) {
+        error = t('chatOriginalDeleted');
       }
     } catch (e) {
       error = e is ApiException ? e.message : t('errors.unexpected');
@@ -341,12 +377,41 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     emit(state.copyWith(isSubmitting: false, actionError: () => error));
   }
 
+  Future<void> _runMessageAction(
+    Emitter<ConversationState> emit,
+    Future<ConversationState Function(ConversationState)> Function(
+      String conversationId,
+    )
+    action,
+  ) async {
+    final conversationId = state.conversationId;
+    if (conversationId == null || state.isSubmitting) return;
+
+    emit(state.copyWith(isSubmitting: true, actionError: () => null));
+    try {
+      final apply = await action(conversationId);
+      emit(apply(state).copyWith(isSubmitting: false));
+    } catch (e) {
+      emit(
+        state.copyWith(
+          isSubmitting: false,
+          actionError: () =>
+              e is ApiException ? e.message : t('errors.unexpected'),
+        ),
+      );
+    }
+  }
+
   void _onMessageReceived(
     ConversationMessageReceivedEvent event,
     Emitter<ConversationState> emit,
   ) {
     if (event.message.conversationId != state.conversationId) return;
-    emit(state.mergeMessages([event.message]));
+    emit(
+      event.isUpdate
+          ? state.applyUpdate(event.message)
+          : state.mergeMessages([event.message]),
+    );
   }
 
   Future<void> _onSend(

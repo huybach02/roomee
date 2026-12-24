@@ -7,6 +7,8 @@ import { NotificationWorker } from "./notification/notificationWorker.js";
 import { NotificationQueue } from "./notification/notificationQueue.js";
 import { ChatWorker } from "./chat/chatWorker.js";
 import { ChatQueue } from "./chat/chatQueue.js";
+import { ImageCleanupWorker } from "./image/imageCleanupWorker.js";
+import { ImageCleanupQueue } from "./image/imageCleanupQueue.js";
 
 /**
  * Khởi động toàn bộ Worker xử lý hàng đợi trong hệ thống
@@ -20,6 +22,8 @@ export function startQueueWorkers(): void {
   notificationWorker.start();
   const chatWorker = container.resolve(ChatWorker);
   chatWorker.start();
+  const imageCleanupWorker = container.resolve(ImageCleanupWorker);
+  imageCleanupWorker.start();
   console.log("🚀 All Queue Workers started.");
 }
 
@@ -35,6 +39,8 @@ export async function stopQueueWorkers(): Promise<void> {
   await notificationWorker.stop();
   const chatWorker = container.resolve(ChatWorker);
   await chatWorker.stop();
+  const imageCleanupWorker = container.resolve(ImageCleanupWorker);
+  await imageCleanupWorker.stop();
   console.log("🛑 All Queue Workers stopped gracefully.");
 }
 
@@ -66,5 +72,11 @@ export async function closeAllQueues(): Promise<void> {
     await chatQueue.close();
   } catch (err) {
     console.warn("[Queue] Error closing ChatQueue:", err);
+  }
+  try {
+    const imageCleanupQueue = container.resolve(ImageCleanupQueue);
+    await imageCleanupQueue.close();
+  } catch (err) {
+    console.warn("[Queue] Error closing ImageCleanupQueue:", err);
   }
 }

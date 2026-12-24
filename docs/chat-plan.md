@@ -42,7 +42,7 @@
 | Không làm | Ghi chú |
 |---|---|
 | Hậu tố phòng trong tên conversation ("Nguyễn Văn A - Phòng 1A") | Chưa có module hợp đồng. `users.hasContract` chỉ là boolean, không gắn phòng hay workspace |
-| Sửa, thu hồi tin nhắn | Để sau |
+| Sửa tin nhắn | Để sau |
 | Gửi file | Để sau. Gửi ảnh và chọn emoji đã làm |
 | Tắt thông báo theo conversation / chỉ nhận khi bị mention | Để sau |
 | Chat nội bộ (chủ trọ ↔ nhân sự, nhân sự ↔ nhân sự) | Tính năng riêng. Khi làm thì thêm cột `type` bằng migration, không cần chuẩn bị trước |
@@ -73,6 +73,8 @@
 | D17 | Workspace bị xoá mềm: phía người thuê chỉ đọc, banner "Khu trọ đã ngưng hoạt động". Backend chặn gửi bằng `409` | Giữ lịch sử cho người thuê |
 | D18 | Tab Nhắn tin phía khu trọ: mỗi card workspace kèm `lastMessage` (tin cuối phía khu trọ) + thời gian. Backend sắp `attention DESC → tin cuối DESC → tên ASC`. Mobile có ô tìm theo tên/mã (bỏ dấu, từ 5 khu trọ) và chip lọc nhanh (từ 2 khu trọ), lọc tại client. Số đỏ trên card là `attention`, cộng lại khớp badge tab Nhắn tin | Chủ trọ thấy ngay khu trọ mới có tin; danh sách sạch, không rối |
 | D19 | **Ghi chú nội bộ** = tin `text` / `image` có `visibility = internal`, gửi bằng cờ `isInternal` (chỉ API phía khu trọ). Quyền viết như quyền trả lời. Không push, không đổi `awaitingReply`, không thêm thành viên; mention chỉ tạo thông báo `chat.mention`, không giao việc | Người thuê không được thấy nội dung lẫn dấu hiệu có ghi chú |
+| D20 | **Thu hồi**: chỉ người gửi, tin `text` / `image`, trong 15 phút theo giờ DB. Đặt `recalledAt`, xoá hẳn `content`, ảnh, mention, phần trích; tính lại `awaitingReply`; không tính là chưa đọc, không trả lời được. File ảnh xoá qua `ImageCleanupQueue`, lỗi thì thử lại, hết lượt thì cron dọn ảnh tạm xoá tiếp | Thường do gửi nhầm giấy tờ hoặc thông tin riêng |
+| D21 | **Xoá** chỉ ở phía người xoá (bảng `message_hides`), không giới hạn thời gian | Giữ bằng chứng thoả thuận cho phía còn lại |
 
 ---
 
@@ -232,6 +234,7 @@ Index:
 | `payload` | jsonb, nullable | `listing`: `{ listingId, title, rentPrice, coverImageUrl, area }`. `system`: `{ event, targetUserId }` |
 | `clientId` | uuid, nullable | D14 |
 | `replyToId` | uuid, nullable | FK `messages` `ON DELETE SET NULL`. Tin được trả lời: cùng conversation, không phải tin hệ thống, sai thì 400. Tin công khai chỉ trích được tin công khai |
+| `recalledAt` | timestamptz, nullable | D20. Khác `NULL` thì tin không còn nội dung |
 
 Index:
 
@@ -779,7 +782,7 @@ Card Nhà trọ A của Minh (chỉ xem) sau bước 8: Tổng 1, Chờ phản h
 | Hạng mục | Điểm nối sẵn có |
 |---|---|
 | Hậu tố "Phòng 1A" | Thêm join hợp đồng khi dựng `WorkspaceConversationDto.tenant`. Không sửa dữ liệu chat |
-| Sửa / thu hồi tin | Thêm `editedAt`, `deletedAt` cho `messages` + event `chat_message` / `updated` |
+| Sửa tin | Thêm `editedAt` cho `messages` + event `chat_message` / `updated` (đã dùng cho thu hồi) |
 | Tắt thông báo theo conversation | Cột `mutedAt` trong `conversation_reads` (hoặc bảng riêng), worker lọc khi tìm người nhận |
 | Chat nội bộ | Thêm `conversations.type`, cho `workspaceId` / `tenantId` nullable bằng migration, unique chỉ áp cho `type = tenant_workspace` |
 

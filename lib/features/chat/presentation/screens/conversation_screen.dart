@@ -34,6 +34,7 @@ import 'package:roomee/features/chat/presentation/widgets/reply_quote.dart';
 import 'package:roomee/features/chat/presentation/widgets/system_message_tile.dart';
 import 'package:roomee/features/chat/presentation/widgets/workspace_composer.dart';
 import 'package:roomee/features/home/data/home_listing_repository.dart';
+import 'package:roomee/utils/constanst.dart';
 import 'package:roomee/utils/function_helper.dart';
 
 class ConversationScreen extends StatefulWidget {
@@ -130,7 +131,7 @@ class _ConversationScreenState extends State<ConversationScreen>
         content,
         mentions: mentions,
         images: images,
-        replyTo: isInternal ? _notingTo : _replyingTo,
+        replyTo: _replyTarget(_bloc.state, isNote: isInternal),
         isInternal: isInternal,
       ),
     );
@@ -140,6 +141,17 @@ class _ConversationScreenState extends State<ConversationScreen>
 
   void _setReplyTarget(ChatMessageModel? message, {required bool isNote}) {
     setState(() => isNote ? _notingTo = message : _replyingTo = message);
+  }
+
+  /// Tin đang được trích; bị thu hồi hoặc xoá trong lúc soạn thì bỏ trích.
+  ChatMessageModel? _replyTarget(
+    ConversationState state, {
+    required bool isNote,
+  }) {
+    final id = (isNote ? _notingTo : _replyingTo)?.id;
+    return state.messages
+        .where((m) => m.id == id && !m.isRecalled)
+        .firstOrNull;
   }
 
   /// Trích một ghi chú thì chỉ viết được ghi chú.
@@ -179,13 +191,13 @@ class _ConversationScreenState extends State<ConversationScreen>
       senderName: _quoteName(replyTo, state),
       onTap: () {
         _jumpTargetId = replyTo.id;
-        _bloc.add(ConversationFindMessageEvent(replyTo.id));
+        _bloc.add(ConversationFindMessageEvent(replyTo));
       },
     );
   }
 
   Widget? _buildReplyingQuote(ConversationState state, {bool isNote = false}) {
-    final message = isNote ? _notingTo : _replyingTo;
+    final message = _replyTarget(state, isNote: isNote);
     if (message == null) return null;
     return ReplyQuote(
       message: message,
@@ -196,26 +208,31 @@ class _ConversationScreenState extends State<ConversationScreen>
 
   /// null khi người đang xem không gửi tin được.
   VoidCallback? _replyAction(ChatMessageModel message, ConversationState state) {
-    final detail = state.detail;
-    final canSend = detail == null
-        ? state.workspace?.isDeleted == false
-        : _canSendAsWorkspace(detail);
-    return canSend ? () => _reply(message) : null;
+    if (message.isRecalled || !_canSend(state)) return null;
+    return () => _reply(message);
   }
 
-  /// null khi không có gì để làm với tin này.
-  void Function(Rect rect, Widget bubble)? _menuAction(
+  bool _canSend(ConversationState state) {
+    final detail = state.detail;
+    return detail == null
+        ? state.workspace?.isDeleted == false
+        : _canSendAsWorkspace(detail);
+  }
+
+  void Function(Rect rect, Widget bubble) _menuAction(
     ChatMessageModel message,
     ConversationState state, {
     required bool isMine,
   }) {
-    final onReply = _replyAction(message, state);
-    final actions = [
-      if (onReply != null) MessageAction.reply,
+    // Tính lúc mở menu, vì hạn thu hồi trôi qua mà màn hình không vẽ lại.
+    List<MessageAction> actions() => [
+      if (_replyAction(message, state) != null) MessageAction.reply,
       if (message.content != null) MessageAction.copy,
       if (message.images.isNotEmpty) MessageAction.download,
+      if (isMine && _canSend(state) && _isRecallable(message))
+        MessageAction.recall,
+      MessageAction.hide,
     ];
-    if (actions.isEmpty) return null;
 
     return (rect, bubble) async {
       final action = await MessageActionMenu.show(
@@ -223,7 +240,7 @@ class _ConversationScreenState extends State<ConversationScreen>
         bubble: bubble,
         rect: rect,
         isMine: isMine,
-        actions: actions,
+        actions: actions(),
       );
       if (!mounted) return;
       _markSeen();
@@ -234,9 +251,48 @@ class _ConversationScreenState extends State<ConversationScreen>
           await _copy(message);
         case MessageAction.download:
           await _download(message);
+        case MessageAction.recall:
+          await _confirmAndAdd(
+            ConversationRecallEvent(message.id),
+            title: 'chatRecallTitle',
+            message: 'chatRecallConfirm',
+            confirmText: 'chatActionRecall',
+          );
+        case MessageAction.hide:
+          await _confirmAndAdd(
+            ConversationHideMessageEvent(message.id),
+            title: 'chatDeleteTitle',
+            message: 'chatDeleteConfirm',
+            confirmText: 'chatActionDelete',
+          );
         case null:
       }
     };
+  }
+
+  /// Chỉ để ẩn bớt lựa chọn, server mới là nơi quyết định theo giờ của server.
+  bool _isRecallable(ChatMessageModel message) {
+    final createdAt = message.createdAt;
+    return !message.isRecalled &&
+        message.type != ChatMessageType.listing &&
+        createdAt != null &&
+        DateTime.now().difference(createdAt) < chatRecallWindow;
+  }
+
+  Future<void> _confirmAndAdd(
+    ConversationEvent event, {
+    required String title,
+    required String message,
+    required String confirmText,
+  }) async {
+    final confirmed = await AppConfirmDialog.show(
+      context,
+      title: t(title),
+      message: t(message),
+      confirmText: t(confirmText),
+      isDanger: true,
+    );
+    if (confirmed == true && mounted) _bloc.add(event);
   }
 
   Future<void> _copy(ChatMessageModel message) async {
@@ -415,6 +471,7 @@ class _ConversationScreenState extends State<ConversationScreen>
           ? null
           : ChatFormatter.senderName(message, workspace.name),
       isOwner: message.senderRole == ChatSenderRole.landlord,
+      isRecalled: message.isRecalled,
       avatar: isMine ? null : _buildAvatar(workspace, 32),
       caption: FunctionHelper.formatTimeOrDate(
         message.createdAt,
@@ -458,6 +515,7 @@ class _ConversationScreenState extends State<ConversationScreen>
           : ChatFormatter.senderName(message, detail.workspace.name),
       isOwner: !isMine && message.senderRole == ChatSenderRole.landlord,
       isInternal: message.isInternal,
+      isRecalled: message.isRecalled,
       avatar: isMine
           ? null
           : isTenant

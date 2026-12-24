@@ -201,6 +201,9 @@
     "memberNotFound": "Người này không tham gia cuộc trò chuyện.",
     "invalidMention": "Bạn không thể nhắc người này trong cuộc trò chuyện.",
     "invalidReply": "Bạn không thể trả lời tin nhắn này.",
+    "messageNotFound": "Không tìm thấy tin nhắn.",
+    "cannotRecall": "Bạn chỉ thu hồi được tin nhắn của mình.",
+    "recallExpired": "Đã quá {minutes} phút nên không thể thu hồi tin nhắn.",
     "unnamedTenant": "Người thuê"
   },
   "notification": {

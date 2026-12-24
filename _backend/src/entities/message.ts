@@ -94,6 +94,10 @@ export class Message extends Mixin(AuditableTrait) {
   @Column({ type: "uuid", nullable: true })
   clientId: string | null;
 
+  /** Khác null là đã thu hồi: nội dung, ảnh và phần trích đã bị xoá hẳn. */
+  @Column({ type: "timestamptz", nullable: true })
+  recalledAt: Date | null;
+
   /** Tin được trả lời, trong cùng cuộc trò chuyện. Tin công khai chỉ trả lời tin công khai. */
   @Column({ type: "uuid", nullable: true })
   replyToId: string | null;

@@ -32,6 +32,10 @@ export const chatConversationParamSchema = z.object({
   id: ruleValidates.uuidRule(),
 });
 
+export const chatMessageParamSchema = chatConversationParamSchema.extend({
+  messageId: ruleValidates.uuidRule(),
+});
+
 export const chatListingParamSchema = z.object({
   listingId: ruleValidates.uuidRule(),
 });
@@ -43,6 +47,11 @@ export const workspaceParamSchema = z.object({
 export const workspaceConversationParamSchema = workspaceParamSchema.extend({
   id: ruleValidates.uuidRule(),
 });
+
+export const workspaceMessageParamSchema =
+  workspaceConversationParamSchema.extend({
+    messageId: ruleValidates.uuidRule(),
+  });
 
 export const conversationMemberParamSchema =
   workspaceConversationParamSchema.extend({

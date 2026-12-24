@@ -47,6 +47,17 @@ export class ConversationRoutes {
       this.conversationController.sendMessage,
     );
     this.router.post(
+      "/:id/messages/:messageId/recall",
+      requirePermission("chat.reply"),
+      this.conversationController.recallMessage,
+    );
+    // Chỉ xoá ở phía người gọi.
+    this.router.delete(
+      "/:id/messages/:messageId",
+      requirePermission("chat.view"),
+      this.conversationController.hideMessage,
+    );
+    this.router.post(
       "/:id/join",
       requirePermission("chat.reply"),
       this.conversationController.join,

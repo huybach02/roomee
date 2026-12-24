@@ -4,6 +4,7 @@ import { ChatService } from "./chatService.js";
 import {
   chatConversationParamSchema,
   chatListingParamSchema,
+  chatMessageParamSchema,
   MarkReadDto,
   messageQuerySchema,
   parseInput,
@@ -115,6 +116,42 @@ export class ChatController {
         req.body as SendTenantMessageDto,
       );
       CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public recallMessage = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { id, messageId } = parseInput(chatMessageParamSchema, req.params);
+      const result = await this.chatService.recallTenantMessage(
+        req.user?.sub as string,
+        id,
+        messageId,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public hideMessage = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { id, messageId } = parseInput(chatMessageParamSchema, req.params);
+      await this.chatService.hideTenantMessage(
+        req.user?.sub as string,
+        id,
+        messageId,
+      );
+      CustomResponse.success(res, null, t("common.success"));
     } catch (error) {
       next(error);
     }

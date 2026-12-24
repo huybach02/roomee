@@ -73,6 +73,16 @@ class _FakeRealtimeClient implements IRealtimeClient {
     ),
   );
 
+  void emitChange(String action, String id, [Map<String, dynamic>? data]) =>
+      _events.add(
+        RealtimeEvent(
+          entity: RealtimeEntity.chatMessage,
+          action: action,
+          id: id,
+          data: data,
+        ),
+      );
+
   void emitConversation(String id) => _events.add(
     RealtimeEvent(
       entity: RealtimeEntity.conversation,
@@ -105,17 +115,20 @@ ChatMessageModel _message(
   String? clientId,
   ChatMessageModel? replyTo,
   bool isInternal = false,
+  bool isRecalled = false,
+  DateTime? createdAt,
 }) => ChatMessageModel(
   id: 'm-$seq',
   seq: seq,
   conversationId: 'c-1',
   senderRole: role,
   senderName: 'Lan',
-  content: content ?? 'Tin $seq',
+  content: isRecalled ? null : content ?? 'Tin $seq',
+  isRecalled: isRecalled,
   clientId: clientId,
   replyTo: replyTo,
   isInternal: isInternal,
-  createdAt: DateTime.now(),
+  createdAt: createdAt ?? DateTime.now(),
 );
 
 typedef _Sent = ({
@@ -271,6 +284,32 @@ class _FakeChatRepository implements IChatRepository {
     replyToId: replyToId,
     isInternal: false,
   ));
+
+  @override
+  Future<ChatMessageModel> recallMessage(
+    String conversationId,
+    String messageId, {
+    String? workspaceId,
+  }) async {
+    actions.add('recall $messageId');
+    if (actionError != null) throw actionError!;
+    final index = stored.indexWhere((m) => m.id == messageId);
+    return stored[index] = _message(
+      stored[index].seq,
+      role: stored[index].senderRole,
+      isRecalled: true,
+    );
+  }
+
+  @override
+  Future<void> hideMessage(
+    String conversationId,
+    String messageId, {
+    String? workspaceId,
+  }) async {
+    actions.add('hide $messageId');
+    stored.removeWhere((m) => m.id == messageId);
+  }
 
   @override
   Future<void> markRead(
@@ -642,6 +681,57 @@ void main() {
       expect(bloc.state.messages.first.senderName, 'Lan');
     });
 
+    test('realtime: thu hồi và xoá không chèn tin chưa tải', () async {
+      final quoted = _message(20);
+      repo = _FakeChatRepository(
+        stored: [
+          ...List.generate(39, (i) => _message(i + 1)),
+          _message(40, replyTo: quoted),
+        ],
+      );
+      final bloc = await open();
+      expect(seqs(bloc).last, 11);
+      Map<String, dynamic> recalled(int seq) => {
+        'id': 'm-$seq',
+        'seq': '$seq',
+        'conversationId': 'c-1',
+        'type': 'text',
+        'senderRole': 'staff',
+        'isRecalled': true,
+      };
+
+      realtime.emitChange('updated', 'm-20', recalled(20));
+      realtime.emitChange('updated', 'm-5', recalled(5));
+      realtime.emitChange('deleted', 'm-39');
+      await _settle();
+      expect(seqs(bloc).last, 11);
+      expect(seqs(bloc), isNot(contains(39)));
+      final messages = bloc.state.messages;
+      expect(messages.firstWhere((m) => m.seq == 20).isRecalled, isTrue);
+      expect(messages.first.replyTo!.isRecalled, isTrue);
+      expect(messages.first.replyTo!.content, isNull);
+    });
+
+    test('tin gốc bị thu hồi khi tin trả lời đang gửi lỗi: gửi lại không kèm trích', () async {
+      repo = _FakeChatRepository(stored: [_message(1)])
+        ..sendError = const NoInternetException();
+      final bloc = await open();
+      bloc.add(ConversationSendEvent('Vâng', replyTo: _message(1)));
+      await _settle();
+      realtime.emitChange('updated', 'm-1', {
+        'id': 'm-1',
+        'seq': '1',
+        'conversationId': 'c-1',
+        'senderRole': 'staff',
+        'isRecalled': true,
+      });
+      await _settle();
+      repo.sendError = null;
+      bloc.add(ConversationRetryEvent(bloc.state.pending.single.clientId));
+      await _settle();
+      expect(repo.sent.map((s) => s.replyToId), ['m-1', null]);
+    });
+
     test('nối lại: gộp tin lỡ; lỡ quá một trang thì tải lại từ đầu', () async {
       repo = _FakeChatRepository(stored: [_message(1)]);
       final bloc = await open();
@@ -936,6 +1026,122 @@ void main() {
       repo.sendGate!.complete();
       await tester.pumpAndSettle();
       expect(repo.sent.single.replyToId, 'm-2');
+    });
+
+    group('thu hồi và xoá', () {
+      final menu = find.byType(MessageActionMenu);
+      Finder inMenu(String key) =>
+          find.descendant(of: menu, matching: find.text(t(key)));
+      Future<void> press(WidgetTester tester, String text) async {
+        await tester.longPress(find.text(text, findRichText: true));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> choose(WidgetTester tester, String key) async {
+        await tester.tap(inMenu(key));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(t(key)).last);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('chỉ thu hồi được tin của mình trong 15 phút', (
+        tester,
+      ) async {
+        ChatMessageModel mine(int seq, int minutes) => _message(
+          seq,
+          role: ChatSenderRole.tenant,
+          createdAt: DateTime.now().subtract(Duration(minutes: minutes)),
+        );
+        await pumpChat(
+          tester,
+          _FakeChatRepository(stored: [mine(1, 16), mine(2, 14), _message(3)]),
+        );
+        for (final (text, allowed) in [
+          ('Tin 1', false),
+          ('Tin 2', true),
+          ('Tin 3', false),
+        ]) {
+          await press(tester, text);
+          expect(
+            inMenu('chatActionRecall'),
+            allowed ? findsOneWidget : findsNothing,
+          );
+          expect(inMenu('chatActionDelete'), findsOneWidget);
+          await tester.tapAt(const Offset(5, 5));
+          await tester.pumpAndSettle();
+        }
+      });
+
+      testWidgets('thu hồi: mất nội dung ở tin, ở khung trích, chỉ còn xoá', (
+        tester,
+      ) async {
+        final original = _message(1, role: ChatSenderRole.tenant);
+        final repo = _FakeChatRepository(
+          stored: [
+            original,
+            _message(2, content: 'Vâng', replyTo: original),
+          ],
+        );
+        await pumpChat(tester, repo);
+        expect(find.text('Tin 1', findRichText: true), findsNWidgets(2));
+
+        await press(tester, 'Vâng');
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+        await tester.longPress(
+          find.text('Tin 1', findRichText: true).last,
+        );
+        await tester.pumpAndSettle();
+        await choose(tester, 'chatActionRecall');
+        expect(repo.actions, ['recall m-1']);
+        expect(find.text('Tin 1', findRichText: true), findsNothing);
+        expect(find.text(t('chatRecalled')), findsNWidgets(2));
+
+        await tester.longPress(find.text(t('chatRecalled')).last);
+        await tester.pumpAndSettle();
+        expect(inMenu('chatActionDelete'), findsOneWidget);
+        expect(inMenu('chatActionReply'), findsNothing);
+        expect(inMenu('chatActionCopy'), findsNothing);
+        expect(inMenu('chatActionRecall'), findsNothing);
+      });
+
+      testWidgets('server báo quá hạn thì giữ nguyên tin', (tester) async {
+        final repo =
+            _FakeChatRepository(
+                stored: [_message(1, role: ChatSenderRole.tenant)],
+              )
+              ..actionError = const ServerException(
+                message: 'Quá 15 phút',
+                statusCode: 409,
+              );
+        await pumpChat(tester, repo);
+        await press(tester, 'Tin 1');
+        await choose(tester, 'chatActionRecall');
+        expect(find.text('Quá 15 phút'), findsOneWidget);
+        expect(find.text('Tin 1', findRichText: true), findsOneWidget);
+      });
+
+      testWidgets('xoá phía mình; chạm khung trích của tin đã xoá thì báo', (
+        tester,
+      ) async {
+        final original = _message(1);
+        final repo = _FakeChatRepository(
+          stored: [
+            original,
+            _message(2, content: 'Vâng', replyTo: original),
+          ],
+        );
+        await pumpChat(tester, repo);
+        await tester.longPress(find.text('Tin 1', findRichText: true).last);
+        await tester.pumpAndSettle();
+        await choose(tester, 'chatActionDelete');
+        expect(repo.actions, ['hide m-1']);
+        expect(find.byType(MessageBubble), findsOneWidget);
+
+        await tester.tap(find.byType(ReplyQuote));
+        await tester.pumpAndSettle();
+        expect(find.text(t('chatOriginalDeleted')), findsOneWidget);
+      });
     });
 
     group('menu nhấn giữ', () {

@@ -50,6 +50,15 @@ export class ChatRoutes {
       this.chatController.sendMessage,
     );
     this.router.post(
+      "/conversations/:id/messages/:messageId/recall",
+      this.chatController.recallMessage,
+    );
+    // Chỉ xoá ở phía người gọi.
+    this.router.delete(
+      "/conversations/:id/messages/:messageId",
+      this.chatController.hideMessage,
+    );
+    this.router.post(
       "/conversations/:id/read",
       validate(markReadSchema),
       this.chatController.markRead,

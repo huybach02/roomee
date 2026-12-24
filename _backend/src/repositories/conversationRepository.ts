@@ -46,6 +46,7 @@ export class ConversationRepository extends Repository<Conversation> {
       .andWhere("message.type IN (:...unreadTypes)", {
         unreadTypes: UNREAD_MESSAGE_TYPES,
       })
+      .andWhere("message.recalledAt IS NULL")
       .andWhere("message.seq > COALESCE(read.lastReadSeq, 0)");
 
     if (publicOnly) {

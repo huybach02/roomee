@@ -105,6 +105,8 @@ export enum ConversationJoinedVia {
 }
 
 export const CHAT_MESSAGE_MAX_LENGTH = 2000;
+/** Quá thời gian này kể từ lúc gửi thì không thu hồi được. */
+export const CHAT_RECALL_WINDOW_MINUTES = 15;
 /** Loại tin tính vào số tin chưa đọc. */
 export const UNREAD_MESSAGE_TYPES = [MessageType.TEXT, MessageType.IMAGE];
 export const CHAT_MESSAGES_PAGE_SIZE = 30;

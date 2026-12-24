@@ -34,6 +34,17 @@ class PendingMessage {
   });
 
   bool get isFailed => error != null;
+
+  PendingMessage withoutReply() => PendingMessage(
+    clientId: clientId,
+    content: content,
+    mentions: mentions,
+    listing: listing,
+    images: images,
+    imagePaths: imagePaths,
+    isInternal: isInternal,
+    error: error,
+  );
 }
 
 @immutable
@@ -118,6 +129,32 @@ class ConversationState {
       actionError: actionError != null ? actionError() : this.actionError,
     );
   }
+
+  /// Thay tin đang có bằng [message] và sửa mọi chỗ đang trích tin đó.
+  /// Tin chưa tải về thì không chèn vào, để danh sách vẫn liền mạch.
+  ConversationState applyUpdate(ChatMessageModel message) {
+    return copyWith(
+      messages: [
+        for (final m in messages)
+          if (m.id == message.id)
+            message
+          else if (m.replyTo?.id == message.id)
+            m.withReplyTo(message)
+          else
+            m,
+      ],
+      // Server từ chối trả lời tin đã thu hồi.
+      pending: [
+        for (final p in pending)
+          p.replyTo?.id == message.id && message.isRecalled
+              ? p.withoutReply()
+              : p,
+      ],
+    );
+  }
+
+  ConversationState removeMessage(String id) =>
+      copyWith(messages: messages.where((m) => m.id != id).toList());
 
   /// Gộp [incoming] theo `id`, sắp theo `seq` và bỏ các tin chờ đã được xác nhận.
   ConversationState mergeMessages(List<ChatMessageModel> incoming) {

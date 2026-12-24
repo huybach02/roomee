@@ -122,6 +122,7 @@ class ChatFormatter {
 
   /// Nội dung tin rút gọn thành một dòng chữ, không kèm tên người gửi.
   static String contentPreview(ChatMessageModel message) {
+    if (message.isRecalled) return t('chatRecalled');
     if (message.type == ChatMessageType.listing) {
       return '[${t('chatListingCard')}] ${message.listing?.title ?? ''}'.trim();
     }

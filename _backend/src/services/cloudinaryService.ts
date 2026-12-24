@@ -254,16 +254,24 @@ export class CloudinaryService {
     }
 
     try {
-      this.ensureConfigured();
-      await cloudinary.uploader.destroy(publicId, {
-        resource_type: "image",
-        invalidate: true,
-      });
+      await this.deleteOrThrow(publicId);
     } catch (error) {
       console.error(
         `[CloudinaryService] Failed to delete publicId="${publicId}":`,
         error,
       );
+    }
+  }
+
+  /** Xoá 1 ảnh trên Cloudinary, ném lỗi nếu chưa xoá được; ảnh đã xoá từ trước thì coi là xong. */
+  public async deleteOrThrow(publicId: string): Promise<void> {
+    this.ensureConfigured();
+    const { result } = await cloudinary.uploader.destroy(publicId, {
+      resource_type: "image",
+      invalidate: true,
+    });
+    if (result !== "ok" && result !== "not found") {
+      throw new Error(`Cloudinary destroy returned "${result}"`);
     }
   }
 

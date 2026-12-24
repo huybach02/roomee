@@ -51,6 +51,7 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
     );
     // Ghi chú nội bộ không có push: nội dung sẽ tới máy người thuê.
     if (!message || message.visibility === MessageVisibility.INTERNAL) return;
+    if (message.recalledAt) return;
 
     const push =
       message.senderRole === MessageSenderRole.TENANT

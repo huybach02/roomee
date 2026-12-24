@@ -6,7 +6,7 @@ import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/features/chat/data/chat_remote_datasource.dart';
 
 abstract class IChatRepository {
-  /// Phát sau khi chính thiết bị này gửi tin hoặc đánh dấu đã đọc.
+  /// Phát sau khi chính thiết bị này gửi, thu hồi, xoá tin hoặc đánh dấu đã đọc.
   /// Server không gửi realtime về thiết bị thao tác, nên danh sách cần nghe thêm luồng này.
   Stream<void> get onLocalChange;
 
@@ -63,6 +63,19 @@ abstract class IChatRepository {
     required String clientId,
     List<String> imagePaths = const [],
     String? replyToId,
+  });
+  /// Thu hồi tin của mình ở mọi phía, trả về tin sau khi thu hồi.
+  Future<ChatMessageModel> recallMessage(
+    String conversationId,
+    String messageId, {
+    String? workspaceId,
+  });
+
+  /// Xoá tin chỉ ở phía mình.
+  Future<void> hideMessage(
+    String conversationId,
+    String messageId, {
+    String? workspaceId,
   });
   Future<void> markRead(
     String conversationId,
@@ -172,6 +185,36 @@ class ChatRepository implements IChatRepository {
     final result = _requireData(response.data);
     _localChanges.add(null);
     return result;
+  }
+
+  @override
+  Future<ChatMessageModel> recallMessage(
+    String conversationId,
+    String messageId, {
+    String? workspaceId,
+  }) async {
+    final response = await _remoteDataSource.recallMessage(
+      conversationId,
+      messageId,
+      workspaceId: workspaceId,
+    );
+    final message = _requireData(response.data);
+    _localChanges.add(null);
+    return message;
+  }
+
+  @override
+  Future<void> hideMessage(
+    String conversationId,
+    String messageId, {
+    String? workspaceId,
+  }) async {
+    await _remoteDataSource.hideMessage(
+      conversationId,
+      messageId,
+      workspaceId: workspaceId,
+    );
+    _localChanges.add(null);
   }
 
   @override

@@ -38,6 +38,9 @@ class MessageBubble extends StatelessWidget {
   /// Ghi chú nội bộ: cả tin nằm trên nền vàng, có nhãn ổ khoá.
   final bool isInternal;
 
+  /// Đã thu hồi: chỉ hiện dòng thông báo thay cho nội dung.
+  final bool isRecalled;
+
   const MessageBubble({
     super.key,
     required this.isMine,
@@ -57,6 +60,7 @@ class MessageBubble extends StatelessWidget {
     this.onReply,
     this.onLongPress,
     this.isInternal = false,
+    this.isRecalled = false,
   });
 
   Widget _buildSender() {
@@ -207,6 +211,28 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
+  Widget _buildRecalled() {
+    return Container(
+      padding: isInternal
+          ? null
+          : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: isInternal
+          ? null
+          : BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: DefaultColors.border),
+            ),
+      child: Text(
+        t('chatRecalled'),
+        style: const TextStyle(
+          fontSize: FontSizes.standard,
+          fontStyle: FontStyle.italic,
+          color: DefaultColors.textHint,
+        ),
+      ),
+    );
+  }
+
   Widget _buildError() {
     return Padding(
       padding: const EdgeInsets.only(top: 4),
@@ -224,6 +250,7 @@ class MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final parts = [
+      if (isRecalled) _buildRecalled(),
       if (quote != null) ...[quote!, const SizedBox(height: 4)],
       if (listing != null)
         ListingCardBubble(listing: listing!, onTap: onListingTap),

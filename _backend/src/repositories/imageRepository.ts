@@ -65,6 +65,30 @@ export class ImageRepository extends Repository<Image> {
     return result.affected === 1;
   }
 
+  /** Gỡ ảnh khỏi bản ghi, trở lại là ảnh tạm để cron dọn nếu chưa xoá được ngay. */
+  public async detachToTemp(
+    manager: EntityManager,
+    entityType: string,
+    entityId: string,
+  ): Promise<void> {
+    await manager
+      .createQueryBuilder()
+      .update(Image)
+      .set({ entityType: null, entityId: null, status: ImageStatus.TEMP })
+      .where("entityType = :entityType", { entityType })
+      .andWhere("entityId = :entityId", { entityId })
+      .execute();
+  }
+
+  public async findTempByIds(ids: string[]): Promise<Image[]> {
+    if (ids.length === 0) return [];
+
+    return this.createQueryBuilder("image")
+      .where("image.id IN (:...ids)", { ids })
+      .andWhere("image.status = :status", { status: ImageStatus.TEMP })
+      .getMany();
+  }
+
   public async findExpiredTempImages(cutoffDate: Date): Promise<Image[]> {
     return this.createQueryBuilder("image")
       .where("image.status = :status", { status: ImageStatus.TEMP })

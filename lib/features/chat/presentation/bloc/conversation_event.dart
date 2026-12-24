@@ -44,11 +44,32 @@ class ConversationListingRemovedEvent extends ConversationEvent {
   const ConversationListingRemovedEvent();
 }
 
-/// Tải tin cũ dần cho tới khi có tin [messageId].
+/// Tải tin cũ dần cho tới khi có tin [message].
 class ConversationFindMessageEvent extends ConversationEvent {
+  final ChatMessageModel message;
+
+  const ConversationFindMessageEvent(this.message);
+}
+
+/// Thu hồi tin ở mọi phía.
+class ConversationRecallEvent extends ConversationEvent {
   final String messageId;
 
-  const ConversationFindMessageEvent(this.messageId);
+  const ConversationRecallEvent(this.messageId);
+}
+
+/// Xoá tin chỉ ở phía mình.
+class ConversationHideMessageEvent extends ConversationEvent {
+  final String messageId;
+
+  const ConversationHideMessageEvent(this.messageId);
+}
+
+/// Tin đã bị xoá từ một thiết bị khác của mình.
+class ConversationMessageHiddenEvent extends ConversationEvent {
+  final String messageId;
+
+  const ConversationMessageHiddenEvent(this.messageId);
 }
 
 class ConversationFindCancelledEvent extends ConversationEvent {
@@ -63,7 +84,10 @@ class ConversationSeenEvent extends ConversationEvent {
 class ConversationMessageReceivedEvent extends ConversationEvent {
   final ChatMessageModel message;
 
-  const ConversationMessageReceivedEvent(this.message);
+  /// Tin cũ vừa thay đổi (bị thu hồi), không phải tin mới.
+  final bool isUpdate;
+
+  const ConversationMessageReceivedEvent(this.message, {this.isUpdate = false});
 }
 
 /// Tải lại thông tin cuộc trò chuyện (thành viên, trạng thái khu trọ).

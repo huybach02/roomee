@@ -9,6 +9,7 @@ import {
   SendWorkspaceMessageDto,
   workspaceConversationParamSchema,
   workspaceConversationQuerySchema,
+  workspaceMessageParamSchema,
   workspaceParamSchema,
 } from "./chatSchema.js";
 import { CustomResponse } from "../../utils/customResponse.js";
@@ -119,6 +120,50 @@ export class ConversationController {
         req.body as SendWorkspaceMessageDto,
       );
       CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public recallMessage = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id, messageId } = parseInput(
+        workspaceMessageParamSchema,
+        req.params,
+      );
+      const result = await this.chatService.recallWorkspaceMessage(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+        messageId,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public hideMessage = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { workspaceId, id, messageId } = parseInput(
+        workspaceMessageParamSchema,
+        req.params,
+      );
+      await this.chatService.hideWorkspaceMessage(
+        workspaceId,
+        req.user?.sub as string,
+        id,
+        messageId,
+      );
+      CustomResponse.success(res, null, t("common.success"));
     } catch (error) {
       next(error);
     }
