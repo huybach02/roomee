@@ -1165,7 +1165,9 @@ void main() {
       expect(find.text(t('chatJoin')), findsOneWidget);
     });
 
-    testWidgets('thẻ khu trọ: bấm bộ đếm mở danh sách đã lọc', (tester) async {
+    testWidgets('thẻ khu trọ: tên khách, số cần xử lý, giữ bộ lọc khi mở', (
+      tester,
+    ) async {
       allow(isOwner: true);
       final repo = _FakeChatRepository();
       await pump(
@@ -1174,27 +1176,59 @@ void main() {
       );
       expect(find.text(t('chatWorkspaceEmpty')), findsOneWidget);
 
-      repo.summaries = const [
+      repo.summaries = [
         ChatWorkspaceSummaryModel(
           workspace: _workspace,
           total: 9,
           awaiting: 3,
+          mentioned: 1,
           unread: 5,
+          attention: 2,
+          lastMessage: _message(
+            1,
+            role: ChatSenderRole.tenant,
+            content: 'Phòng còn không ạ?',
+          ),
         ),
       ];
       allow(isOwner: true, keys: {Perm.chatView});
       await tester.pumpAndSettle();
+      expect(find.text('Lan: Phòng còn không ạ?'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
       expect(
-        find.text('${t('chatCounterUnread')} 5'),
+        find.text(
+          '${t('chatSummaryAwaiting', {'count': '3'})} · '
+          '${t('chatSummaryMentioned', {'count': '1'})}',
+        ),
         findsOneWidget,
       );
-      expect(find.text('9'), findsNothing);
-      await tester.tap(find.text('${t('chatCounterAwaiting')} 3'));
+      // Một khu trọ thì không cần tìm kiếm và lọc.
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(ChoiceChip), findsNothing);
+
+      repo.summaries = [
+        ...repo.summaries,
+        const ChatWorkspaceSummaryModel(
+          workspace: ChatWorkspaceModel(id: 'ws-2', name: 'Khu Bình Dân'),
+          unread: 1,
+        ),
+      ];
+      allow(isOwner: true, keys: {Perm.chatView, Perm.chatReply});
+      await tester.pumpAndSettle();
+      expect(find.text(t('chatWorkspaceNoMessage')), findsOneWidget);
+      // Chưa đọc nhưng không cần xử lý thì chỉ có chấm, không có số.
+      expect(find.byType(Badge), findsNWidgets(2));
+      expect(find.text('1'), findsNothing);
+
+      await tester.tap(find.text(t('chatFilterAwaiting')));
+      await tester.pumpAndSettle();
+      expect(find.text('Khu Bình Dân'), findsNothing);
+      await tester.tap(find.text('Lan: Phòng còn không ạ?'));
       await tester.pumpAndSettle();
       expect(find.text('lọc ConversationFilter.awaiting'), findsOneWidget);
     });
 
-    testWidgets('tab khu trọ: tìm theo tên/mã và lọc nhanh', (tester) async {
+    testWidgets('tab khu trọ: tìm theo tên/mã', (tester) async {
       allow(isOwner: true, keys: {Perm.chatView});
       final repo = _FakeChatRepository();
       await pump(
@@ -1202,27 +1236,23 @@ void main() {
         Scaffold(body: ChatWorkspaceListScreen(repository: repo)),
       );
 
-      repo.summaries = const [
-        ChatWorkspaceSummaryModel(
-          workspace: ChatWorkspaceModel(
-            id: 'ws-1',
-            name: 'Nhà trọ A',
-            code: 'NTA001',
+      repo.summaries = [
+        for (final (index, name) in const [
+          'Nhà trọ A',
+          'Khu Bình Dân',
+          'Khu C',
+          'Khu D',
+          'Khu E',
+        ].indexed)
+          ChatWorkspaceSummaryModel(
+            workspace: ChatWorkspaceModel(
+              id: 'ws-$index',
+              name: name,
+              code: 'MA00$index',
+            ),
           ),
-          total: 2,
-          unread: 2,
-        ),
-        ChatWorkspaceSummaryModel(
-          workspace: ChatWorkspaceModel(
-            id: 'ws-2',
-            name: 'Khu Bình Dân',
-            code: 'KBD002',
-          ),
-          total: 1,
-          awaiting: 1,
-        ),
       ];
-      allow(isOwner: true, keys: {Perm.chatView});
+      allow(isOwner: true, keys: {Perm.chatView, Perm.chatReply});
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'binh dan');
@@ -1230,17 +1260,14 @@ void main() {
       expect(find.text('Khu Bình Dân'), findsOneWidget);
       expect(find.text('Nhà trọ A'), findsNothing);
 
-      await tester.enterText(find.byType(TextField), 'NTA');
+      await tester.enterText(find.byType(TextField), 'ma000');
       await tester.pumpAndSettle();
       expect(find.text('Nhà trọ A'), findsOneWidget);
       expect(find.text('Khu Bình Dân'), findsNothing);
 
-      await tester.enterText(find.byType(TextField), '');
+      await tester.enterText(find.byType(TextField), 'xyz');
       await tester.pumpAndSettle();
-      await tester.tap(find.text(t('chatFilterAwaiting')));
-      await tester.pumpAndSettle();
-      expect(find.text('Khu Bình Dân'), findsOneWidget);
-      expect(find.text('Nhà trọ A'), findsNothing);
+      expect(find.text(t('chatSearchEmpty')), findsOneWidget);
     });
 
     testWidgets('danh sách: lọc, tìm kiếm, mở cuộc trò chuyện', (tester) async {

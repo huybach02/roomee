@@ -28,6 +28,11 @@ class ChatWorkspaceListScreen extends StatefulWidget {
 
 class _ChatWorkspaceListScreenState extends State<ChatWorkspaceListScreen> {
   final TextEditingController _searchController = TextEditingController();
+
+  /// Ít khu trọ thì ẩn bớt công cụ cho gọn; đang dùng thì vẫn giữ để còn bỏ lọc được.
+  static const int _minItemsForSearch = 5;
+  static const int _minItemsForFilter = 2;
+
   String _search = '';
   ConversationFilter _filter = ConversationFilter.all;
 
@@ -37,25 +42,19 @@ class _ChatWorkspaceListScreenState extends State<ChatWorkspaceListScreen> {
     super.dispose();
   }
 
-  void _open(
-    BuildContext context,
-    ChatWorkspaceModel workspace,
-    ConversationFilter filter,
-  ) {
+  void _open(BuildContext context, ChatWorkspaceModel workspace) {
     context.push(
       AppRoutes.chatWorkspaceConversations,
       extra: <String, dynamic>{
         'workspaceId': workspace.id,
         'workspaceName': workspace.name,
-        'filter': filter,
+        'filter': _filter,
       },
     );
   }
 
   bool _matchesSearch(ChatWorkspaceSummaryModel item) {
-    final query = FunctionHelper.stripDiacritics(
-      _search.trim().toLowerCase(),
-    );
+    final query = FunctionHelper.stripDiacritics(_search.trim().toLowerCase());
     if (query.isEmpty) return true;
     final name = FunctionHelper.stripDiacritics(
       item.workspace.name.toLowerCase(),
@@ -73,67 +72,80 @@ class _ChatWorkspaceListScreenState extends State<ChatWorkspaceListScreen> {
     };
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(int itemCount) {
+    final showSearch = itemCount >= _minItemsForSearch || _search.isNotEmpty;
+    final showFilter =
+        itemCount >= _minItemsForFilter || _filter != ConversationFilter.all;
+    if (!showSearch && !showFilter) return const SizedBox.shrink();
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
         children: [
-          AppTextField(
-            controller: _searchController,
-            hintText: t('chatWorkspaceSearchHint'),
-            textInputAction: TextInputAction.search,
-            prefixIcon: const Icon(
-              Icons.search_rounded,
-              color: DefaultColors.textSecondary,
+          if (showSearch) _buildSearchField(),
+          if (showFilter) _buildFilters(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchField() {
+    return AppTextField(
+      controller: _searchController,
+      hintText: t('chatWorkspaceSearchHint'),
+      textInputAction: TextInputAction.search,
+      prefixIcon: const Icon(
+        Icons.search_rounded,
+        color: DefaultColors.textSecondary,
+      ),
+      suffixIcon: _search.isEmpty
+          ? null
+          : IconButton(
+              icon: const Icon(
+                Icons.clear_rounded,
+                size: 20,
+                color: DefaultColors.textSecondary,
+              ),
+              onPressed: () {
+                _searchController.clear();
+                setState(() => _search = '');
+              },
             ),
-            suffixIcon: _search.isEmpty
-                ? null
-                : IconButton(
-                    icon: const Icon(
-                      Icons.clear_rounded,
-                      size: 20,
-                      color: DefaultColors.textSecondary,
-                    ),
-                    onPressed: () {
-                      _searchController.clear();
-                      setState(() => _search = '');
-                    },
-                  ),
-            onChanged: (value) => setState(() => _search = value),
-          ),
-          const SizedBox(height: 10),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: 8,
-              children: [
-                for (final filter in ConversationFilter.values)
-                  ChoiceChip(
-                    label: Text(
-                      t(filter.labelKey),
-                      style: TextStyle(
-                        fontSize: FontSizes.small,
-                        fontWeight: FontWeight.w600,
-                        color: filter == _filter
-                            ? DefaultColors.white
-                            : DefaultColors.textPrimary,
-                      ),
-                    ),
-                    selected: filter == _filter,
-                    showCheckmark: false,
-                    selectedColor: DefaultColors.primary,
-                    backgroundColor: DefaultColors.background,
-                    side: BorderSide(
-                      color: filter == _filter
-                          ? DefaultColors.primary
-                          : DefaultColors.border,
-                    ),
-                    onSelected: (_) => setState(() => _filter = filter),
-                  ),
-              ],
+      onChanged: (value) => setState(() => _search = value),
+    );
+  }
+
+  Widget _buildFilters() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        spacing: 8,
+        children: [
+          for (final filter in ConversationFilter.values)
+            ChoiceChip(
+              label: Text(
+                t(filter.labelKey),
+                style: TextStyle(
+                  fontSize: FontSizes.small,
+                  fontWeight: FontWeight.w600,
+                  color: filter == _filter
+                      ? DefaultColors.white
+                      : DefaultColors.textPrimary,
+                ),
+              ),
+              selected: filter == _filter,
+              showCheckmark: false,
+              selectedColor: DefaultColors.primary,
+              backgroundColor: DefaultColors.background,
+              side: BorderSide(
+                color: filter == _filter
+                    ? DefaultColors.primary
+                    : DefaultColors.border,
+              ),
+              onSelected: (_) => setState(() => _filter = filter),
             ),
-          ),
         ],
       ),
     );
@@ -168,49 +180,44 @@ class _ChatWorkspaceListScreenState extends State<ChatWorkspaceListScreen> {
     final currentUserId = authState is Authenticated
         ? authState.user?.id
         : null;
-    final isFiltered = _search.trim().isNotEmpty || _filter != ConversationFilter.all;
     final visible = items
         .where((item) => _matchesSearch(item) && _matchesFilter(item))
         .toList();
 
-    return RefreshIndicator(
-      onRefresh: cubit.load,
-      color: DefaultColors.primary,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 8, bottom: 16),
-        children: [
-          if (items.isNotEmpty) _buildHeader(),
-          if (items.isEmpty)
-            AppEmptyState(
-              icon: Icons.chat_bubble_outline_rounded,
-              title: t('chatWorkspaceEmpty'),
-            )
-          else if (visible.isEmpty)
-            AppEmptyState(
-              icon: Icons.search_off_rounded,
-              title: t(isFiltered ? 'chatSearchEmpty' : 'chatWorkspaceEmpty'),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                children: [
-                  for (final item in visible)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: ChatWorkspaceCard(
-                        summary: item,
-                        currentUserId: currentUserId,
-                        onOpen: (filter) =>
-                            _open(context, item.workspace, filter),
-                      ),
+    return Column(
+      children: [
+        _buildHeader(items.length),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: cubit.load,
+            color: DefaultColors.primary,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (visible.isEmpty)
+                  AppEmptyState(
+                    icon: items.isEmpty
+                        ? Icons.chat_bubble_outline_rounded
+                        : Icons.search_off_rounded,
+                    title: t(
+                      items.isEmpty ? 'chatWorkspaceEmpty' : 'chatSearchEmpty',
                     ),
-                ],
-              ),
+                  ),
+                for (final item in visible)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: ChatWorkspaceCard(
+                      summary: item,
+                      currentUserId: currentUserId,
+                      onTap: () => _open(context, item.workspace),
+                    ),
+                  ),
+              ],
             ),
-        ],
-      ),
+          ),
+        ),
+      ],
     );
   }
 

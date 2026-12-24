@@ -223,6 +223,9 @@ class ChatWorkspaceSummaryModel {
   final int awaiting;
   final int mentioned;
   final int unread;
+
+  /// Số cuộc trò chuyện chưa đọc mà người dùng cần xử lý, cộng lại khớp badge tab Nhắn tin.
+  final int attention;
   final ChatMessageModel? lastMessage;
 
   const ChatWorkspaceSummaryModel({
@@ -231,6 +234,7 @@ class ChatWorkspaceSummaryModel {
     this.awaiting = 0,
     this.mentioned = 0,
     this.unread = 0,
+    this.attention = 0,
     this.lastMessage,
   });
 
@@ -244,6 +248,7 @@ class ChatWorkspaceSummaryModel {
       awaiting: json['awaiting'] as int? ?? 0,
       mentioned: json['mentioned'] as int? ?? 0,
       unread: json['unread'] as int? ?? 0,
+      attention: json['attention'] as int? ?? 0,
       lastMessage: lastMessage != null
           ? ChatMessageModel.fromJson(
               Map<String, dynamic>.from(lastMessage),

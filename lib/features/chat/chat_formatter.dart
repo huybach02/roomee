@@ -99,6 +99,17 @@ class ChatFormatter {
         : '${memberName(message.senderName)}: $content';
   }
 
+  /// Dòng xem trước trên thẻ khu trọ: như [workspacePreview] nhưng kèm tên người thuê.
+  static String workspaceCardPreview(
+    ChatMessageModel? message,
+    String? currentUserId,
+  ) {
+    final preview = workspacePreview(message, currentUserId);
+    return message?.senderRole == ChatSenderRole.tenant
+        ? '${tenantName(message?.senderName)}: $preview'
+        : preview;
+  }
+
   static String _content(ChatMessageModel message) =>
       message.type == ChatMessageType.listing
       ? '[${t('chatListingCard')}] ${message.listing?.title ?? ''}'.trim()
