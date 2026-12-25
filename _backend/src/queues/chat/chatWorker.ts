@@ -2,6 +2,7 @@ import { singleton } from "tsyringe";
 import { Job } from "bullmq";
 import { BaseWorker } from "../baseWorker.js";
 import { Message } from "../../entities/message.js";
+import { User } from "../../entities/user.js";
 import { ConversationMemberRepository } from "../../repositories/conversationMemberRepository.js";
 import { ImageRepository } from "../../repositories/imageRepository.js";
 import { MessageMentionRepository } from "../../repositories/messageMentionRepository.js";
@@ -53,20 +54,27 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
     if (!message || message.visibility === MessageVisibility.INTERNAL) return;
     if (message.recalledAt) return;
 
+    // Cuộc trò chuyện nội bộ không có người thuê.
+    const { tenant } = message.conversation;
+    if (!tenant) return;
+
     const push =
       message.senderRole === MessageSenderRole.TENANT
-        ? await this.buildWorkspacePush(message)
-        : await this.buildTenantPush(message);
+        ? await this.buildWorkspacePush(message, tenant)
+        : await this.buildTenantPush(message, tenant);
     await this.send(message.conversationId, push);
   }
 
-  private async buildTenantPush(message: Message): Promise<ChatPush> {
-    const { tenantId, workspace } = message.conversation;
+  private async buildTenantPush(
+    message: Message,
+    tenant: User,
+  ): Promise<ChatPush> {
+    const { workspace } = message.conversation;
     const mentions = await this.mentionRepository.findByMessages([message.id]);
     const imageCount = await this.countImages(message);
 
     return {
-      userIds: [tenantId],
+      userIds: [tenant.id],
       workspaceId: "",
       buildContent: (locale) => {
         const names = new Map(
@@ -90,8 +98,11 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
   }
 
   /** Gửi cho các thành viên; chưa ai tham gia thì gửi cho mọi nhân sự có quyền trả lời, không có ai thì gửi cho chủ trọ. */
-  private async buildWorkspacePush(message: Message): Promise<ChatPush> {
-    const { workspaceId, workspace, tenant } = message.conversation;
+  private async buildWorkspacePush(
+    message: Message,
+    tenant: User,
+  ): Promise<ChatPush> {
+    const { workspaceId, workspace } = message.conversation;
     const tenantNameOf = (locale: SupportedLocale): string =>
       tenant.fullName ?? t("chat.unnamedTenant", {}, locale);
 

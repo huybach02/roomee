@@ -80,6 +80,12 @@ export enum ListingDisplayState {
   WORKSPACE_INACTIVE = "workspace_inactive", // Khu trọ ngưng hoạt động
 }
 
+export enum ConversationType {
+  TENANT = "tenant", // Người thuê với khu trọ
+  INTERNAL_GROUP = "internal_group", // Nhóm chung của khu trọ
+  INTERNAL_DIRECT = "internal_direct", // 1-1 giữa hai người trong khu trọ
+}
+
 export enum MessageSenderRole {
   TENANT = "tenant", // Người thuê
   STAFF = "staff", // Nhân sự

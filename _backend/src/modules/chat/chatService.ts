@@ -44,6 +44,7 @@ import {
   CHAT_MAX_PINS,
   CHAT_RECALL_WINDOW_MINUTES,
   ConversationJoinedVia,
+  ConversationType,
   ImageEntityType,
   MessageSenderRole,
   MessageType,
@@ -569,7 +570,7 @@ export class ChatService {
         entityId: id,
         params: {
           senderName: message?.sender?.name ?? workspace.name,
-          tenantName: tenant.fullName ?? t("chat.unnamedTenant"),
+          tenantName: tenant?.fullName ?? t("chat.unnamedTenant"),
         },
       });
     }
@@ -1444,15 +1445,29 @@ export class ChatService {
     }
   }
 
-  /** Người thuê chỉ được báo khi có ít nhất một tin công khai. */
+  /** Người thuê chỉ được báo khi có ít nhất một tin công khai. Tin 1-1 chỉ báo cho hai người trong cuộc. */
   private roomsFor(
-    { workspaceId, tenantId }: Conversation,
+    {
+      type,
+      workspaceId,
+      tenantId,
+      directUserLowId,
+      directUserHighId,
+    }: Conversation,
     messages: MessageDto[],
   ): string[] {
+    if (type === ConversationType.INTERNAL_GROUP) {
+      return [Rooms.workspace(workspaceId)];
+    }
+    if (type === ConversationType.INTERNAL_DIRECT) {
+      return [directUserLowId, directUserHighId]
+        .filter((userId) => userId !== null)
+        .map(Rooms.user);
+    }
+
     const workspaceRoom = Rooms.workspaceModule(workspaceId, "chat");
-    return messages.some(
-      (message) => message.visibility === MessageVisibility.ALL,
-    )
+    return tenantId &&
+      messages.some((message) => message.visibility === MessageVisibility.ALL)
       ? [workspaceRoom, Rooms.user(tenantId)]
       : [workspaceRoom];
   }
@@ -1802,13 +1817,15 @@ export class ChatService {
       const members = activeMembers.filter(
         (member) => member.conversationId === conversation.id,
       );
+      // `queryByWorkspace` luôn kèm người thuê.
+      const tenant = conversation.tenant!;
       return {
         id: conversation.id,
         workspaceId: conversation.workspaceId,
         tenant: {
-          id: conversation.tenant.id,
-          name: conversation.tenant.fullName,
-          avatarUrl: conversation.tenant.avatarUrl,
+          id: tenant.id,
+          name: tenant.fullName,
+          avatarUrl: tenant.avatarUrl,
         },
         lastMessage: lastMessages.get(conversation.lastMessageId ?? "") ?? null,
         awaitingReply: conversation.awaitingReply,

@@ -45,7 +45,7 @@
 | Sửa tin nhắn | Để sau |
 | Gửi file | Để sau. Gửi ảnh và chọn emoji đã làm |
 | Tắt thông báo theo conversation / chỉ nhận khi bị mention | Để sau |
-| Chat nội bộ (chủ trọ ↔ nhân sự, nhân sự ↔ nhân sự) | Tính năng riêng. Khi làm thì thêm cột `type` bằng migration, không cần chuẩn bị trước |
+| Chat nội bộ (chủ trọ ↔ nhân sự, nhân sự ↔ nhân sự) | Tính năng riêng, xem [internal-chat-plan.md](internal-chat-plan.md) |
 | Trạng thái "đã xem" từng tin, "đang nhập…" | Không thuộc phạm vi |
 
 ---
@@ -793,7 +793,7 @@ Card Nhà trọ A của Minh (chỉ xem) sau bước 8: Tổng 1, Chờ phản h
 | Hậu tố "Phòng 1A" | Thêm join hợp đồng khi dựng `WorkspaceConversationDto.tenant`. Không sửa dữ liệu chat |
 | Sửa tin | Thêm `editedAt` cho `messages` + event `chat_message` / `updated` (đã dùng cho thu hồi) |
 | Tắt thông báo theo conversation | Cột `mutedAt` trong `conversation_reads` (hoặc bảng riêng), worker lọc khi tìm người nhận |
-| Chat nội bộ | Thêm `conversations.type`, cho `workspaceId` / `tenantId` nullable bằng migration, unique chỉ áp cho `type = tenant_workspace` |
+| Chat nội bộ | Xem [internal-chat-plan.md](internal-chat-plan.md) |
 
 ---
 

@@ -72,7 +72,10 @@ export class MessageReactionRepository extends Repository<MessageReaction> {
       .addSelect("reaction.userId", "userId")
       .addSelect("user.fullName", "name")
       .addSelect("workspace.userId = reaction.userId", "isOwner")
-      .addSelect("conversation.tenantId = reaction.userId", "isTenant")
+      .addSelect(
+        "COALESCE(conversation.tenantId = reaction.userId, false)",
+        "isTenant",
+      )
       .where("reaction.messageId IN (:...messageIds)", { messageIds })
       .orderBy("reaction.createdAt", "ASC")
       .getRawMany<MessageReactionRow>();

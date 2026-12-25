@@ -6,7 +6,11 @@ import { ConversationRead } from "../entities/conversationRead.js";
 import { Message } from "../entities/message.js";
 import { MessageMention } from "../entities/messageMention.js";
 import { AppDataSource } from "../config/data-source.js";
-import { MessageVisibility, UNREAD_MESSAGE_TYPES } from "../utils/constanst.js";
+import {
+  ConversationType,
+  MessageVisibility,
+  UNREAD_MESSAGE_TYPES,
+} from "../utils/constanst.js";
 
 export type ConversationFilter = "all" | "awaiting" | "mentioned" | "unread";
 
@@ -90,6 +94,7 @@ export class ConversationRepository extends Repository<Conversation> {
       .innerJoin("conversation.tenant", "tenant")
       .addSelect(["tenant.id", "tenant.fullName", "tenant.avatarUrl"])
       .where("conversation.workspaceId = :workspaceId", { workspaceId })
+      .andWhere("conversation.type = :type", { type: ConversationType.TENANT })
       .addOrderBy("conversation.lastMessageSeq", "DESC");
 
     if (filter === "awaiting") qb.andWhere("conversation.awaitingReply = true");
@@ -116,7 +121,7 @@ export class ConversationRepository extends Repository<Conversation> {
       .addOrderBy("conversation.lastPublicMessageSeq", "DESC");
   }
 
-  /** workspaceId → bộ đếm của `userId` (workspace chưa có cuộc trò chuyện thì không có trong map). */
+  /** Chỉ tính cuộc trò chuyện của người thuê. workspaceId → bộ đếm của `userId` (workspace chưa có cuộc trò chuyện thì không có trong map). */
   public async countByWorkspaces(
     workspaceIds: string[],
     userId: string,
@@ -140,6 +145,7 @@ export class ConversationRepository extends Repository<Conversation> {
         "unread",
       )
       .where("conversation.workspaceId IN (:...workspaceIds)", { workspaceIds })
+      .andWhere("conversation.type = :type", { type: ConversationType.TENANT })
       .groupBy("conversation.workspaceId")
       .getRawMany<ConversationCounters & { workspaceId: string }>();
 
@@ -148,7 +154,7 @@ export class ConversationRepository extends Repository<Conversation> {
     );
   }
 
-  /** workspaceId → id tin cuối (phía khu trọ) của cuộc trò chuyện mới nhất trong khu trọ. */
+  /** workspaceId → id tin cuối (phía khu trọ) của cuộc trò chuyện với người thuê mới nhất trong khu trọ. */
   public async findLatestMessageIdsByWorkspaces(
     workspaceIds: string[],
   ): Promise<Map<string, string>> {
@@ -159,6 +165,7 @@ export class ConversationRepository extends Repository<Conversation> {
       .addSelect("conversation.lastMessageId", "lastMessageId")
       .distinctOn(["conversation.workspaceId"])
       .where("conversation.workspaceId IN (:...workspaceIds)", { workspaceIds })
+      .andWhere("conversation.type = :type", { type: ConversationType.TENANT })
       .andWhere("conversation.lastMessageId IS NOT NULL")
       .orderBy("conversation.workspaceId")
       .addOrderBy("conversation.lastMessageSeq", "DESC")
@@ -203,6 +210,7 @@ export class ConversationRepository extends Repository<Conversation> {
 
     return qb
       .where("conversation.workspaceId = :workspaceId", { workspaceId })
+      .andWhere("conversation.type = :type", { type: ConversationType.TENANT })
       .andWhere(this.unreadCondition(qb))
       .andWhere(`(${reasons.join(" OR ")})`)
       .getCount();
