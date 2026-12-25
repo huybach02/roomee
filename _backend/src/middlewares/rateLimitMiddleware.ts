@@ -72,3 +72,10 @@ export const chatSendRateLimiter = createRateLimiter({
   max: 30,
   keyGenerator: (req) => req.user!.sub,
 });
+
+// Rate limiter cho tín hiệu "đang nhập": app gửi tối đa 3 giây một lần
+export const chatTypingRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 40,
+  keyGenerator: (req) => req.user!.sub,
+});

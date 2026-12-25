@@ -24,7 +24,7 @@
 |---|---|
 | Nhóm tự tạo, thêm / bớt thành viên bằng tay | Thành viên nhóm chung tính theo quyền truy cập |
 | Ghim cuộc trò chuyện | Danh sách xếp theo người, mục 3.3 |
-| Tắt thông báo, "đã xem", "đang nhập…", gửi file, sửa tin | Để sau, như chat với người thuê |
+| Tắt thông báo, gửi file, sửa tin | Để sau, như chat với người thuê |
 
 **Phân biệt với ghi chú nội bộ 🔒:** ghi chú nằm trong cuộc trò chuyện với một người thuê (`visibility = internal`). Chat nội bộ là cuộc trò chuyện riêng, không có người thuê.
 
@@ -44,6 +44,7 @@
 | N8 | Không thêm quyền mới. Vào được khu trọ là dùng được, không cần `chat.view` / `chat.reply` | Hai quyền đó dành cho chat với người thuê |
 | N9 | Không lưu thành viên nhóm, tính từ `PermissionService` lúc đọc | Nghỉ việc, tạm nghỉ, hết vai trò tạm là mất quyền ngay |
 | N10 | Tin nội bộ lưu `visibility = all` | `internal` nghĩa là "giấu người thuê", kéo theo nhãn 🔒 và không push |
+| N11 | Có "Đã xem" và "Đang nhập" như chat với người thuê (D25, D26 của [chat-plan.md](chat-plan.md)). Nhóm chung hiện tên người đã xem | Phần lõi dùng chung |
 
 ---
 
@@ -190,6 +191,8 @@ Chuyển sang `ChatMessageService`, giữ nguyên logic: `sendMessage`, `recall`
 | POST | `/conversations/:id/read` | `{ seq }` | `null` |
 | GET | `/conversations/:id/pins` | | `MessageDto[]` |
 | GET | `/conversations/:id/mentionables` | | `MentionDto[]` (1-1 trả mảng rỗng) |
+| GET | `/conversations/:id/reads` | | `ReadReceiptDto[]` |
+| POST | `/conversations/:id/typing` | | `null` |
 | POST | `/conversations/:id/messages/:messageId/recall` | | `MessageDto` |
 | PUT / DELETE | `/conversations/:id/messages/:messageId/pin` | | `MessageDto[]` |
 | PUT | `/conversations/:id/messages/:messageId/reaction` | `{ emoji }` | `MessageDto` |
@@ -253,6 +256,7 @@ Thêm entity `internal_conversation`. Dùng entity riêng để danh sách khác
 | Tin mới hoặc tin đổi trong 1-1 | `chat_message`, `data: MessageDto` | `user:{A}` + `user:{B}`. Chỉ ghi được khi cả hai còn vào được khu trọ, nên không cần lọc thêm |
 | Cuộc trò chuyện có tin mới | `internal_conversation` / `created` (tin đầu tiên) hoặc `updated`, không `data` | Như dòng tin tương ứng |
 | Đã đọc, xoá phía mình | `internal_conversation` / `updated`, không `data` | `user:{me}` |
+| Đã xem, đang nhập | `chat_read` / `chat_typing`, có `data` | Như dòng tin tương ứng |
 
 Người mất quyền tự rời room `ws:{W}` nhờ `notifyPermissionChanged` → `syncRooms`. Vai trò tạm bắt đầu hoặc hết hạn đã có `PermissionWorker` gọi hàm này. Gán, sửa thời hạn hoặc thu hồi vai trò tạm còn phát `role` / `updated` tới `ws:{W}` để danh sách của người khác cập nhật.
 

@@ -20,6 +20,7 @@ class WorkspaceComposer extends StatelessWidget {
     bool isInternal,
   })
   onSend;
+  final VoidCallback onTyping;
   final Future<List<ChatMentionModel>> Function() loadMentionables;
   final Widget? replyQuote;
   final Widget? noteQuote;
@@ -29,6 +30,7 @@ class WorkspaceComposer extends StatelessWidget {
     required this.isNoteMode,
     required this.onModeChanged,
     required this.onSend,
+    required this.onTyping,
     required this.loadMentionables,
     this.replyQuote,
     this.noteQuote,
@@ -41,6 +43,8 @@ class WorkspaceComposer extends StatelessWidget {
       child: ChatComposer(
         isNote: isNote,
         isActive: isActive,
+        // Viết ghi chú thì không báo, để khách không biết là có ghi chú.
+        onTyping: isNote ? null : onTyping,
         loadMentionables: loadMentionables,
         replyQuote: isNote ? noteQuote : replyQuote,
         onSend: (content, mentions, images) =>

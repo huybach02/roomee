@@ -757,5 +757,10 @@
   "chatInternalOnLeave": "Tạm nghỉ",
   "chatInternalLocked": "Đã khoá",
   "chatInternalLeft": "Đã nghỉ",
-  "chatInternalReadOnly": "{name} hiện không nhận được tin nhắn"
+  "chatInternalReadOnly": "{name} hiện không nhận được tin nhắn",
+  "chatSeen": "Đã xem",
+  "chatSeenBy": "{names} đã xem",
+  "chatSeenByMany": "{name} và {count} người khác đã xem",
+  "chatTyping": "{name} đang nhập...",
+  "chatTypingMany": "{name} và {count} người khác đang nhập..."
 }

@@ -68,6 +68,12 @@ class ConversationState {
   /// Tin ghim sau đứng trước, có thể chưa nằm trong [messages].
   final List<ChatMessageModel> pins;
 
+  /// Vị trí đã đọc của những người khác.
+  final List<ChatReadModel> reads;
+
+  /// Những người khác đang nhập.
+  final List<ChatTypingModel> typing;
+
   /// Theo thứ tự gửi.
   final List<PendingMessage> pending;
 
@@ -94,6 +100,8 @@ class ConversationState {
     this.internal,
     this.messages = const [],
     this.pins = const [],
+    this.reads = const [],
+    this.typing = const [],
     this.pending = const [],
     this.attachedListing,
     this.hasReachedMax = false,
@@ -115,6 +123,8 @@ class ConversationState {
     InternalConversationModel? internal,
     List<ChatMessageModel>? messages,
     List<ChatMessageModel>? pins,
+    List<ChatReadModel>? reads,
+    List<ChatTypingModel>? typing,
     List<PendingMessage>? pending,
     ListingCardModel? Function()? attachedListing,
     bool? hasReachedMax,
@@ -132,6 +142,8 @@ class ConversationState {
       internal: internal ?? this.internal,
       messages: messages ?? this.messages,
       pins: pins ?? this.pins,
+      reads: reads ?? this.reads,
+      typing: typing ?? this.typing,
       pending: pending ?? this.pending,
       attachedListing: attachedListing != null
           ? attachedListing()
@@ -195,6 +207,22 @@ class ConversationState {
       ),
     );
   }
+
+  /// Vị trí đã đọc chỉ tiến, sự kiện cũ tới muộn thì bỏ qua.
+  ConversationState mergeReads(List<ChatReadModel> incoming) {
+    final byUser = {for (final read in reads) read.userId: read};
+    for (final read in incoming) {
+      if (read.seq > (byUser[read.userId]?.seq ?? 0)) {
+        byUser[read.userId] = read;
+      }
+    }
+    return copyWith(reads: byUser.values.toList());
+  }
+
+  ConversationState removeTyping(String? userId) =>
+      typing.any((t) => t.userId == userId)
+      ? copyWith(typing: typing.where((t) => t.userId != userId).toList())
+      : this;
 
   ConversationState removeMessage(String id) => copyWith(
     messages: messages.where((m) => m.id != id).toList(),

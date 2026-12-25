@@ -46,7 +46,6 @@
 | Gửi file | Để sau. Gửi ảnh và chọn emoji đã làm |
 | Tắt thông báo theo conversation / chỉ nhận khi bị mention | Để sau |
 | Chat nội bộ (chủ trọ ↔ nhân sự, nhân sự ↔ nhân sự) | Tính năng riêng, xem [internal-chat-plan.md](internal-chat-plan.md) |
-| Trạng thái "đã xem" từng tin, "đang nhập…" | Không thuộc phạm vi |
 
 ---
 
@@ -78,6 +77,9 @@
 | D22 | **Reaction**: 6 emoji cố định, mỗi người một reaction cho mỗi tin (bảng `message_reactions`). Quyền như gửi tin. Không push, không tính chưa đọc, không đổi thứ tự cuộc trò chuyện; chỉ phát `chat_message` / `updated` | Tương tác nhẹ, không được gây ồn |
 | D23 | **Ghim**: cột `pinnedAt`, tối đa 3 tin công khai và 3 ghi chú nội bộ (tính riêng để người thuê không đoán được có ghi chú). Quyền như gửi tin, hai phía đều bỏ ghim được. Mỗi lần ghim / bỏ ghim sinh một tin hệ thống `pinned` / `unpinned`, cùng `visibility` với tin được ghim, trỏ tới tin đó qua `replyToId` nên thu hồi là mất nội dung. Thu hồi thì tự gỡ ghim | Hai phía cùng thấy tin ghim nên phải biết ai đã ghim |
 | D24 | **Ghim cuộc trò chuyện**: riêng từng người, cột `conversation_reads.pinnedAt`, tối đa 5 cuộc (phía khu trọ tính riêng từng khu trọ). Chỉ cần xem được cuộc trò chuyện. Nhóm ghim đứng đầu danh sách, trong nhóm vẫn xếp theo tin mới nhất. Không đổi badge, chưa đọc, push | Mỗi nhân sự phụ trách khách khác nhau, ghim chung sẽ làm rối danh sách của nhau |
+
+| D25 | **Đã xem**: dùng `conversation_reads`, không thêm bảng. Người thuê thấy "Đã xem" khi chủ trọ hoặc nhân sự **có `chat.reply`** đã đọc, không biết là ai. Phía khu trọ thấy khi người thuê đã đọc. Vị trí báo ra luôn dừng ở `lastPublicMessageSeq`; không có gì mới thì không phát. Hiện ở tin mới nhất của mình mà bên kia đã đọc, không hiện ở ghi chú nội bộ | Người thuê không được đoán ra có ghi chú |
+| D26 | **Đang nhập**: `POST …/typing`, app gửi tối đa 3 giây một lần, bên nhận tự ẩn sau 6 giây hoặc khi tin tới. Quyền như gửi tin. Không lưu DB, không push. Viết ghi chú nội bộ thì không gửi. Người thuê thấy tên như D16, đồng nghiệp cũng thấy | Dùng HTTP để đi chung phần kiểm tra quyền, không mở thêm chiều gửi lên qua socket |
 
 ---
 
@@ -338,6 +340,8 @@ _backend/src/
 | GET | `/conversations/:id/messages` | `before?`, `limit?` | `MessageDto[]` (seq giảm dần) | Chỉ tin `all` |
 | POST | `/conversations/:id/messages` | `{ content, clientId, listingId? }` | `SendMessageResult` | |
 | POST | `/conversations/:id/read` | `{ seq }` | `null` | |
+| GET | `/conversations/:id/reads` | | `ReadReceiptDto[]` | Khu trọ đã xem tới đâu (D25) |
+| POST | `/conversations/:id/typing` | | `null` | Báo đang nhập (D26) |
 | PUT / DELETE | `/conversations/:id/pin` | | `null` | Ghim / bỏ ghim ở phía mình (D24). Quá 5 cuộc → `409 chat.conversationPinLimit` |
 | GET | `/listings/:listingId/conversation` | | `ListingChatContext` | Mở màn chat từ tin đăng |
 | POST | `/listings/:listingId/messages` | `{ content, clientId }` | `SendMessageResult` | Tin đầu tiên: upsert conversation + thẻ tin đăng + tin văn bản |
@@ -368,6 +372,8 @@ interface ListingChatContext {
 | POST | `/:id/leave` | `chat.view` | | `null` |
 | DELETE | `/:id/members/:userId` | `requireWorkspaceOwner()` | | `WorkspaceConversationDetailDto` |
 | GET | `/:id/mentionables` | `chat.reply` | | `Mentionable[]` |
+| GET | `/:id/reads` | `chat.view` | | `ReadReceiptDto[]` (D25) |
+| POST | `/:id/typing` | `chat.reply` + rate limiter | | `null` (D26) |
 | POST | `/:id/read` | `chat.view` | `{ seq }` | `null` |
 | PUT / DELETE | `/:id/pin` | `chat.view` | | `null` |
 
@@ -553,6 +559,8 @@ await this.notificationService.notify({
 | Tin `internal` mới | như trên | `ws:{W}:chat` |
 | Conversation đổi (tin mới, tạo mới, thành viên đổi) | `conversation` / `created` hoặc `updated`, `id`, `workspaceId`, không `data` | `ws:{W}:chat`, thêm `user:{tenantId}` nếu có tin `all` |
 | Đánh dấu đã đọc, ghim cuộc trò chuyện | `conversation` / `updated`, không `data` | `user:{me}` (thiết bị khác của cùng user) |
+| Đã xem | `chat_read` / `updated`, `data: ReadReceiptDto` | Người thuê đọc: `ws:{W}:chat`. Khu trọ đọc: `user:{tenantId}`, bỏ trống `actorId`, `userId`, `name` |
+| Đang nhập | `chat_typing` / `updated`, `data: TypingDto` | Người thuê nhập: `ws:{W}:chat`. Khu trọ nhập: `ws:{W}:chat` + `user:{tenantId}` |
 
 - `chat_message` gửi kèm `data` là ngoại lệ "chat" đã thống nhất ở mục 3.11 `roomee.md`.
 - Một lần gửi sinh nhiều tin thì emit từng `chat_message` theo `seq` tăng dần, rồi **một** event `conversation`.

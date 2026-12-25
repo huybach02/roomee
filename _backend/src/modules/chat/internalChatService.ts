@@ -18,6 +18,7 @@ import {
   ChatMessageService,
   MentionDto,
   MessageDto,
+  ReadReceiptDto,
   SendMessageResult,
 } from "./chatMessageService.js";
 import { MessageQueryDto, ReactDto, SendMessageDto } from "./chatSchema.js";
@@ -277,6 +278,37 @@ export class InternalChatService {
       userId,
       seq,
       conversation.lastMessageSeq,
+    );
+  }
+
+  /** Những người khác đã xem tới đâu. */
+  public async getReads(
+    userId: string,
+    id: string,
+  ): Promise<ReadReceiptDto[]> {
+    const { conversation } = await this.getInternalConversationOrFail(
+      userId,
+      id,
+    );
+    const reads = (
+      await this.conversationRepository.findReads(conversation.id)
+    ).filter((read) => read.userId !== userId);
+    const names = await this.chatMessageService.findUserNames(
+      reads.map((read) => read.userId),
+    );
+    return reads.map((read) => ({
+      ...read,
+      name: names.get(read.userId) ?? null,
+    }));
+  }
+
+  public async notifyTyping(userId: string, id: string): Promise<void> {
+    const { conversation, workspace } =
+      await this.getWritableConversationOrFail(userId, id);
+    await this.chatMessageService.notifyTyping(
+      conversation,
+      userId,
+      this.senderRoleOf(workspace, userId),
     );
   }
 

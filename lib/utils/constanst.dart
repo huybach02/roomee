@@ -18,6 +18,12 @@ const List<String> chatReactions = ['👍', '❤️', '😂', '😮', '😢', '�
 /// Hạn thu hồi tin nhắn, khớp với server.
 const Duration chatRecallWindow = Duration(minutes: 15);
 
+/// App báo "đang nhập" lên server tối đa một lần trong khoảng này.
+const Duration chatTypingInterval = Duration(seconds: 3);
+
+/// Không có tín hiệu mới trong khoảng này thì coi như đã ngừng nhập.
+const Duration chatTypingTimeout = Duration(seconds: 6);
+
 /// Số ảnh tối đa trong một tin nhắn.
 const int chatImagesMax = 10;
 const int maxServiceFeesPerWorkspace = 50;

@@ -1,7 +1,10 @@
 import { Router } from "express";
 import { injectable } from "tsyringe";
 import { InternalChatController } from "./internalChatController.js";
-import { chatSendRateLimiter } from "../../middlewares/rateLimitMiddleware.js";
+import {
+  chatSendRateLimiter,
+  chatTypingRateLimiter,
+} from "../../middlewares/rateLimitMiddleware.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
 import { markReadSchema, reactSchema, sendMessageSchema } from "./chatSchema.js";
 
@@ -43,6 +46,15 @@ export class InternalChatRoutes {
       "/conversations/:id/read",
       validate(markReadSchema),
       this.internalChatController.markRead,
+    );
+    this.router.get(
+      "/conversations/:id/reads",
+      this.internalChatController.getReads,
+    );
+    this.router.post(
+      "/conversations/:id/typing",
+      chatTypingRateLimiter,
+      this.internalChatController.notifyTyping,
     );
     this.router.get(
       "/conversations/:id/pins",

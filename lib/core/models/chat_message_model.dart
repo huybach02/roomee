@@ -273,6 +273,45 @@ class ChatMessageModel {
   );
 }
 
+/// Một người của phía bên kia đã đọc tới tin nào.
+class ChatReadModel {
+  /// Rỗng ở phía người thuê: chỉ biết khu trọ đã xem, không biết là ai.
+  final String userId;
+  final String? name;
+  final int seq;
+
+  const ChatReadModel({this.userId = '', this.name, required this.seq});
+
+  factory ChatReadModel.fromJson(Map<String, dynamic> json) {
+    return ChatReadModel(
+      userId: json['userId']?.toString() ?? '',
+      name: json['name'] as String?,
+      seq: int.tryParse(json['seq']?.toString() ?? '') ?? 0,
+    );
+  }
+}
+
+/// Người đang nhập tin.
+class ChatTypingModel {
+  final String userId;
+  final String? name;
+  final ChatSenderRole senderRole;
+
+  const ChatTypingModel({
+    required this.userId,
+    this.name,
+    required this.senderRole,
+  });
+
+  factory ChatTypingModel.fromJson(Map<String, dynamic> json) {
+    return ChatTypingModel(
+      userId: json['userId']?.toString() ?? '',
+      name: json['name'] as String?,
+      senderRole: ChatSenderRole.fromValue(json['senderRole'] as String?),
+    );
+  }
+}
+
 class SendMessageResult {
   final String conversationId;
   final List<ChatMessageModel> messages;

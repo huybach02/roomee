@@ -45,6 +45,7 @@ import {
   MentionDto,
   MessageDto,
   type NewMessage,
+  ReadReceiptDto,
   SendMessageResult,
 } from "./chatMessageService.js";
 import {
@@ -283,6 +284,45 @@ export class ChatService {
       tenantId,
       seq,
       conversation.lastPublicMessageSeq,
+    );
+  }
+
+  /** Khu trọ đã xem tới đâu, tính cả chủ trọ và nhân sự trả lời được. */
+  public async getTenantReads(
+    tenantId: string,
+    id: string,
+  ): Promise<ReadReceiptDto[]> {
+    const conversation = await this.getTenantConversationOrFail(tenantId, id);
+    const reads = (await this.conversationRepository.findReads(id)).filter(
+      (read) => read.userId !== tenantId,
+    );
+    const replierIds = await this.filterCanReply(
+      conversation.workspaceId,
+      reads.map((read) => read.userId),
+    );
+    const latest = reads
+      .filter((read) => replierIds.has(read.userId))
+      .reduce((max, read) => {
+        const seq = BigInt(read.seq);
+        return seq > max ? seq : max;
+      }, 0n);
+    if (latest === 0n) return [];
+
+    // Không trả số của ghi chú nội bộ cho người thuê.
+    const publicSeq = BigInt(conversation.lastPublicMessageSeq);
+    const seq = latest < publicSeq ? latest : publicSeq;
+    return [{ userId: null, name: null, seq: seq.toString() }];
+  }
+
+  public async notifyTenantTyping(tenantId: string, id: string): Promise<void> {
+    const conversation = await this.getTenantConversationOrFail(tenantId, id);
+    if (conversation.workspace.deletedAt) {
+      throw AppError.conflict(t("chat.workspaceInactive"));
+    }
+    await this.chatMessageService.notifyTyping(
+      conversation,
+      tenantId,
+      MessageSenderRole.TENANT,
     );
   }
 
@@ -723,6 +763,45 @@ export class ChatService {
       userId,
       seq,
       conversation.lastMessageSeq,
+      // Người chỉ có quyền xem thì không tính là khu trọ đã xem.
+      await this.canReply(workspaceId, userId),
+    );
+  }
+
+  /** Người thuê đã xem tới đâu. */
+  public async getWorkspaceReads(
+    workspaceId: string,
+    userId: string,
+    id: string,
+  ): Promise<ReadReceiptDto[]> {
+    const { tenant } = await this.getWorkspaceConversationOrFail(
+      workspaceId,
+      userId,
+      id,
+    );
+    return (await this.conversationRepository.findReads(id))
+      .filter((read) => read.userId === tenant?.id)
+      .map((read) => ({ ...read, name: tenant?.fullName ?? null }));
+  }
+
+  public async notifyWorkspaceTyping(
+    workspaceId: string,
+    userId: string,
+    id: string,
+  ): Promise<void> {
+    const workspace = await this.getWorkspaceOrFail(workspaceId);
+    const conversation = await this.getWorkspaceConversationOrFail(
+      workspaceId,
+      userId,
+      id,
+    );
+    await this.assertCanSend(workspace, userId, id);
+    await this.chatMessageService.notifyTyping(
+      conversation,
+      userId,
+      workspace.userId === userId
+        ? MessageSenderRole.LANDLORD
+        : MessageSenderRole.STAFF,
     );
   }
 

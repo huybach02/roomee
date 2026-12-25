@@ -34,11 +34,18 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
   StreamSubscription<RealtimeEvent>? _messageSub;
   StreamSubscription<void>? _resyncSub;
   final List<StreamSubscription<RealtimeEvent>> _headerSubs = [];
+  List<StreamSubscription<RealtimeEvent>> _presenceSubs = const [];
   late final RefreshCoalescer _headerCoalescer;
 
   /// Gửi lần lượt để tin đến server đúng thứ tự người dùng bấm.
   Future<void> _sendQueue = Future.value();
   Timer? _readTimer;
+
+  /// Còn chạy là vừa báo "đang nhập", chưa cần báo lại.
+  Timer? _typingThrottle;
+
+  /// userId → hẹn giờ ẩn dòng "đang nhập" của người đó.
+  final Map<String, Timer> _typingTimers = {};
   int _lastReadSeq = 0;
 
   ConversationBloc({
@@ -107,6 +114,15 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     );
     on<ConversationSeenEvent>(_onSeen);
     on<ConversationMessageReceivedEvent>(_onMessageReceived);
+    on<ConversationReadsRefreshEvent>(_onReadsRefresh);
+    on<ConversationReadReceivedEvent>(
+      (event, emit) => emit(state.mergeReads([event.read])),
+    );
+    on<ConversationTypingEvent>(_onTyping);
+    on<ConversationTypingReceivedEvent>(_onTypingReceived);
+    on<ConversationTypingExpiredEvent>(
+      (event, emit) => emit(state.removeTyping(event.userId)),
+    );
     on<ConversationHeaderRefreshEvent>(_onHeaderRefresh);
     on<ConversationJoinEvent>(
       (event, emit) => _runMemberAction(emit, _repository.join),
@@ -145,6 +161,19 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
           ),
         );
       });
+      _presenceSubs = [
+        _listenPresence(
+          realtimeClient,
+          RealtimeEntity.chatRead,
+          (data) => ConversationReadReceivedEvent(ChatReadModel.fromJson(data)),
+        ),
+        _listenPresence(
+          realtimeClient,
+          RealtimeEntity.chatTyping,
+          (data) =>
+              ConversationTypingReceivedEvent(ChatTypingModel.fromJson(data)),
+        ),
+      ];
       _resyncSub = realtimeClient.onResync.listen((_) {
         if (!isClosed) add(const ConversationRefreshEvent());
       });
@@ -172,6 +201,17 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       }
     }
   }
+
+  /// Nghe sự kiện của riêng cuộc trò chuyện này.
+  StreamSubscription<RealtimeEvent> _listenPresence(
+    IRealtimeClient realtimeClient,
+    String entity,
+    ConversationEvent Function(Map<String, dynamic> data) toEvent,
+  ) => realtimeClient.on(entity).listen((event) {
+    final data = event.data;
+    if (isClosed || event.id != state.conversationId || data is! Map) return;
+    add(toEvent(Map<String, dynamic>.from(data)));
+  });
 
   /// Những người nhắc được, chỉ dùng ở phía khu trọ và nhóm nội bộ.
   Future<List<ChatMentionModel>> getMentionables() =>
@@ -266,7 +306,10 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
               hasReachedMax: messages.length < chatMessagesPageSize,
             ),
       );
-      if (!isClosed) add(const ConversationPinsRefreshEvent());
+      if (!isClosed) {
+        add(const ConversationPinsRefreshEvent());
+        add(const ConversationReadsRefreshEvent());
+      }
     } catch (e) {
       emit(
         state.copyWith(
@@ -389,7 +432,10 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
               internal: header.internal,
             ),
       );
-      if (!isClosed) add(const ConversationPinsRefreshEvent());
+      if (!isClosed) {
+        add(const ConversationPinsRefreshEvent());
+        add(const ConversationReadsRefreshEvent());
+      }
     } catch (_) {
       // Làm mới ngầm thất bại thì giữ nguyên tin đang hiển thị
       if (_internalRepository != null && !isClosed) {
@@ -471,6 +517,57 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     }
   }
 
+  Future<void> _onReadsRefresh(
+    ConversationReadsRefreshEvent event,
+    Emitter<ConversationState> emit,
+  ) async {
+    final conversationId = state.conversationId;
+    if (conversationId == null) return;
+    try {
+      final reads = await _repository.getReads(
+        conversationId,
+        workspaceId: _workspaceId,
+      );
+      emit(state.mergeReads(reads));
+    } catch (_) {
+      // Không biết đã xem hay chưa thì vẫn chat bình thường
+    }
+  }
+
+  Future<void> _onTyping(
+    ConversationTypingEvent event,
+    Emitter<ConversationState> emit,
+  ) async {
+    final conversationId = state.conversationId;
+    if (conversationId == null || (_typingThrottle?.isActive ?? false)) return;
+    _typingThrottle = Timer(chatTypingInterval, () {});
+    try {
+      await _repository.sendTyping(conversationId, workspaceId: _workspaceId);
+    } catch (_) {
+      // Mất tín hiệu "đang nhập" không ảnh hưởng việc gửi tin
+    }
+  }
+
+  void _onTypingReceived(
+    ConversationTypingReceivedEvent event,
+    Emitter<ConversationState> emit,
+  ) {
+    final typing = event.typing;
+    _typingTimers[typing.userId]?.cancel();
+    _typingTimers[typing.userId] = Timer(chatTypingTimeout, () {
+      if (!isClosed) add(ConversationTypingExpiredEvent(typing.userId));
+    });
+    emit(
+      state.copyWith(
+        typing: [
+          for (final t in state.typing)
+            if (t.userId != typing.userId) t,
+          typing,
+        ],
+      ),
+    );
+  }
+
   /// Hiện ngay rồi mới gọi server; lỗi thì trả lại reaction cũ.
   Future<void> _onReact(
     ConversationReactEvent event,
@@ -544,7 +641,9 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     emit(
       event.isUpdate
           ? state.applyUpdate(event.message)
-          : state.mergeMessages([event.message]),
+          : state
+                .mergeMessages([event.message])
+                .removeTyping(event.message.senderId),
     );
   }
 
@@ -626,6 +725,8 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
               workspaceId: _workspaceId,
               isInternal: message.isInternal,
             );
+      // Gõ tiếp tin sau thì báo "đang nhập" ngay.
+      _typingThrottle?.cancel();
       // Server coi người gửi đã đọc tới tin vừa gửi.
       _lastReadSeq = result.messages.fold(
         _lastReadSeq,
@@ -717,7 +818,11 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     if (_readTimer != null) unawaited(_flushRead());
     _messageSub?.cancel();
     _resyncSub?.cancel();
-    for (final sub in _headerSubs) {
+    _typingThrottle?.cancel();
+    for (final timer in _typingTimers.values) {
+      timer.cancel();
+    }
+    for (final sub in [..._headerSubs, ..._presenceSubs]) {
       sub.cancel();
     }
     _headerCoalescer.dispose();

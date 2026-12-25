@@ -123,6 +123,40 @@ export class InternalChatController {
     }
   };
 
+  public getReads = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { id } = parseInput(chatConversationParamSchema, req.params);
+      const result = await this.internalChatService.getReads(
+        req.user?.sub as string,
+        id,
+      );
+      CustomResponse.success(res, result, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public notifyTyping = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { id } = parseInput(chatConversationParamSchema, req.params);
+      await this.internalChatService.notifyTyping(
+        req.user?.sub as string,
+        id,
+      );
+      CustomResponse.success(res, null, t("common.success"));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   public markRead = async (
     req: Request,
     res: Response,

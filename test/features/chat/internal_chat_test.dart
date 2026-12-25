@@ -133,6 +133,17 @@ class _FakeRepository implements IInternalChatRepository {
     String id,
   ) async => const [];
 
+  List<ChatReadModel> readReceipts = const [];
+
+  @override
+  Future<List<ChatReadModel>> getReads(
+    String conversationId, {
+    String? workspaceId,
+  }) async => readReceipts;
+
+  @override
+  Future<void> sendTyping(String conversationId, {String? workspaceId}) async {}
+
   @override
   Future<void> markRead(
     String conversationId,
@@ -184,6 +195,7 @@ class _RecordingAdapter implements HttpClientAdapter {
       '/messages',
       '/pins',
       '/mentionables',
+      '/reads',
     ].any(options.path.endsWith) && options.method == 'GET';
     return ResponseBody.fromString(
       jsonEncode({'success': true, 'data': isList ? [] : {'id': 'c-9'}}),
@@ -281,6 +293,8 @@ void main() {
     await repo.markRead('c', 1);
     await repo.getPins('c');
     await repo.getMentionables(null, 'c');
+    await repo.getReads('c');
+    await repo.sendTyping('c');
     expect(adapter.requests, [
       'GET /chat/internal',
       'PUT /chat/internal/workspaces/w/group',
@@ -291,6 +305,8 @@ void main() {
       'POST /chat/internal/conversations/c/read',
       'GET /chat/internal/conversations/c/pins',
       'GET /chat/internal/conversations/c/mentionables',
+      'GET /chat/internal/conversations/c/reads',
+      'POST /chat/internal/conversations/c/typing',
     ]);
   });
 
@@ -550,13 +566,45 @@ void main() {
       expect(find.text('Em nhận việc'), findsOneWidget);
     });
 
+    testWidgets('đã xem: nhóm chung hiện tên người đã đọc', (tester) async {
+      repo.readReceipts = const [
+        ChatReadModel(userId: 'u-toan', name: 'Toàn', seq: 2),
+        ChatReadModel(userId: 'u-tuan', name: 'Tuấn', seq: 5),
+        ChatReadModel(userId: 'u-hoa', name: 'Hoa', seq: 1),
+        ChatReadModel(userId: 'u-lan', name: 'Lan', seq: 5),
+      ];
+      await pumpChat(tester);
+      expect(
+        find.textContaining(t('chatSeenBy', {'names': 'Toàn, Tuấn'})),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('đã xem: đông người thì rút gọn', (tester) async {
+      repo.readReceipts = [
+        for (final name in ['Toàn', 'Tuấn', 'Hoa', 'Minh'])
+          ChatReadModel(userId: 'u-$name', name: name, seq: 2),
+      ];
+      await pumpChat(tester);
+      expect(
+        find.textContaining(
+          t('chatSeenByMany', {'name': 'Toàn', 'count': '3'}),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('1-1: tên người kia trên đầu, không lặp ở từng tin', (
       tester,
     ) async {
       useDirect();
+      repo.readReceipts = const [
+        ChatReadModel(userId: 'u-toan', name: 'Toàn', seq: 2),
+      ];
       await pumpChat(tester);
       expect(find.text('Toàn'), findsOneWidget);
       expect(find.text('${t('chatOwnerBadge')} · Nhà trọ A'), findsOneWidget);
+      expect(find.textContaining(t('chatSeen')), findsOneWidget);
       expect(find.byType(ChatComposer), findsOneWidget);
     });
 

@@ -5,7 +5,10 @@ import {
   requirePermission,
   requireWorkspaceOwner,
 } from "../../middlewares/permissionMiddleware.js";
-import { chatSendRateLimiter } from "../../middlewares/rateLimitMiddleware.js";
+import {
+  chatSendRateLimiter,
+  chatTypingRateLimiter,
+} from "../../middlewares/rateLimitMiddleware.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
 import {
   markReadSchema,
@@ -92,6 +95,17 @@ export class ConversationRoutes {
       requirePermission("chat.view"),
       validate(markReadSchema),
       this.conversationController.markRead,
+    );
+    this.router.get(
+      "/:id/reads",
+      requirePermission("chat.view"),
+      this.conversationController.getReads,
+    );
+    this.router.post(
+      "/:id/typing",
+      requirePermission("chat.reply"),
+      chatTypingRateLimiter,
+      this.conversationController.notifyTyping,
     );
     this.router
       .route("/:id/pin")

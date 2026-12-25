@@ -149,6 +149,27 @@ class ChatRemoteDataSource extends BaseService {
     );
   }
 
+  Future<ApiResponse<List<ChatReadModel>>> getReads(
+    String conversationId, {
+    String? workspaceId,
+  }) {
+    return getDataAll<List<ChatReadModel>>(
+      '${conversationPath(conversationId, workspaceId)}/reads',
+      fromJsonT: (json) => (json as List<dynamic>)
+          .map((e) => ChatReadModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  Future<ApiResponse<void>> sendTyping(
+    String conversationId, {
+    String? workspaceId,
+  }) {
+    return postData<void>(
+      '${conversationPath(conversationId, workspaceId)}/typing',
+    );
+  }
+
   Future<ApiResponse<void>> markRead(
     String conversationId,
     int seq, {

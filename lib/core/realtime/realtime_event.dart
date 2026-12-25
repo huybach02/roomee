@@ -14,6 +14,8 @@ abstract final class RealtimeEntity {
   static const String conversation = 'conversation';
   static const String chatMessage = 'chat_message';
   static const String internalConversation = 'internal_conversation';
+  static const String chatRead = 'chat_read';
+  static const String chatTyping = 'chat_typing';
 }
 
 abstract final class RealtimeAction {

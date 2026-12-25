@@ -3,7 +3,10 @@ import { injectable } from "tsyringe";
 import { ChatController } from "./chatController.js";
 import InternalChatRoutes from "./internalChatRoutes.js";
 import { authMiddleware } from "../../middlewares/authMiddleware.js";
-import { chatSendRateLimiter } from "../../middlewares/rateLimitMiddleware.js";
+import {
+  chatSendRateLimiter,
+  chatTypingRateLimiter,
+} from "../../middlewares/rateLimitMiddleware.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
 import {
   markReadSchema,
@@ -82,6 +85,12 @@ export class ChatRoutes {
       "/conversations/:id/read",
       validate(markReadSchema),
       this.chatController.markRead,
+    );
+    this.router.get("/conversations/:id/reads", this.chatController.getReads);
+    this.router.post(
+      "/conversations/:id/typing",
+      chatTypingRateLimiter,
+      this.chatController.notifyTyping,
     );
     this.router
       .route("/conversations/:id/pin")

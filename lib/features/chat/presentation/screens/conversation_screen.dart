@@ -567,10 +567,7 @@ class _ConversationScreenState extends State<ConversationScreen>
       reactions: [for (final r in message.reactions) r.emoji],
       onReactionsTap: () => _openReactions(message, state),
       avatar: isMine ? null : _buildAvatar(workspace, 32),
-      caption: FunctionHelper.formatTimeOrDate(
-        message.createdAt,
-        otherDayPattern: 'dd/MM/yyyy HH:mm',
-      ),
+      caption: _buildCaption(message, state, isMine: isMine),
       onListingTap: listing != null
           ? () => _openListing(listing.listingId)
           : null,
@@ -624,10 +621,7 @@ class _ConversationScreenState extends State<ConversationScreen>
               size: 32,
             )
           : _buildAvatar(detail.workspace, 32),
-      caption: FunctionHelper.formatTimeOrDate(
-        message.createdAt,
-        otherDayPattern: 'dd/MM/yyyy HH:mm',
-      ),
+      caption: _buildCaption(message, state, isMine: isMine),
       onListingTap: listing != null
           ? () => _openListing(listing.listingId)
           : null,
@@ -673,14 +667,97 @@ class _ConversationScreenState extends State<ConversationScreen>
               imageUrl: internal.memberOf(message.senderId)?.avatarUrl,
               size: 32,
             ),
-      caption: FunctionHelper.formatTimeOrDate(
-        message.createdAt,
-        otherDayPattern: 'dd/MM/yyyy HH:mm',
-      ),
+      caption: _buildCaption(message, state, isMine: isMine),
       onImageTap: (index) => _openImage(message.images[index]),
       quote: _buildQuote(message.replyTo, state),
       onReply: _replyAction(message, state),
       onLongPress: _menuAction(message, state, isMine: isMine),
+    );
+  }
+
+  /// Giờ gửi, kèm "Đã xem" ở tin mới nhất của mình mà từng người đã đọc.
+  String? _buildCaption(
+    ChatMessageModel message,
+    ConversationState state, {
+    required bool isMine,
+  }) {
+    final time = FunctionHelper.formatTimeOrDate(
+      message.createdAt,
+      otherDayPattern: 'dd/MM/yyyy HH:mm',
+    );
+    final seen = isMine ? _seenLabel(message, state) : null;
+    return seen == null ? time : [?time, seen].join(' · ');
+  }
+
+  String? _seenLabel(ChatMessageModel message, ConversationState state) {
+    final userId = state.isTenantSide ? null : _currentUserId;
+    bool isMine(ChatMessageModel m) => state.isTenantSide
+        ? m.senderRole == ChatSenderRole.tenant
+        : m.senderId == userId;
+    final readers = state.reads.where((read) {
+      if (read.userId == userId) return false;
+      final lastSeen = state.messages
+          .where(
+            (m) =>
+                m.seq <= read.seq &&
+                m.type != ChatMessageType.system &&
+                !m.isRecalled &&
+                // Khách không thấy ghi chú nội bộ.
+                !m.isInternal &&
+                isMine(m),
+          )
+          .firstOrNull;
+      return lastSeen?.id == message.id;
+    }).toList();
+    if (readers.isEmpty) return null;
+
+    if (state.internal?.isGroup != true) return t('chatSeen');
+    final names = [for (final r in readers) ChatFormatter.memberName(r.name)];
+    return names.length > 2
+        ? t('chatSeenByMany', {
+            'name': names.first,
+            'count': '${names.length - 1}',
+          })
+        : t('chatSeenBy', {'names': names.join(', ')});
+  }
+
+  /// Dòng "đang nhập" phía trên ô nhập.
+  Widget? _buildTyping(ConversationState state) {
+    final userId = state.isTenantSide ? null : _currentUserId;
+    final typing = state.typing.where((t) => t.userId != userId).toList();
+    if (typing.isEmpty) return null;
+
+    final first = typing.first;
+    final isOwner = first.senderRole == ChatSenderRole.landlord;
+    final name = first.senderRole == ChatSenderRole.tenant
+        ? ChatFormatter.tenantName(first.name)
+        : state.isTenantSide
+        ? ChatFormatter.sideName(
+            first.name,
+            state.workspace?.name ?? '',
+            isOwner: isOwner,
+          )
+        : ChatFormatter.internalName(first.name, isOwner: isOwner);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          typing.length == 1
+              ? t('chatTyping', {'name': name})
+              : t('chatTypingMany', {
+                  'name': name,
+                  'count': '${typing.length - 1}',
+                }),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: FontSizes.small,
+            fontStyle: FontStyle.italic,
+            color: DefaultColors.textSecondary,
+          ),
+        ),
+      ),
     );
   }
 
@@ -754,6 +831,7 @@ class _ConversationScreenState extends State<ConversationScreen>
         isNoteMode: _isNoteMode,
         onModeChanged: (isNote) => setState(() => _isNoteMode = isNote),
         onSend: _send,
+      onTyping: () => _bloc.add(const ConversationTypingEvent()),
         loadMentionables: _bloc.getMentionables,
         replyQuote: _buildReplyingQuote(state),
         noteQuote: _buildReplyingQuote(state, isNote: true),
@@ -800,6 +878,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     }
     return ChatComposer(
       onSend: _send,
+      onTyping: () => _bloc.add(const ConversationTypingEvent()),
       replyQuote: _buildReplyingQuote(state),
       loadMentionables: internal.isGroup ? _bloc.getMentionables : null,
     );
@@ -885,6 +964,7 @@ class _ConversationScreenState extends State<ConversationScreen>
           ),
         if (state.findingId != null) _buildFinding(),
         Expanded(child: _buildMessages(state, workspace)),
+        ?_buildTyping(state),
         if (internal != null)
           _buildInternalBottomBar(internal, state)
         else if (detail != null)
@@ -897,6 +977,7 @@ class _ConversationScreenState extends State<ConversationScreen>
         else if (!workspace.isDeleted)
           ChatComposer(
             onSend: _send,
+      onTyping: () => _bloc.add(const ConversationTypingEvent()),
             attachedListing: state.attachedListing,
             replyQuote: _buildReplyingQuote(state),
             // Tin đầu tiên luôn kèm thẻ tin đăng nên chưa cho bỏ.

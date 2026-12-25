@@ -26,6 +26,8 @@ class ChatComposer extends StatefulWidget {
     List<File> images,
   )
   onSend;
+  /// Gọi mỗi khi nội dung đổi và không rỗng.
+  final VoidCallback? onTyping;
   final ListingCardModel? attachedListing;
   final VoidCallback? onRemoveListing;
 
@@ -45,6 +47,7 @@ class ChatComposer extends StatefulWidget {
   const ChatComposer({
     super.key,
     required this.onSend,
+    this.onTyping,
     this.attachedListing,
     this.onRemoveListing,
     this.replyQuote,
@@ -70,6 +73,7 @@ class _ChatComposerState extends State<ChatComposer> {
   final MentionTextController _controller = MentionTextController();
   List<ChatMentionModel> _mentionables = const [];
   bool _isMentioning = false;
+  String _lastText = '';
 
   final FocusNode _focusNode = FocusNode();
   late final ImagePicker _imagePicker = widget.imagePicker ?? ImagePicker();
@@ -102,6 +106,7 @@ class _ChatComposerState extends State<ChatComposer> {
   @override
   void initState() {
     super.initState();
+    _controller.addListener(_notifyTyping);
     if (widget.loadMentionables != null) {
       _controller.addListener(_onTextChanged);
     }
@@ -125,6 +130,14 @@ class _ChatComposerState extends State<ChatComposer> {
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  /// Nghe controller thay vì ô nhập để tính cả emoji và tên được chèn vào.
+  void _notifyTyping() {
+    final text = _controller.text;
+    if (text == _lastText) return;
+    _lastText = text;
+    if (text.trim().isNotEmpty) widget.onTyping?.call();
   }
 
   /// Tải lại mỗi lần bắt đầu gõ "@" vì thành viên và quyền có thể vừa đổi.

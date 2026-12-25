@@ -757,5 +757,10 @@
   "chatInternalOnLeave": "On leave",
   "chatInternalLocked": "Locked",
   "chatInternalLeft": "Left",
-  "chatInternalReadOnly": "{name} cannot receive messages right now"
+  "chatInternalReadOnly": "{name} cannot receive messages right now",
+  "chatSeen": "Seen",
+  "chatSeenBy": "Seen by {names}",
+  "chatSeenByMany": "Seen by {name} and {count} others",
+  "chatTyping": "{name} is typing...",
+  "chatTypingMany": "{name} and {count} others are typing..."
 }

@@ -81,6 +81,22 @@ export interface SendMessageResult {
   messages: MessageDto[];
 }
 
+/** Một người của phía bên kia đã đọc tới đâu. */
+export interface ReadReceiptDto {
+  /** null khi trả cho người thuê: chỉ biết khu trọ đã xem, không biết là ai. */
+  userId: string | null;
+  name: string | null;
+  seq: string;
+}
+
+export interface TypingDto {
+  userId: string;
+  name: string | null;
+  senderRole: MessageSenderRole;
+}
+
+const minSeq = (a: string, b: string): string => (BigInt(a) < BigInt(b) ? a : b);
+
 export type NewMessage = Pick<Message, "type" | "senderRole"> &
   Partial<Message>;
 
@@ -205,19 +221,33 @@ export class ChatMessageService {
           }),
         ),
       );
+      const previousSeq = await this.conversationRepository.findReadSeq(
+        conversation.id,
+        senderId,
+        manager,
+      );
       await this.conversationRepository.markRead(
         conversation.id,
         senderId,
         messages[messages.length - 1].seq,
         manager,
       );
-      return { conversation, messages, messageId };
+      return { conversation, messages, messageId, previousSeq };
     });
 
     const messages = await this.toMessageDtos(result.messages);
     // Gửi lại cũng báo, phòng khi lần trước server dừng ngay sau commit.
     // Không trùng: app gộp tin theo `id`, hàng đợi bỏ qua jobId đã có.
     this.emitWritten(result.conversation, messages);
+    if (result.previousSeq !== undefined) {
+      // Gửi tin nghĩa là đã đọc các tin trước đó.
+      await this.emitRead(
+        result.conversation,
+        senderId,
+        result.previousSeq,
+        result.conversation.lastMessageSeq,
+      );
+    }
     // Không chờ: tin đã lưu, hàng đợi lỗi chỉ làm mất push.
     this.chatQueue
       .addPushJob({ messageId: result.messageId })
@@ -455,14 +485,20 @@ export class ChatMessageService {
     );
   }
 
+  /** `isShared`: phía bên kia được biết người này đã xem. */
   public async markRead(
     conversation: Conversation,
     userId: string,
     seq: string,
     maxSeq: string,
+    isShared: boolean = true,
   ): Promise<void> {
     // Không cho đánh dấu vượt quá tin cuối, nếu không tin đến sau sẽ bị coi là đã đọc.
-    const readSeq = BigInt(seq) > BigInt(maxSeq) ? maxSeq : seq;
+    const readSeq = minSeq(seq, maxSeq);
+    const previousSeq = await this.conversationRepository.findReadSeq(
+      conversation.id,
+      userId,
+    );
     await this.conversationRepository.markRead(
       conversation.id,
       userId,
@@ -473,6 +509,69 @@ export class ChatMessageService {
       action: RealtimeAction.UPDATED,
       id: conversation.id,
       workspaceId: conversation.workspaceId,
+    });
+    if (isShared) {
+      await this.emitRead(conversation, userId, previousSeq, readSeq);
+    }
+  }
+
+  /** Báo cho những người khác đang xem là người này đang nhập tin gửi cho họ. */
+  public async notifyTyping(
+    conversation: Conversation,
+    userId: string,
+    senderRole: MessageSenderRole,
+  ): Promise<void> {
+    const rooms = this.roomsOf(conversation, true);
+    const names = await this.findUserNames([userId]);
+    const typing: TypingDto = {
+      userId,
+      name: names.get(userId) ?? null,
+      senderRole,
+    };
+    this.realtimeService.emit(
+      // Người thuê đang nhập thì không cần báo lại cho máy khác của chính họ.
+      rooms.filter((room) => room !== Rooms.user(userId)),
+      {
+        entity: RealtimeEntity.CHAT_TYPING,
+        action: RealtimeAction.UPDATED,
+        id: conversation.id,
+        workspaceId: conversation.workspaceId,
+        data: typing,
+      },
+    );
+  }
+
+  /** Báo cho phía bên kia là `userId` đã đọc thêm; không có gì mới với họ thì không báo. */
+  private async emitRead(
+    conversation: Conversation,
+    userId: string,
+    previousSeq: string,
+    seq: string,
+  ): Promise<void> {
+    const { id, workspaceId, type, tenantId, lastPublicMessageSeq } =
+      conversation;
+    const isTenantChat = type === ConversationType.TENANT;
+    const isForTenant = isTenantChat && userId !== tenantId;
+    // Với khách chỉ tính tới tin công khai cuối, nếu không sẽ đoán ra có ghi chú nội bộ.
+    const visibleSeq = isTenantChat ? minSeq(seq, lastPublicMessageSeq) : seq;
+    if (BigInt(visibleSeq) <= BigInt(previousSeq)) return;
+
+    const receipt: ReadReceiptDto = isForTenant
+      ? { userId: null, name: null, seq: visibleSeq }
+      : {
+          userId,
+          name: (await this.findUserNames([userId])).get(userId) ?? null,
+          seq: visibleSeq,
+        };
+    let rooms = this.roomsOf(conversation, false);
+    if (isForTenant && tenantId) rooms = [Rooms.user(tenantId)];
+    this.realtimeService.emit(rooms, {
+      entity: RealtimeEntity.CHAT_READ,
+      action: RealtimeAction.UPDATED,
+      id,
+      workspaceId,
+      ...(isForTenant && { actorId: null }),
+      data: receipt,
     });
   }
 
@@ -577,8 +676,19 @@ export class ChatMessageService {
       : RealtimeEntity.INTERNAL_CONVERSATION;
   }
 
-  /** Người thuê chỉ được báo khi có ít nhất một tin công khai. Tin 1-1 chỉ báo cho hai người trong cuộc. */
+  /** Người thuê chỉ được báo khi có ít nhất một tin công khai. */
   private roomsFor(
+    conversation: Conversation,
+    messages: MessageDto[],
+  ): string[] {
+    return this.roomsOf(
+      conversation,
+      messages.some((message) => message.visibility === MessageVisibility.ALL),
+    );
+  }
+
+  /** Những phòng thấy được cuộc trò chuyện. Tin 1-1 chỉ báo cho hai người trong cuộc. */
+  private roomsOf(
     {
       type,
       workspaceId,
@@ -586,7 +696,7 @@ export class ChatMessageService {
       directUserLowId,
       directUserHighId,
     }: Conversation,
-    messages: MessageDto[],
+    includeTenant: boolean,
   ): string[] {
     if (type === ConversationType.INTERNAL_GROUP) {
       return [Rooms.workspace(workspaceId)];
@@ -598,8 +708,7 @@ export class ChatMessageService {
     }
 
     const workspaceRoom = Rooms.workspaceModule(workspaceId, "chat");
-    return tenantId &&
-      messages.some((message) => message.visibility === MessageVisibility.ALL)
+    return tenantId && includeTenant
       ? [workspaceRoom, Rooms.user(tenantId)]
       : [workspaceRoom];
   }

@@ -392,6 +392,31 @@ export class ConversationRepository extends Repository<Conversation> {
       .execute();
   }
 
+  /** Vị trí đã đọc của từng người trong cuộc trò chuyện. */
+  public async findReads(
+    conversationId: string,
+  ): Promise<{ userId: string; seq: string }[]> {
+    return this.manager
+      .createQueryBuilder(ConversationRead, "read")
+      .select("read.userId", "userId")
+      .addSelect("read.lastReadSeq", "seq")
+      .where("read.conversationId = :conversationId", { conversationId })
+      .getRawMany<{ userId: string; seq: string }>();
+  }
+
+  /** "0" nếu chưa đọc lần nào. */
+  public async findReadSeq(
+    conversationId: string,
+    userId: string,
+    manager: EntityManager = this.manager,
+  ): Promise<string> {
+    const read = await manager.findOneBy(ConversationRead, {
+      conversationId,
+      userId,
+    });
+    return read?.lastReadSeq ?? "0";
+  }
+
   /** Ghi vị trí đã đọc; `seq` nhỏ hơn giá trị đang có thì giữ nguyên. */
   public async markRead(
     conversationId: string,

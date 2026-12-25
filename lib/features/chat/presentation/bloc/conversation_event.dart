@@ -103,6 +103,35 @@ class ConversationSeenEvent extends ConversationEvent {
   const ConversationSeenEvent();
 }
 
+class ConversationReadsRefreshEvent extends ConversationEvent {
+  const ConversationReadsRefreshEvent();
+}
+
+/// Phía bên kia vừa đọc thêm.
+class ConversationReadReceivedEvent extends ConversationEvent {
+  final ChatReadModel read;
+
+  const ConversationReadReceivedEvent(this.read);
+}
+
+/// Mình đang nhập tin gửi cho phía bên kia.
+class ConversationTypingEvent extends ConversationEvent {
+  const ConversationTypingEvent();
+}
+
+/// Phía bên kia đang nhập.
+class ConversationTypingReceivedEvent extends ConversationEvent {
+  final ChatTypingModel typing;
+
+  const ConversationTypingReceivedEvent(this.typing);
+}
+
+class ConversationTypingExpiredEvent extends ConversationEvent {
+  final String userId;
+
+  const ConversationTypingExpiredEvent(this.userId);
+}
+
 class ConversationMessageReceivedEvent extends ConversationEvent {
   final ChatMessageModel message;
 

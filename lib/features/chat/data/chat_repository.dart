@@ -102,6 +102,15 @@ abstract class IChatRepository {
     String messageId, {
     String? workspaceId,
   });
+
+  /// Phía bên kia đã đọc tới đâu.
+  Future<List<ChatReadModel>> getReads(
+    String conversationId, {
+    String? workspaceId,
+  });
+
+  /// Báo cho phía bên kia là mình đang nhập tin.
+  Future<void> sendTyping(String conversationId, {String? workspaceId});
   Future<void> markRead(
     String conversationId,
     int seq, {
@@ -293,6 +302,26 @@ class ChatRepository implements IChatRepository {
       workspaceId: workspaceId,
     );
     _localChanges.add(null);
+  }
+
+  @override
+  Future<List<ChatReadModel>> getReads(
+    String conversationId, {
+    String? workspaceId,
+  }) async {
+    final response = await _remoteDataSource.getReads(
+      conversationId,
+      workspaceId: workspaceId,
+    );
+    return _requireData(response.data);
+  }
+
+  @override
+  Future<void> sendTyping(String conversationId, {String? workspaceId}) async {
+    await _remoteDataSource.sendTyping(
+      conversationId,
+      workspaceId: workspaceId,
+    );
   }
 
   @override

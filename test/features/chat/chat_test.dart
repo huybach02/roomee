@@ -92,6 +92,16 @@ class _FakeRealtimeClient implements IRealtimeClient {
     ),
   );
 
+  void emitPresence(String entity, String id, Map<String, dynamic> data) =>
+      _events.add(
+        RealtimeEvent(
+          entity: entity,
+          action: RealtimeAction.updated,
+          id: id,
+          data: data,
+        ),
+      );
+
   void resync() => _resyncs.add(null);
 
   @override
@@ -412,6 +422,19 @@ class _FakeChatRepository implements IChatRepository {
   }) async {
     reads.add(seq);
   }
+
+  List<ChatReadModel> readReceipts = const [];
+  int typingCalls = 0;
+
+  @override
+  Future<List<ChatReadModel>> getReads(
+    String conversationId, {
+    String? workspaceId,
+  }) async => readReceipts;
+
+  @override
+  Future<void> sendTyping(String conversationId, {String? workspaceId}) async =>
+      typingCalls++;
 
   // Phía khu trọ
   WorkspaceConversationDetailModel detail = const WorkspaceConversationDetailModel(
@@ -1108,6 +1131,45 @@ void main() {
         await tester.pump(const Duration(seconds: 2));
       });
     }
+
+    testWidgets('khách thấy "Đã xem" và tên người của khu trọ đang nhập', (
+      tester,
+    ) async {
+      final repo = _FakeChatRepository(
+        stored: [
+          _message(1, role: ChatSenderRole.tenant),
+          _message(2, role: ChatSenderRole.tenant),
+          _message(3),
+        ],
+      )..readReceipts = const [ChatReadModel(seq: 3)];
+      final realtime = _FakeRealtimeClient();
+      await tester.pumpWidget(
+        _app(
+          BlocProvider(
+            create: (_) => ConversationBloc(
+              conversationId: 'c-1',
+              repository: repo,
+              realtimeClient: realtime,
+            ),
+            child: const ConversationScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining(t('chatSeen')), findsOneWidget);
+
+      realtime.emitPresence(RealtimeEntity.chatTyping, 'c-1', {
+        'userId': 'u-lan',
+        'name': 'Lan',
+        'senderRole': 'staff',
+      });
+      await tester.pumpAndSettle();
+      expect(
+        find.text(t('chatTyping', {'name': 'Lan · Nhà trọ A'})),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 7));
+    });
 
     testWidgets('từ tin cũ quay về tin mới nhất', (tester) async {
       final repo = await pumpQuote(tester, 150);
@@ -1893,6 +1955,129 @@ void main() {
       allow(keys: {Perm.chatView});
       await tester.pumpAndSettle();
       expect(find.byType(ChatComposer), findsNothing);
+    });
+
+    testWidgets('đã xem: ở tin của mình khách đã đọc, không ở ghi chú', (
+      tester,
+    ) async {
+      allow(isOwner: true);
+      ChatMessageModel mine(int seq, {bool isInternal = false}) =>
+          ChatMessageModel(
+            id: 'm-$seq',
+            seq: seq,
+            conversationId: 'c-1',
+            senderRole: ChatSenderRole.landlord,
+            senderId: 'u-lan',
+            content: 'Tin $seq',
+            isInternal: isInternal,
+          );
+      final repo = _FakeChatRepository(
+        stored: [mine(1), mine(2), mine(3, isInternal: true), mine(4)],
+      )..readReceipts = const [ChatReadModel(userId: 'u-toan', seq: 3)];
+      final realtime = _FakeRealtimeClient();
+      await pumpChat(tester, repo, realtime);
+      Finder seenIn(int seq) => find.descendant(
+        of: find.ancestor(
+          of: find.text('Tin $seq'),
+          matching: find.byType(MessageBubble),
+        ),
+        matching: find.text(t('chatSeen')),
+      );
+      expect(find.text(t('chatSeen')), findsOneWidget);
+      expect(seenIn(2), findsOneWidget);
+
+      void read(String id, int seq) => realtime.emitPresence(
+        RealtimeEntity.chatRead,
+        id,
+        {'userId': 'u-toan', 'name': 'Toàn', 'seq': '$seq'},
+      );
+      read('c-khác', 4);
+      await tester.pumpAndSettle();
+      expect(seenIn(2), findsOneWidget);
+      read('c-1', 4);
+      await tester.pumpAndSettle();
+      expect(seenIn(4), findsOneWidget);
+      // Sự kiện cũ tới muộn không kéo lùi.
+      read('c-1', 1);
+      await tester.pumpAndSettle();
+      expect(seenIn(4), findsOneWidget);
+    });
+
+    testWidgets('đang nhập: báo tối đa 3 giây một lần, viết ghi chú thì không', (
+      tester,
+    ) async {
+      allow(isOwner: true);
+      final repo = _FakeChatRepository(stored: [_message(1)]);
+      await pumpChat(tester, repo);
+      await tester.enterText(find.byType(TextField), 'a');
+      await tester.enterText(find.byType(TextField), 'ab');
+      await tester.pump();
+      expect(repo.typingCalls, 1);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.enterText(find.byType(TextField), 'abc');
+      await tester.pump();
+      expect(repo.typingCalls, 2);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pump();
+      expect(repo.typingCalls, 2);
+
+      await tester.tap(find.text(t('chatNote')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'ghi chú kín');
+      await tester.pump(const Duration(seconds: 4));
+      expect(repo.typingCalls, 2);
+    });
+
+    testWidgets('hiện người đang nhập, tắt sau 6 giây hoặc khi tin tới', (
+      tester,
+    ) async {
+      allow(isOwner: true);
+      final repo = _FakeChatRepository(stored: [_message(1)]);
+      final realtime = _FakeRealtimeClient();
+      await pumpChat(tester, repo, realtime);
+      void typing(String userId, String name, String role) =>
+          realtime.emitPresence(RealtimeEntity.chatTyping, 'c-1', {
+            'userId': userId,
+            'name': name,
+            'senderRole': role,
+          });
+      final line = find.text(t('chatTyping', {'name': 'Toàn'}));
+
+      // Chính mình đang nhập ở máy khác thì không hiện.
+      typing('u-lan', 'Lan', 'staff');
+      await tester.pumpAndSettle();
+      expect(find.text(t('chatTyping', {'name': 'Lan'})), findsNothing);
+
+      typing('u-toan', 'Toàn', 'tenant');
+      await tester.pump(const Duration(seconds: 4));
+      expect(line, findsOneWidget);
+      typing('u-toan', 'Toàn', 'tenant');
+      await tester.pump(const Duration(seconds: 4));
+      expect(line, findsOneWidget, reason: 'tín hiệu mới thì đếm lại');
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(line, findsNothing);
+
+      typing('u-toan', 'Toàn', 'tenant');
+      typing('u-tuan', 'Tuấn', 'staff');
+      await tester.pumpAndSettle();
+      expect(
+        find.text(t('chatTypingMany', {'name': 'Toàn', 'count': '1'})),
+        findsOneWidget,
+      );
+      realtime.emitMessage({
+        'id': 'm-9',
+        'seq': '9',
+        'conversationId': 'c-1',
+        'type': 'text',
+        'senderRole': 'tenant',
+        'sender': {'id': 'u-toan', 'name': 'Toàn'},
+        'content': 'Xong',
+      });
+      await tester.pumpAndSettle();
+      expect(find.text(t('chatTyping', {'name': 'Tuấn'})), findsOneWidget);
+      await tester.pump(const Duration(seconds: 7));
     });
 
     testWidgets('có lại quyền trả lời thì thành viên cũ thấy ngay ô nhập', (
