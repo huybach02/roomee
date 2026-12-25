@@ -1,24 +1,17 @@
 import { injectable } from "tsyringe";
 import { EntityManager, SelectQueryBuilder } from "typeorm";
-import { AppDataSource } from "../../config/data-source.js";
 import { Conversation } from "../../entities/conversation.js";
 import { ConversationMember } from "../../entities/conversationMember.js";
 import { Listing } from "../../entities/listing.js";
 import {
   ListingCardPayload,
-  Message,
   SystemMessagePayload,
 } from "../../entities/message.js";
-import { MessageMention } from "../../entities/messageMention.js";
-import { User } from "../../entities/user.js";
 import { Workspace } from "../../entities/workspace.js";
-import { ChatQueue } from "../../queues/chat/chatQueue.js";
-import { ImageCleanupQueue } from "../../queues/image/imageCleanupQueue.js";
 import { Rooms } from "../../realtime/realtimeRooms.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
 import {
   RealtimeAction,
-  type RealtimeActionType,
   RealtimeEntity,
 } from "../../realtime/realtimeTypes.js";
 import { ConversationMemberRepository } from "../../repositories/conversationMemberRepository.js";
@@ -27,24 +20,15 @@ import {
   ConversationRepository,
 } from "../../repositories/conversationRepository.js";
 import { ListingRepository } from "../../repositories/listingRepository.js";
-import { MessageMentionRepository } from "../../repositories/messageMentionRepository.js";
-import {
-  MessageReactionRepository,
-  type MessageReactionRow,
-} from "../../repositories/messageReactionRepository.js";
 import { MessageRepository } from "../../repositories/messageRepository.js";
 import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
-import { UserRepository } from "../../repositories/userRepository.js";
 import { WorkspaceRepository } from "../../repositories/workspaceRepository.js";
 import { ImageService } from "../../services/imageService.js";
 import { PermissionService } from "../../services/permissionService.js";
 import { AppError } from "../../utils/appError.js";
 import {
   CHAT_MAX_PINNED_CONVERSATIONS,
-  CHAT_MAX_PINS,
-  CHAT_RECALL_WINDOW_MINUTES,
   ConversationJoinedVia,
-  ConversationType,
   ImageEntityType,
   MessageSenderRole,
   MessageType,
@@ -57,6 +41,13 @@ import { PaginationResult, QueryHelper } from "../../utils/queryHelper.js";
 import { todayInVietnam } from "../listing/listingService.js";
 import { NotificationService } from "../notification/notificationService.js";
 import {
+  ChatMessageService,
+  MentionDto,
+  MessageDto,
+  type NewMessage,
+  SendMessageResult,
+} from "./chatMessageService.js";
+import {
   MessageQueryDto,
   ReactDto,
   SendMessageDto,
@@ -65,46 +56,6 @@ import {
   TenantConversationQueryDto,
   WorkspaceConversationQueryDto,
 } from "./chatSchema.js";
-
-export interface MentionDto {
-  userId: string;
-  name: string | null;
-  isOwner: boolean;
-}
-
-export type ReactionDto = Omit<MessageReactionRow, "messageId">;
-
-export interface MessageDto {
-  id: string;
-  seq: string;
-  conversationId: string;
-  type: MessageType;
-  visibility: MessageVisibility;
-  senderRole: MessageSenderRole;
-  sender: { id: string; name: string | null } | null;
-  content: string | null;
-  mentions: MentionDto[];
-  images: { url: string; thumbnailUrl: string }[];
-  reactions: ReactionDto[];
-  pinnedAt: Date | null;
-  /** Nội dung và ảnh đã bị xoá. */
-  isRecalled: boolean;
-  listing: ListingCardPayload | null;
-  system: {
-    event: SystemMessagePayload["event"];
-    targetName: string | null;
-    targetRole: MessageSenderRole | null;
-  } | null;
-  clientId: string | null;
-  /** Tin được trả lời; tin đó lại trả lời tin khác thì không lấy tiếp. */
-  replyTo: Omit<MessageDto, "replyTo"> | null;
-  createdAt: Date;
-}
-
-export interface SendMessageResult {
-  conversationId: string;
-  messages: MessageDto[];
-}
 
 interface ChatWorkspaceDto {
   id: string;
@@ -163,20 +114,6 @@ export interface ChatWorkspaceSummary extends ConversationCounters {
   attention: number;
 }
 
-type NewMessage = Pick<Message, "type" | "senderRole"> & Partial<Message>;
-
-/** Các tin chèn quanh tin của người dùng trong cùng một lần gửi. */
-interface ExtraMessages {
-  before?: NewMessage[];
-  after?: NewMessage[];
-}
-
-/** Kết quả của một transaction ghi tin, dùng để báo realtime sau commit. */
-interface WriteResult {
-  conversation: Conversation;
-  messages: Message[];
-}
-
 function toWorkspaceDto(workspace: Workspace): ChatWorkspaceDto {
   return {
     id: workspace.id,
@@ -191,20 +128,16 @@ function toWorkspaceDto(workspace: Workspace): ChatWorkspaceDto {
 export class ChatService {
   constructor(
     private conversationRepository: ConversationRepository,
+    private chatMessageService: ChatMessageService,
     private messageRepository: MessageRepository,
-    private mentionRepository: MessageMentionRepository,
-    private reactionRepository: MessageReactionRepository,
     private memberRepository: ConversationMemberRepository,
     private roleAssignmentRepository: RoleAssignmentRepository,
     private listingRepository: ListingRepository,
     private workspaceRepository: WorkspaceRepository,
-    private userRepository: UserRepository,
     private imageService: ImageService,
     private permissionService: PermissionService,
     private realtimeService: RealtimeService,
     private notificationService: NotificationService,
-    private chatQueue: ChatQueue,
-    private imageCleanupQueue: ImageCleanupQueue,
   ) {}
 
   // ─── Phía người thuê ─────────────────────────────────────────
@@ -238,7 +171,7 @@ export class ChatService {
     query: MessageQueryDto,
   ): Promise<MessageDto[]> {
     await this.getTenantConversationOrFail(tenantId, id);
-    return this.toMessageDtos(
+    return this.chatMessageService.toMessageDtos(
       await this.messageRepository.findPage(id, {
         ...query,
         publicOnly: true,
@@ -345,7 +278,7 @@ export class ChatService {
     seq: string,
   ): Promise<void> {
     const conversation = await this.getTenantConversationOrFail(tenantId, id);
-    await this.markRead(
+    await this.chatMessageService.markRead(
       conversation,
       tenantId,
       seq,
@@ -376,7 +309,7 @@ export class ChatService {
     if (conversation.workspace.deletedAt) {
       throw AppError.conflict(t("chat.workspaceInactive"));
     }
-    return this.recall(tenantId, id, messageId);
+    return this.chatMessageService.recall(tenantId, id, messageId);
   }
 
   public async getTenantPins(
@@ -384,7 +317,7 @@ export class ChatService {
     id: string,
   ): Promise<MessageDto[]> {
     await this.getTenantConversationOrFail(tenantId, id);
-    return this.toMessageDtos(
+    return this.chatMessageService.toMessageDtos(
       await this.messageRepository.findPinned(id, {
         publicOnly: true,
         viewerId: tenantId,
@@ -402,7 +335,7 @@ export class ChatService {
     if (conversation.workspace.deletedAt) {
       throw AppError.conflict(t("chat.workspaceInactive"));
     }
-    return this.setPinned({
+    return this.chatMessageService.setPinned({
       userId: tenantId,
       role: MessageSenderRole.TENANT,
       conversationId: id,
@@ -421,7 +354,13 @@ export class ChatService {
     if (conversation.workspace.deletedAt) {
       throw AppError.conflict(t("chat.workspaceInactive"));
     }
-    return this.react(tenantId, id, messageId, dto.emoji, true);
+    return this.chatMessageService.react(
+      tenantId,
+      id,
+      messageId,
+      dto.emoji,
+      true,
+    );
   }
 
   public async hideTenantMessage(
@@ -430,7 +369,12 @@ export class ChatService {
     messageId: string,
   ): Promise<void> {
     const conversation = await this.getTenantConversationOrFail(tenantId, id);
-    await this.hide(conversation, tenantId, messageId, true);
+    await this.chatMessageService.hide(
+      conversation,
+      tenantId,
+      messageId,
+      true,
+    );
   }
 
   // ─── Phía khu trọ ────────────────────────────────────────────
@@ -504,7 +448,7 @@ export class ChatService {
     query: MessageQueryDto,
   ): Promise<MessageDto[]> {
     await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
-    return this.toMessageDtos(
+    return this.chatMessageService.toMessageDtos(
       await this.messageRepository.findPage(id, {
         ...query,
         publicOnly: false,
@@ -539,7 +483,7 @@ export class ChatService {
       }
     }
 
-    const result = await this.sendMessage({
+    const result = await this.chatMessageService.sendMessage({
       senderId: userId,
       senderRole: isOwner
         ? MessageSenderRole.LANDLORD
@@ -584,7 +528,7 @@ export class ChatService {
     messageId: string,
   ): Promise<MessageDto> {
     await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
-    return this.recall(userId, id, messageId);
+    return this.chatMessageService.recall(userId, id, messageId);
   }
 
   public async getWorkspacePins(
@@ -593,7 +537,7 @@ export class ChatService {
     id: string,
   ): Promise<MessageDto[]> {
     await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
-    return this.toMessageDtos(
+    return this.chatMessageService.toMessageDtos(
       await this.messageRepository.findPinned(id, {
         publicOnly: false,
         viewerId: userId,
@@ -611,7 +555,7 @@ export class ChatService {
     const workspace = await this.getWorkspaceOrFail(workspaceId);
     await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
     await this.assertCanSend(workspace, userId, id);
-    return this.setPinned({
+    return this.chatMessageService.setPinned({
       userId,
       role:
         workspace.userId === userId
@@ -633,7 +577,13 @@ export class ChatService {
     const workspace = await this.getWorkspaceOrFail(workspaceId);
     await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
     await this.assertCanSend(workspace, userId, id);
-    return this.react(userId, id, messageId, dto.emoji, false);
+    return this.chatMessageService.react(
+      userId,
+      id,
+      messageId,
+      dto.emoji,
+      false,
+    );
   }
 
   public async hideWorkspaceMessage(
@@ -647,7 +597,12 @@ export class ChatService {
       userId,
       id,
     );
-    await this.hide(conversation, userId, messageId, false);
+    await this.chatMessageService.hide(
+      conversation,
+      userId,
+      messageId,
+      false,
+    );
   }
 
   /** Những người `userId` nhắc được trong cuộc trò chuyện, chủ trọ đứng đầu. */
@@ -660,7 +615,7 @@ export class ChatService {
     await this.getWorkspaceConversationOrFail(workspaceId, userId, id);
 
     const ids = [...(await this.findMentionableIds(workspace, userId, id))];
-    const names = await this.findUserNames(ids);
+    const names = await this.chatMessageService.findUserNames(ids);
     return ids
       .map((mentionableId) => ({
         userId: mentionableId,
@@ -686,7 +641,7 @@ export class ChatService {
       if (!(await this.canReply(workspaceId, userId))) {
         throw AppError.forbidden(t("permission.forbidden"));
       }
-      await this.changeMembers(id, async (manager) =>
+      await this.chatMessageService.changeMembers(id, async (manager) =>
         (await this.addSelfMember(manager, id, userId))
           ? this.systemMessage("joined", userId, MessageVisibility.ALL)
           : null,
@@ -707,7 +662,7 @@ export class ChatService {
       throw AppError.forbidden(t("chat.cannotLeave"));
     }
 
-    await this.changeMembers(id, async (manager) => {
+    await this.chatMessageService.changeMembers(id, async (manager) => {
       const member = await this.memberRepository.findMember(
         id,
         userId,
@@ -734,7 +689,7 @@ export class ChatService {
       throw AppError.badRequest(t("chat.cannotRemoveOwner"));
     }
 
-    await this.changeMembers(id, async (manager) => {
+    await this.chatMessageService.changeMembers(id, async (manager) => {
       const member = await this.memberRepository.findMember(
         id,
         memberUserId,
@@ -763,7 +718,12 @@ export class ChatService {
       userId,
       id,
     );
-    await this.markRead(conversation, userId, seq, conversation.lastMessageSeq);
+    await this.chatMessageService.markRead(
+      conversation,
+      userId,
+      seq,
+      conversation.lastMessageSeq,
+    );
   }
 
   public async pinWorkspaceConversation(
@@ -810,7 +770,7 @@ export class ChatService {
           workspaceIds,
         ),
       ]);
-    const lastMessages = await this.findLastMessageMap(
+    const lastMessages = await this.chatMessageService.findLastMessageMap(
       [...latestMessageIds.values()],
       userId,
       false,
@@ -874,7 +834,7 @@ export class ChatService {
     listingCard: ListingCardPayload | null,
     resolveConversationId: (manager: EntityManager) => Promise<string>,
   ): Promise<SendMessageResult> {
-    return this.sendMessage({
+    return this.chatMessageService.sendMessage({
       senderId: tenantId,
       senderRole: MessageSenderRole.TENANT,
       dto,
@@ -899,405 +859,6 @@ export class ChatService {
         };
       },
     });
-  }
-
-  private async sendMessage(input: {
-    senderId: string;
-    senderRole: MessageSenderRole;
-    dto: SendMessageDto;
-    visibility?: MessageVisibility;
-    mentionedIds?: string[];
-    resolveConversationId: (manager: EntityManager) => Promise<string>;
-    beforeSave: (
-      manager: EntityManager,
-      conversationId: string,
-    ) => Promise<ExtraMessages>;
-  }): Promise<SendMessageResult> {
-    const {
-      senderId,
-      senderRole,
-      dto,
-      visibility = MessageVisibility.ALL,
-      mentionedIds = [],
-    } = input;
-
-    const result = await AppDataSource.transaction(async (manager) => {
-      const conversation = await this.lockOrFail(
-        manager,
-        await input.resolveConversationId(manager),
-      );
-
-      // Kiểm tra sau khi khoá để hai lần gửi lại cùng lúc không cùng ghi.
-      const sent = await this.messageRepository.findByClientId(
-        manager,
-        conversation.id,
-        dto.clientId,
-      );
-      if (sent) {
-        const messages = await this.messageRepository.findSentTogether(
-          manager,
-          conversation.id,
-          sent.id,
-          senderRole === MessageSenderRole.TENANT,
-        );
-        return { conversation, messages, messageId: sent.id };
-      }
-      if (
-        dto.replyToId &&
-        !(await this.messageRepository.isReplyable(
-          manager,
-          conversation.id,
-          dto.replyToId,
-          visibility === MessageVisibility.ALL,
-        ))
-      ) {
-        throw AppError.badRequest(t("chat.invalidReply"));
-      }
-
-      const { before = [], after = [] } = await input.beforeSave(
-        manager,
-        conversation.id,
-      );
-      const messages = await this.saveMessages(manager, conversation.id, [
-        ...before,
-        {
-          type:
-            dto.imagePaths.length > 0 ? MessageType.IMAGE : MessageType.TEXT,
-          visibility,
-          senderRole,
-          senderId,
-          content: dto.content || null,
-          clientId: dto.clientId,
-          replyToId: dto.replyToId ?? null,
-        },
-        ...after,
-      ]);
-      const { id: messageId, seq } = messages[before.length];
-      await this.imageService.attachToMessage(
-        manager,
-        messageId,
-        dto.imagePaths,
-        senderId,
-      );
-      await manager.save(
-        MessageMention,
-        mentionedIds.map((userId) =>
-          manager.create(MessageMention, {
-            messageId,
-            userId,
-            conversationId: conversation.id,
-            seq,
-          }),
-        ),
-      );
-      await this.conversationRepository.markRead(
-        conversation.id,
-        senderId,
-        messages[messages.length - 1].seq,
-        manager,
-      );
-      return { conversation, messages, messageId };
-    });
-
-    const messages = await this.toMessageDtos(result.messages);
-    // Gửi lại cũng báo, phòng khi lần trước server dừng ngay sau commit.
-    // Không trùng: app gộp tin theo `id`, hàng đợi bỏ qua jobId đã có.
-    this.emitWritten(result.conversation, messages);
-    // Không chờ: tin đã lưu, hàng đợi lỗi chỉ làm mất push.
-    this.chatQueue
-      .addPushJob({ messageId: result.messageId })
-      .catch((error) => {
-        console.error("[ChatService] Failed to enqueue push:", error);
-      });
-    return { conversationId: result.conversation.id, messages };
-  }
-
-  /** Thu hồi tin của chính mình ở mọi phía; thu hồi lại tin đã thu hồi thì không làm gì. */
-  private async recall(
-    userId: string,
-    conversationId: string,
-    messageId: string,
-  ): Promise<MessageDto> {
-    const result = await AppDataSource.transaction(async (manager) => {
-      const conversation = await this.lockOrFail(manager, conversationId);
-      const message = await manager.findOneBy(Message, {
-        id: messageId,
-        conversationId,
-      });
-      if (!message) throw AppError.notFound(t("chat.messageNotFound"));
-      if (
-        message.senderId !== userId ||
-        ![MessageType.TEXT, MessageType.IMAGE].includes(message.type)
-      ) {
-        throw AppError.forbidden(t("chat.cannotRecall"));
-      }
-      if (message.recalledAt) return { conversation, removedImageIds: [] };
-
-      if (!(await this.messageRepository.recall(manager, messageId))) {
-        throw AppError.conflict(
-          t("chat.recallExpired", { minutes: CHAT_RECALL_WINDOW_MINUTES }),
-        );
-      }
-      const removedImageIds = await this.imageService.detachFromMessage(
-        manager,
-        messageId,
-      );
-      const last = await this.messageRepository.findLastPublicByUser(
-        manager,
-        conversationId,
-      );
-      await this.conversationRepository.updateLastMessage(
-        manager,
-        conversationId,
-        { awaitingReply: last?.senderRole === MessageSenderRole.TENANT },
-      );
-      return { conversation, removedImageIds };
-    });
-
-    const [message] = await this.toMessageDtos(
-      await this.messageRepository.findByIds([messageId]),
-    );
-    this.emitWritten(result.conversation, [message], RealtimeAction.UPDATED);
-    if (result.removedImageIds.length > 0) {
-      // Không chờ: hàng đợi lỗi thì cron dọn ảnh tạm vẫn xoá file.
-      this.imageCleanupQueue
-        .addCleanupJob(result.removedImageIds)
-        .catch((error) => {
-          console.error("[ChatService] Failed to enqueue cleanup:", error);
-        });
-    }
-    return message;
-  }
-
-  /**
-   * Ghim hoặc bỏ ghim, kèm tin hệ thống báo cho những người thấy được tin đó.
-   * Trả về tin vừa đổi rồi tới tin hệ thống; không có gì đổi thì chỉ có tin.
-   */
-  private async setPinned(input: {
-    userId: string;
-    role: MessageSenderRole;
-    conversationId: string;
-    messageId: string;
-    isPinned: boolean;
-  }): Promise<MessageDto[]> {
-    const { userId, role, conversationId, messageId, isPinned } = input;
-
-    const result = await AppDataSource.transaction(
-      async (manager): Promise<WriteResult> => {
-        const conversation = await this.lockOrFail(manager, conversationId);
-        const message = await manager.findOneBy(Message, { id: messageId });
-        const isAllowed = await this.messageRepository.isReplyable(
-          manager,
-          conversationId,
-          messageId,
-          role === MessageSenderRole.TENANT,
-        );
-        if (!message || !isAllowed) {
-          throw AppError.notFound(t("chat.messageNotFound"));
-        }
-        if ((message.pinnedAt !== null) === isPinned) {
-          return { conversation, messages: [] };
-        }
-
-        if (isPinned) {
-          const count = await this.messageRepository.countPinned(
-            manager,
-            conversationId,
-            message.visibility,
-          );
-          if (count >= CHAT_MAX_PINS) {
-            throw AppError.conflict(t("chat.pinLimit", { max: CHAT_MAX_PINS }));
-          }
-        }
-        await manager.update(
-          Message,
-          { id: messageId },
-          { pinnedAt: isPinned ? new Date() : null },
-        );
-        return {
-          conversation,
-          messages: await this.saveMessages(manager, conversationId, [
-            {
-              type: MessageType.SYSTEM,
-              senderRole: MessageSenderRole.SYSTEM,
-              // Tin báo ghim ghi chú nội bộ cũng phải là nội bộ.
-              visibility: message.visibility,
-              payload: {
-                event: isPinned ? "pinned" : "unpinned",
-                targetUserId: userId,
-                targetRole: role,
-              },
-              replyToId: messageId,
-            },
-          ]),
-        };
-      },
-    );
-
-    const [message, ...notices] = await this.toMessageDtos([
-      ...(await this.messageRepository.findByIds([messageId])),
-      ...result.messages,
-    ]);
-    if (notices.length > 0) {
-      this.emitMessages(
-        result.conversation,
-        [message],
-        RealtimeAction.UPDATED,
-      );
-      this.emitWritten(result.conversation, notices);
-    }
-    return [message, ...notices];
-  }
-
-  /** Không tính là tin mới: không push, không đổi số chưa đọc và thứ tự cuộc trò chuyện. */
-  private async react(
-    userId: string,
-    conversationId: string,
-    messageId: string,
-    emoji: string | null,
-    publicOnly: boolean,
-  ): Promise<MessageDto> {
-    const conversation = await AppDataSource.transaction(async (manager) => {
-      // Khoá để không thả vào tin đang được thu hồi.
-      const conversation = await this.lockOrFail(manager, conversationId);
-      const isAllowed = await this.messageRepository.isReplyable(
-        manager,
-        conversationId,
-        messageId,
-        publicOnly,
-      );
-      if (!isAllowed) throw AppError.notFound(t("chat.messageNotFound"));
-      await this.reactionRepository.setReaction(
-        manager,
-        messageId,
-        userId,
-        emoji,
-      );
-      return conversation;
-    });
-
-    const [message] = await this.toMessageDtos(
-      await this.messageRepository.findByIds([messageId]),
-    );
-    this.emitMessages(conversation, [message], RealtimeAction.UPDATED);
-    return message;
-  }
-
-  /** Xoá tin chỉ ở phía `userId`. */
-  private async hide(
-    { id, workspaceId }: Conversation,
-    userId: string,
-    messageId: string,
-    publicOnly: boolean,
-  ): Promise<void> {
-    const [message] = await this.messageRepository.findByIds([messageId]);
-    if (
-      message?.conversationId !== id ||
-      message.type === MessageType.SYSTEM ||
-      (publicOnly && message.visibility !== MessageVisibility.ALL)
-    ) {
-      throw AppError.notFound(t("chat.messageNotFound"));
-    }
-
-    await this.messageRepository.hide(messageId, userId);
-    const room = Rooms.user(userId);
-    this.realtimeService.emit(room, {
-      entity: RealtimeEntity.CHAT_MESSAGE,
-      action: RealtimeAction.DELETED,
-      id: messageId,
-      workspaceId,
-    });
-    this.realtimeService.emit(room, {
-      entity: RealtimeEntity.CONVERSATION,
-      action: RealtimeAction.UPDATED,
-      id,
-      workspaceId,
-    });
-  }
-
-  /** Đổi thành viên và ghi tin hệ thống kèm theo; `change` trả về null nghĩa là không có gì đổi. */
-  private async changeMembers(
-    conversationId: string,
-    change: (manager: EntityManager) => Promise<NewMessage | null>,
-  ): Promise<void> {
-    const result = await AppDataSource.transaction(
-      async (manager): Promise<WriteResult | null> => {
-        const conversation = await this.lockOrFail(manager, conversationId);
-        const message = await change(manager);
-        if (!message) return null;
-        return {
-          conversation,
-          messages: await this.saveMessages(manager, conversationId, [message]),
-        };
-      },
-    );
-    if (!result) return;
-
-    this.emitWritten(
-      result.conversation,
-      await this.toMessageDtos(result.messages),
-    );
-  }
-
-  /** Lưu lần lượt để thứ tự `seq` đúng thứ tự trong mảng, rồi cập nhật tin cuối của cuộc trò chuyện. */
-  private async saveMessages(
-    manager: EntityManager,
-    conversationId: string,
-    inputs: NewMessage[],
-  ): Promise<Message[]> {
-    const messages: Message[] = [];
-    for (const input of inputs) {
-      messages.push(
-        await manager.save(
-          Message,
-          manager.create(Message, {
-            visibility: MessageVisibility.ALL,
-            ...input,
-            conversationId,
-          }),
-        ),
-      );
-    }
-
-    const newestFirst = [...messages].reverse();
-    const last = newestFirst[0];
-    const lastPublic = newestFirst.find(
-      (message) => message.visibility === MessageVisibility.ALL,
-    );
-    // Ghi chú nội bộ chưa phải là câu trả lời cho người thuê.
-    const lastByUser = newestFirst.find(
-      (message) =>
-        message.type !== MessageType.SYSTEM &&
-        message.visibility === MessageVisibility.ALL,
-    );
-    await this.conversationRepository.updateLastMessage(
-      manager,
-      conversationId,
-      {
-        lastMessageId: last.id,
-        lastMessageSeq: last.seq,
-        ...(lastPublic && {
-          lastPublicMessageId: lastPublic.id,
-          lastPublicMessageSeq: lastPublic.seq,
-        }),
-        ...(lastByUser && {
-          awaitingReply: lastByUser.senderRole === MessageSenderRole.TENANT,
-        }),
-      },
-    );
-    return messages;
-  }
-
-  private async lockOrFail(
-    manager: EntityManager,
-    id: string,
-  ): Promise<Conversation> {
-    const conversation = await this.conversationRepository.lockById(
-      manager,
-      id,
-    );
-    if (!conversation) throw AppError.notFound(t("chat.notFound"));
-    return conversation;
   }
 
   /** false nếu đã là thành viên. */
@@ -1361,27 +922,6 @@ export class ChatService {
     };
   }
 
-  private async markRead(
-    conversation: Conversation,
-    userId: string,
-    seq: string,
-    maxSeq: string,
-  ): Promise<void> {
-    // Không cho đánh dấu vượt quá tin cuối, nếu không tin đến sau sẽ bị coi là đã đọc.
-    const readSeq = BigInt(seq) > BigInt(maxSeq) ? maxSeq : seq;
-    await this.conversationRepository.markRead(
-      conversation.id,
-      userId,
-      readSeq,
-    );
-    this.realtimeService.emit(Rooms.user(userId), {
-      entity: RealtimeEntity.CONVERSATION,
-      action: RealtimeAction.UPDATED,
-      id: conversation.id,
-      workspaceId: conversation.workspaceId,
-    });
-  }
-
   /** Ghim ở phía `userId`; `visible` là các cuộc trò chuyện tính chung giới hạn ghim. */
   private async pinConversation(
     { id, workspaceId }: Conversation,
@@ -1410,66 +950,6 @@ export class ChatService {
       id,
       workspaceId,
     });
-  }
-
-  /** Gọi sau khi commit. `conversation` là trạng thái trước khi ghi. */
-  private emitWritten(
-    conversation: Conversation,
-    messages: MessageDto[],
-    action: RealtimeActionType = RealtimeAction.CREATED,
-  ): void {
-    this.emitMessages(conversation, messages, action);
-
-    const { id, workspaceId, lastMessageId } = conversation;
-    this.realtimeService.emit(this.roomsFor(conversation, messages), {
-      entity: RealtimeEntity.CONVERSATION,
-      action: lastMessageId ? RealtimeAction.UPDATED : RealtimeAction.CREATED,
-      id,
-      workspaceId,
-    });
-  }
-
-  private emitMessages(
-    conversation: Conversation,
-    messages: MessageDto[],
-    action: RealtimeActionType,
-  ): void {
-    for (const message of messages) {
-      this.realtimeService.emit(this.roomsFor(conversation, [message]), {
-        entity: RealtimeEntity.CHAT_MESSAGE,
-        action,
-        id: message.id,
-        workspaceId: conversation.workspaceId,
-        data: message,
-      });
-    }
-  }
-
-  /** Người thuê chỉ được báo khi có ít nhất một tin công khai. Tin 1-1 chỉ báo cho hai người trong cuộc. */
-  private roomsFor(
-    {
-      type,
-      workspaceId,
-      tenantId,
-      directUserLowId,
-      directUserHighId,
-    }: Conversation,
-    messages: MessageDto[],
-  ): string[] {
-    if (type === ConversationType.INTERNAL_GROUP) {
-      return [Rooms.workspace(workspaceId)];
-    }
-    if (type === ConversationType.INTERNAL_DIRECT) {
-      return [directUserLowId, directUserHighId]
-        .filter((userId) => userId !== null)
-        .map(Rooms.user);
-    }
-
-    const workspaceRoom = Rooms.workspaceModule(workspaceId, "chat");
-    return tenantId &&
-      messages.some((message) => message.visibility === MessageVisibility.ALL)
-      ? [workspaceRoom, Rooms.user(tenantId)]
-      : [workspaceRoom];
   }
 
   // ─── Kiểm tra & tra cứu ──────────────────────────────────────
@@ -1631,149 +1111,13 @@ export class ChatService {
 
   // ─── Dựng DTO ────────────────────────────────────────────────
 
-  private async toMessageDtos(messages: Message[]): Promise<MessageDto[]> {
-    const replied = await this.messageRepository.findByIds([
-      ...new Set(
-        messages.flatMap((message) => message.replyToId ?? []),
-      ),
-    ]);
-    const dtos = await this.buildMessageDtos([...messages, ...replied]);
-    const repliedDtos = new Map(
-      dtos.slice(messages.length).map((dto) => [dto.id, dto]),
-    );
-    return messages.map((message, index) => ({
-      ...dtos[index],
-      replyTo: repliedDtos.get(message.replyToId ?? "") ?? null,
-    }));
-  }
-
-  private async buildMessageDtos(
-    messages: Message[],
-  ): Promise<Omit<MessageDto, "replyTo">[]> {
-    const targetIdOf = (message: Message): string | null =>
-      message.type === MessageType.SYSTEM
-        ? (message.payload as SystemMessagePayload).targetUserId
-        : null;
-
-    const mentions = await this.mentionRepository.findByMessages(
-      messages.map((message) => message.id),
-    );
-    const reactions = await this.reactionRepository.findByMessages(
-      messages.map((message) => message.id),
-    );
-    const images = await this.imageService.getImagesMap(
-      ImageEntityType.MESSAGE,
-      messages
-        .filter(
-          (message) =>
-            message.type === MessageType.IMAGE && !message.recalledAt,
-        )
-        .map((message) => message.id),
-    );
-    const names = await this.findUserNames(
-      messages.flatMap((message) => [message.senderId, targetIdOf(message)]),
-    );
-
-    return messages.map((message) => {
-      const targetId = targetIdOf(message);
-      return {
-        id: message.id,
-        seq: message.seq,
-        conversationId: message.conversationId,
-        type: message.type,
-        visibility: message.visibility,
-        senderRole: message.senderRole,
-        sender: message.senderId
-          ? { id: message.senderId, name: names.get(message.senderId) ?? null }
-          : null,
-        content: message.content ?? null,
-        mentions: mentions
-          .filter((mention) => mention.messageId === message.id)
-          .map(({ userId, name, isOwner }) => ({ userId, name, isOwner })),
-        images: (images.get(message.id) ?? []).map(({ url, path }) => ({
-          url,
-          thumbnailUrl: this.imageService.buildThumbnailUrl(path),
-        })),
-        reactions: reactions
-          .filter((reaction) => reaction.messageId === message.id)
-          .map(({ messageId: _, ...reaction }) => reaction),
-        pinnedAt: message.pinnedAt ?? null,
-        isRecalled: message.recalledAt != null,
-        listing:
-          message.type === MessageType.LISTING
-            ? (message.payload as ListingCardPayload)
-            : null,
-        system: targetId
-          ? {
-              event: (message.payload as SystemMessagePayload).event,
-              targetName: names.get(targetId) ?? null,
-              targetRole:
-                (message.payload as SystemMessagePayload).targetRole ?? null,
-            }
-          : null,
-        clientId: message.clientId ?? null,
-        createdAt: message.createdAt,
-      };
-    });
-  }
-
-  /** Gồm cả tài khoản đã xoá mềm để tin cũ vẫn hiện tên. */
-  private async findUserNames(
-    userIds: (string | null)[],
-  ): Promise<Map<string, string | null>> {
-    const ids = [...new Set(userIds.filter((id) => id !== null))];
-    if (ids.length === 0) return new Map();
-
-    const users: Pick<User, "id" | "fullName">[] = await this.userRepository
-      .createQueryBuilder("user")
-      .withDeleted()
-      .select(["user.id", "user.fullName"])
-      .where("user.id IN (:...ids)", { ids })
-      .getMany();
-    return new Map(users.map((user) => [user.id, user.fullName]));
-  }
-
-  /** id tin cuối → tin hiện ở dòng xem trước. `viewerId` đã xoá tin cuối thì lấy tin liền trước còn thấy được. */
-  private async findLastMessageMap(
-    ids: (string | null)[],
-    viewerId: string,
-    publicOnly: boolean,
-  ): Promise<Map<string, MessageDto>> {
-    const messages = await this.messageRepository.findByIds(
-      ids.filter((id) => id !== null),
-    );
-    const hiddenIds = await this.messageRepository.findHiddenIds(
-      messages.map((message) => message.id),
-      viewerId,
-    );
-    const shown = await Promise.all(
-      messages.map(async (message) =>
-        hiddenIds.has(message.id)
-          ? this.messageRepository.findPage(message.conversationId, {
-              limit: 1,
-              publicOnly,
-              viewerId,
-            })
-          : [message],
-      ),
-    );
-    const dtos = await this.toMessageDtos(shown.flat());
-    const byId = new Map(dtos.map((dto) => [dto.id, dto]));
-    return new Map(
-      messages.flatMap((message, index) => {
-        const dto = byId.get(shown[index][0]?.id ?? "");
-        return dto ? [[message.id, dto] as const] : [];
-      }),
-    );
-  }
-
   private async toTenantConversationDtos(
     conversations: Conversation[],
     tenantId: string,
   ): Promise<TenantConversationDto[]> {
     const ids = conversations.map((conversation) => conversation.id);
     const [lastMessages, unreadCounts, pinnedIds] = await Promise.all([
-      this.findLastMessageMap(
+      this.chatMessageService.findLastMessageMap(
         conversations.map((conversation) => conversation.lastPublicMessageId),
         tenantId,
         true,
@@ -1803,7 +1147,7 @@ export class ChatService {
     const ids = conversations.map((conversation) => conversation.id);
     const [lastMessages, unreadCounts, mentionedIds, pinnedIds] =
       await Promise.all([
-        this.findLastMessageMap(
+        this.chatMessageService.findLastMessageMap(
           conversations.map((conversation) => conversation.lastMessageId),
           userId,
           false,
