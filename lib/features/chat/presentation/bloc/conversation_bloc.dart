@@ -10,8 +10,10 @@ import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/realtime/realtime_event.dart';
 import 'package:roomee/core/realtime/refresh_coalescer.dart';
 import 'package:roomee/features/chat/data/chat_repository.dart';
+import 'package:roomee/features/chat/data/internal_chat_repository.dart';
 import 'package:roomee/core/models/chat_message_model.dart';
 import 'package:roomee/core/models/conversation_model.dart';
+import 'package:roomee/core/models/internal_chat_model.dart';
 import 'package:roomee/features/general/data/general_repository.dart';
 import 'package:roomee/utils/constanst.dart';
 import 'package:roomee/utils/function_helper.dart';
@@ -20,16 +22,18 @@ part 'conversation_event.dart';
 part 'conversation_state.dart';
 
 /// Tin nhắn của một cuộc trò chuyện, mở từ danh sách ([conversationId])
-/// hoặc từ một tin đăng ([listingId]). Có [workspaceId] là xem từ phía khu trọ.
+/// hoặc từ một tin đăng ([listingId]). Có [workspaceId] là xem từ phía khu trọ,
+/// có [internalRepository] là chat nội bộ, còn lại là phía người thuê.
 class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
   final IChatRepository _repository;
+  final IInternalChatRepository? _internalRepository;
   final IImageUploadRepository _imageUploadRepository;
   final String? _listingId;
   final String? _workspaceId;
   final Duration _readDelay;
   StreamSubscription<RealtimeEvent>? _messageSub;
   StreamSubscription<void>? _resyncSub;
-  StreamSubscription<RealtimeEvent>? _conversationSub;
+  final List<StreamSubscription<RealtimeEvent>> _headerSubs = [];
   late final RefreshCoalescer _headerCoalescer;
 
   /// Gửi lần lượt để tin đến server đúng thứ tự người dùng bấm.
@@ -42,12 +46,13 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     this._listingId,
     this._workspaceId,
     IChatRepository? repository,
+    this._internalRepository,
     IImageUploadRepository? imageUploadRepository,
     IRealtimeClient? realtimeClient,
     this._readDelay = const Duration(seconds: 1),
     Duration coalescerWindow = const Duration(milliseconds: 500),
   }) : assert(conversationId != null || _listingId != null),
-       _repository = repository ?? ChatRepository(),
+       _repository = _internalRepository ?? repository ?? ChatRepository(),
        _imageUploadRepository = imageUploadRepository ?? GeneralRepository(),
        super(ConversationState(conversationId: conversationId)) {
     on<ConversationLoadEvent>(_onLoad);
@@ -144,17 +149,33 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
         if (!isClosed) add(const ConversationRefreshEvent());
       });
       if (_workspaceId != null) {
-        _conversationSub = realtimeClient
-            .on(RealtimeEntity.conversation)
-            .where((event) => event.id == state.conversationId)
-            .listen((_) => _headerCoalescer.trigger());
+        _headerSubs.add(
+          realtimeClient
+              .on(RealtimeEntity.conversation)
+              .where((event) => event.id == state.conversationId)
+              .listen((_) => _headerCoalescer.trigger()),
+        );
+      }
+      if (_internalRepository != null) {
+        // Ai còn nhắn được phụ thuộc vào nhân sự và vai trò của khu trọ.
+        for (final entity in [
+          RealtimeEntity.staff,
+          RealtimeEntity.role,
+          RealtimeEntity.permission,
+        ]) {
+          _headerSubs.add(
+            realtimeClient
+                .on(entity)
+                .listen((_) => _headerCoalescer.trigger()),
+          );
+        }
       }
     }
   }
 
-  /// Những người nhắc được, chỉ dùng ở phía khu trọ.
+  /// Những người nhắc được, chỉ dùng ở phía khu trọ và nhóm nội bộ.
   Future<List<ChatMentionModel>> getMentionables() =>
-      _repository.getMentionables(_workspaceId!, state.conversationId!);
+      _repository.getMentionables(_workspaceId, state.conversationId!);
 
   Future<List<ChatMessageModel>> _fetchMessages(
     String id, {
@@ -169,19 +190,32 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       );
 
   Future<
-    ({ChatWorkspaceModel workspace, WorkspaceConversationDetailModel? detail})
+    ({
+      ChatWorkspaceModel workspace,
+      WorkspaceConversationDetailModel? detail,
+      InternalConversationModel? internal,
+    })
   >
   _fetchHeader(String id) async {
+    final internalRepository = _internalRepository;
+    if (internalRepository != null) {
+      final internal = await internalRepository.getInternalConversation(id);
+      return (workspace: internal.workspace, detail: null, internal: internal);
+    }
     final workspaceId = _workspaceId;
     if (workspaceId == null) {
       final conversation = await _repository.getConversationById(id);
-      return (workspace: conversation.workspace, detail: null);
+      return (
+        workspace: conversation.workspace,
+        detail: null,
+        internal: null,
+      );
     }
     final detail = await _repository.getWorkspaceConversationDetail(
       workspaceId,
       id,
     );
-    return (workspace: detail.workspace, detail: detail);
+    return (workspace: detail.workspace, detail: detail, internal: null);
   }
 
   Future<void> _onLoad(
@@ -198,6 +232,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       final String? conversationId;
       final ChatWorkspaceModel workspace;
       WorkspaceConversationDetailModel? detail;
+      InternalConversationModel? internal;
       ListingCardModel? attachedListing;
       final listingId = _listingId;
       if (listingId != null) {
@@ -207,7 +242,9 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
         attachedListing = context.attachListing ? context.listingCard : null;
       } else {
         conversationId = state.conversationId!;
-        (:workspace, :detail) = await _fetchHeader(conversationId);
+        (:workspace, :detail, :internal) = await _fetchHeader(
+          conversationId,
+        );
       }
 
       if (conversationId != null) {
@@ -224,6 +261,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
               status: ConversationStatus.loaded,
               workspace: workspace,
               detail: detail,
+              internal: internal,
               attachedListing: () => attachedListing,
               hasReachedMax: messages.length < chatMessagesPageSize,
             ),
@@ -345,11 +383,18 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       emit(
         base
             .mergeMessages(messages)
-            .copyWith(workspace: header.workspace, detail: header.detail),
+            .copyWith(
+              workspace: header.workspace,
+              detail: header.detail,
+              internal: header.internal,
+            ),
       );
       if (!isClosed) add(const ConversationPinsRefreshEvent());
     } catch (_) {
       // Làm mới ngầm thất bại thì giữ nguyên tin đang hiển thị
+      if (_internalRepository != null && !isClosed) {
+        add(const ConversationHeaderRefreshEvent());
+      }
     }
   }
 
@@ -364,11 +409,27 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     try {
       final header = await _fetchHeader(conversationId);
       emit(
-        state.copyWith(workspace: header.workspace, detail: header.detail),
+        state.copyWith(
+          workspace: header.workspace,
+          detail: header.detail,
+          internal: header.internal,
+        ),
       );
-    } catch (_) {
+    } catch (e) {
       // Làm mới ngầm thất bại thì giữ nguyên thông tin đang hiển thị
+      _closeIfRemoved(e, emit);
     }
+  }
+
+  /// Không còn ở khu trọ thì ẩn ngay nội dung chat nội bộ đang mở.
+  void _closeIfRemoved(Object error, Emitter<ConversationState> emit) {
+    if (_internalRepository == null || error is! NotFoundException) return;
+    emit(
+      state.copyWith(
+        status: ConversationStatus.failure,
+        errorMessage: () => error.message,
+      ),
+    );
   }
 
   Future<void> _runMemberAction(
@@ -590,7 +651,8 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
         error: e is ApiException ? e.message : t('errors.unexpected'),
       );
       // Khu trọ đã ngưng hoạt động hoặc vừa bị gỡ: tải lại để hiện đúng trạng thái.
-      if ((isConflict || e is ForbiddenException) && !isClosed) {
+      final isRemoved = _internalRepository != null && e is NotFoundException;
+      if ((isConflict || isRemoved || e is ForbiddenException) && !isClosed) {
         add(const ConversationRefreshEvent());
       }
     }
@@ -655,7 +717,9 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     if (_readTimer != null) unawaited(_flushRead());
     _messageSub?.cancel();
     _resyncSub?.cancel();
-    _conversationSub?.cancel();
+    for (final sub in _headerSubs) {
+      sub.cancel();
+    }
     _headerCoalescer.dispose();
     return super.close();
   }

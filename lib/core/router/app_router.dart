@@ -15,6 +15,7 @@ import 'package:roomee/features/auth/presentation/screens/login_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/otp_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/register_screen.dart';
 import 'package:roomee/features/auth/presentation/screens/reset_password_screen.dart';
+import 'package:roomee/features/chat/data/internal_chat_repository.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_bloc.dart';
 import 'package:roomee/features/chat/presentation/screens/conversation_list_screen.dart';
 import 'package:roomee/features/chat/presentation/screens/conversation_screen.dart';
@@ -88,6 +89,7 @@ class AppRoutes {
   static const String changePassword = '/change-password';
   static const String notifications = '/notifications';
   static const String conversation = '/conversation';
+  static const String internalConversation = '/conversation/internal';
   static const String chatWorkspaceConversations =
       '/chat/workspace-conversations';
 }
@@ -566,6 +568,26 @@ GoRouter createAppRouter({
                 conversationId: extra['conversationId'] as String?,
                 listingId: extra['listingId'] as String?,
                 workspaceId: extra['workspaceId'] as String?,
+                realtimeClient: realtimeClientOf(context),
+              ),
+              child: const ConversationScreen(),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.internalConversation,
+        name: 'internalConversation',
+        pageBuilder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          return _buildSlidePage(
+            state,
+            BlocProvider<ConversationBloc>(
+              create: (context) => ConversationBloc(
+                conversationId: extra['conversationId'] as String? ?? '',
+                internalRepository: InternalChatRepository(),
                 realtimeClient: realtimeClientOf(context),
               ),
               child: const ConversationScreen(),

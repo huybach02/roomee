@@ -745,5 +745,17 @@
   "chatSystemJoined": "{name} đã tham gia hỗ trợ",
   "chatSystemAdded": "Chủ trọ đã thêm {name}",
   "chatSystemLeft": "{name} đã rời cuộc trò chuyện",
-  "chatSystemRemoved": "Chủ trọ đã gỡ {name}"
+  "chatSystemRemoved": "Chủ trọ đã gỡ {name}",
+  "chatTabTenants": "Khách thuê",
+  "chatTabInternal": "Nội bộ",
+  "chatInternalGroup": "Nhóm chung",
+  "chatInternalSearchHint": "Tìm nhân sự theo tên",
+  "chatInternalSearchEmpty": "Không tìm thấy nhân sự phù hợp",
+  "chatInternalEmpty": "Chưa có ai để nhắn tin",
+  "chatInternalEmptyHint": "Nhân sự của khu trọ sẽ hiện ở đây.",
+  "chatInternalTemporary": "Tạm thời",
+  "chatInternalOnLeave": "Tạm nghỉ",
+  "chatInternalLocked": "Đã khoá",
+  "chatInternalLeft": "Đã nghỉ",
+  "chatInternalReadOnly": "{name} hiện không nhận được tin nhắn"
 }

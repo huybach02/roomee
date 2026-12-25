@@ -1,0 +1,278 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
+import 'package:roomee/core/configs/app_theme.dart';
+import 'package:roomee/core/localization/app_localizations.dart';
+import 'package:roomee/core/models/internal_chat_model.dart';
+import 'package:roomee/core/network/api_exceptions.dart';
+import 'package:roomee/core/router/app_router.dart';
+import 'package:roomee/core/screens/loading_screen.dart';
+import 'package:roomee/core/widgets/app_badge.dart';
+import 'package:roomee/core/widgets/app_button.dart';
+import 'package:roomee/core/widgets/app_empty_state.dart';
+import 'package:roomee/core/widgets/app_notification.dart';
+import 'package:roomee/core/widgets/app_text_field.dart';
+import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:roomee/features/chat/chat_formatter.dart';
+import 'package:roomee/features/chat/data/internal_chat_repository.dart';
+import 'package:roomee/features/chat/presentation/bloc/internal_chat_cubit.dart';
+import 'package:roomee/features/chat/presentation/widgets/conversation_tile.dart';
+import 'package:roomee/features/chat/presentation/widgets/internal_chat_avatar.dart';
+import 'package:roomee/utils/function_helper.dart';
+
+/// Mục Nội bộ của tab Nhắn tin: nhóm chung và đủ nhân sự theo từng khu trọ.
+class InternalChatListScreen extends StatefulWidget {
+  final IInternalChatRepository? repository;
+
+  const InternalChatListScreen({super.key, this.repository});
+
+  @override
+  State<InternalChatListScreen> createState() => _InternalChatListScreenState();
+}
+
+class _InternalChatListScreenState extends State<InternalChatListScreen> {
+  /// Ít người thì ẩn ô tìm kiếm cho gọn.
+  static const int _minPeopleForSearch = 5;
+
+  late final IInternalChatRepository _repository =
+      widget.repository ?? InternalChatRepository();
+  String _search = '';
+
+  String get _query =>
+      FunctionHelper.stripDiacritics(_search.trim().toLowerCase());
+
+  /// [user] null là nhóm chung.
+  Future<void> _open(
+    String workspaceId,
+    InternalThreadModel thread, {
+    InternalUserModel? user,
+  }) async {
+    var conversationId = thread.conversationId;
+    if (conversationId == null) {
+      if (user != null && user.state != InternalUserState.active) {
+        AppNotification.showWarning(
+          context,
+          t('chatInternalReadOnly', {'name': user.displayName}),
+        );
+        return;
+      }
+      LoadingScreen.show(context);
+      String? error;
+      try {
+        final conversation = await _repository.openInternal(
+          workspaceId,
+          userId: user?.userId,
+        );
+        conversationId = conversation.id;
+      } catch (e) {
+        error = e is ApiException ? e.message : t('errors.unexpected');
+      }
+      if (!mounted) return;
+      LoadingScreen.hide(context);
+      if (error != null) {
+        AppNotification.showError(context, error);
+        return;
+      }
+    }
+    context.push(
+      AppRoutes.internalConversation,
+      extra: <String, dynamic>{'conversationId': conversationId},
+    );
+  }
+
+  Widget? _buildLabel(InternalUserModel user) {
+    final stateKey = user.state.labelKey;
+    if (stateKey != null) {
+      return AppBadge(text: t(stateKey), color: DefaultColors.textSecondary);
+    }
+    if (user.isOwner) {
+      return AppBadge(text: t('chatOwnerBadge'), color: DefaultColors.secondary);
+    }
+    if (user.isTemporary) {
+      return AppBadge(
+        text: t('chatInternalTemporary'),
+        color: DefaultColors.warning,
+      );
+    }
+    return null;
+  }
+
+  Widget _buildTile(
+    String workspaceId,
+    InternalThreadModel thread, {
+    required Widget avatar,
+    required String title,
+    required String? currentUserId,
+    InternalUserModel? user,
+  }) {
+    final preview = ChatFormatter.internalPreview(
+      thread.lastMessage,
+      currentUserId,
+      isGroup: user == null,
+    );
+    return ConversationTile(
+      avatar: avatar,
+      title: title,
+      label: user != null ? _buildLabel(user) : null,
+      preview: preview.isEmpty ? t('chatWorkspaceNoMessage') : preview,
+      time: FunctionHelper.formatTimeOrDate(thread.lastMessage?.createdAt),
+      isUnread: thread.unreadCount > 0,
+      isDimmed: user != null && user.state != InternalUserState.active,
+      onTap: () => _open(workspaceId, thread, user: user),
+    );
+  }
+
+  List<Widget> _buildWorkspace(
+    InternalChatWorkspaceModel item, {
+    required String? currentUserId,
+    required bool showName,
+  }) {
+    final query = _query;
+    final workspace = item.workspace;
+    final people = [
+      for (final person in item.people)
+        if (FunctionHelper.stripDiacritics(
+          person.user.displayName.toLowerCase(),
+        ).contains(query))
+          person,
+    ];
+    if (query.isNotEmpty && people.isEmpty) return const [];
+
+    return [
+      if (showName)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          child: Text(
+            workspace.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: FontSizes.standard,
+              fontWeight: FontWeight.bold,
+              color: DefaultColors.textSecondary,
+            ),
+          ),
+        ),
+      if (query.isEmpty)
+        _buildTile(
+          workspace.id,
+          item.group,
+          avatar: InternalChatAvatar.group(workspace.color),
+          title: t('chatInternalGroup'),
+          currentUserId: currentUserId,
+        ),
+      for (final (:user, :thread) in people)
+        _buildTile(
+          workspace.id,
+          thread,
+          avatar: InternalChatAvatar(
+            name: user.displayName,
+            imageUrl: user.avatarUrl,
+          ),
+          title: [
+            user.displayName,
+            if (!user.isOwner) ?user.roleName,
+          ].join(' · '),
+          currentUserId: currentUserId,
+          user: user,
+        ),
+    ];
+  }
+
+  Widget _buildBody(BuildContext context, InternalChatState state) {
+    final cubit = context.read<InternalChatCubit>();
+    if (state.error != null) {
+      return AppEmptyState(
+        icon: Icons.error_outline_rounded,
+        iconColor: DefaultColors.danger,
+        title: state.error!,
+        action: SizedBox(
+          width: 140,
+          child: AppButton(
+            text: t('retry'),
+            type: AppButtonType.outline,
+            onPressed: cubit.load,
+          ),
+        ),
+      );
+    }
+
+    final items = state.items;
+    if (items == null) {
+      return const Center(
+        child: CircularProgressIndicator(color: DefaultColors.primary),
+      );
+    }
+
+    final authState = context.read<AuthBloc>().state;
+    final currentUserId = authState is Authenticated
+        ? authState.user?.id
+        : null;
+    final peopleCount = items.fold(0, (sum, item) => sum + item.people.length);
+    final rows = [
+      for (final item in items)
+        ..._buildWorkspace(
+          item,
+          currentUserId: currentUserId,
+          showName: items.length > 1,
+        ),
+    ];
+
+    return Column(
+      children: [
+        if (peopleCount >= _minPeopleForSearch || _search.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: AppTextField(
+              hintText: t('chatInternalSearchHint'),
+              textInputAction: TextInputAction.search,
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                color: DefaultColors.textSecondary,
+              ),
+              onChanged: (value) => setState(() => _search = value),
+            ),
+          ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: cubit.load,
+            color: DefaultColors.primary,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: rows.isNotEmpty
+                  ? rows
+                  : [
+                      if (items.isEmpty)
+                        AppEmptyState(
+                          icon: Icons.groups_outlined,
+                          title: t('chatInternalEmpty'),
+                          subtitle: t('chatInternalEmptyHint'),
+                        )
+                      else
+                        AppEmptyState(
+                          icon: Icons.search_off_rounded,
+                          title: t('chatInternalSearchEmpty'),
+                        ),
+                    ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Dịch lại khi đổi ngôn ngữ lúc tab đang được giữ trong IndexedStack.
+    Localizations.localeOf(context);
+    return BlocProvider<InternalChatCubit>(
+      create: (context) => InternalChatCubit(
+        repository: _repository,
+        realtimeClient: realtimeClientOf(context),
+      )..load(),
+      child: BlocBuilder<InternalChatCubit, InternalChatState>(
+        builder: _buildBody,
+      ),
+    );
+  }
+}

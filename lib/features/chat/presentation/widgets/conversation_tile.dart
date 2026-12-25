@@ -18,12 +18,15 @@ class ConversationTile extends StatefulWidget {
   final bool isMentioned;
   final bool isPinned;
 
-  /// Làm mờ khi khu trọ đã ngưng hoạt động.
+  /// Nhãn đứng sau tên.
+  final Widget? label;
+
+  /// Làm mờ khi không còn nhắn được.
   final bool isDimmed;
   final VoidCallback onTap;
 
-  /// Ghim hoặc bỏ ghim, chọn từ menu khi nhấn giữ.
-  final Future<void> Function(bool isPinned) onPinChanged;
+  /// Ghim hoặc bỏ ghim, chọn từ menu khi nhấn giữ; null là không ghim được.
+  final Future<void> Function(bool isPinned)? onPinChanged;
 
   const ConversationTile({
     super.key,
@@ -35,9 +38,10 @@ class ConversationTile extends StatefulWidget {
     this.isAwaitingReply = false,
     this.isMentioned = false,
     this.isPinned = false,
+    this.label,
     this.isDimmed = false,
     required this.onTap,
-    required this.onPinChanged,
+    this.onPinChanged,
   });
 
   @override
@@ -48,11 +52,12 @@ class _ConversationTileState extends State<ConversationTile> {
   Offset _tapPosition = Offset.zero;
   bool _isMenuOpen = false;
 
-  Future<void> _openMenu() async {
+  Future<void> _openMenu(
+    Future<void> Function(bool isPinned) onPinChanged,
+  ) async {
     HapticFeedback.mediumImpact();
     // Danh sách có thể đổi trong lúc menu mở, nên giữ lại lựa chọn đã hiện.
     final isPinned = widget.isPinned;
-    final onPinChanged = widget.onPinChanged;
     setState(() => _isMenuOpen = true);
     final next = await AppPopupMenu.showAt<bool>(
       context,
@@ -80,10 +85,14 @@ class _ConversationTileState extends State<ConversationTile> {
 
   @override
   Widget build(BuildContext context) {
+    // Danh sách có thể đổi trong lúc menu mở, nên giữ lại hàm của lúc nhấn.
+    final onPinChanged = widget.onPinChanged;
     return InkWell(
       onTap: widget.onTap,
       onTapDown: (details) => _tapPosition = details.globalPosition,
-      onLongPress: _openMenu,
+      onLongPress: onPinChanged != null
+          ? () => _openMenu(onPinChanged)
+          : null,
       child: Ink(
         color: _isMenuOpen ? DefaultColors.background : null,
         child: Opacity(
@@ -101,17 +110,27 @@ class _ConversationTileState extends State<ConversationTile> {
                       Row(
                         children: [
                           Expanded(
-                            child: Text(
-                              widget.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: FontSizes.standardUp,
-                                fontWeight: widget.isUnread
-                                    ? FontWeight.bold
-                                    : FontWeight.w500,
-                                color: DefaultColors.textPrimary,
-                              ),
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    widget.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: FontSizes.standardUp,
+                                      fontWeight: widget.isUnread
+                                          ? FontWeight.bold
+                                          : FontWeight.w500,
+                                      color: DefaultColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                if (widget.label != null) ...[
+                                  const SizedBox(width: 6),
+                                  widget.label!,
+                                ],
+                              ],
                             ),
                           ),
                           if (widget.isPinned)

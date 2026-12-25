@@ -13,6 +13,7 @@ abstract final class RealtimeEntity {
   static const String notification = 'notification';
   static const String conversation = 'conversation';
   static const String chatMessage = 'chat_message';
+  static const String internalConversation = 'internal_conversation';
 }
 
 abstract final class RealtimeAction {

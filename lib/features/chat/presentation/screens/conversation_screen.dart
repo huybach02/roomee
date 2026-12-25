@@ -24,10 +24,12 @@ import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/chat/chat_formatter.dart';
 import 'package:roomee/core/models/chat_message_model.dart';
 import 'package:roomee/core/models/conversation_model.dart';
+import 'package:roomee/core/models/internal_chat_model.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_bloc.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_composer.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_message_list.dart';
 import 'package:roomee/features/chat/presentation/widgets/conversation_members_sheet.dart';
+import 'package:roomee/features/chat/presentation/widgets/internal_chat_avatar.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_action_menu.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_bubble.dart';
 import 'package:roomee/features/chat/presentation/widgets/message_reactions_sheet.dart';
@@ -177,14 +179,21 @@ class _ConversationScreenState extends State<ConversationScreen>
   String _senderLabel(ChatMessageModel message, ConversationState state) {
     final isTenant = message.senderRole == ChatSenderRole.tenant;
     final detail = state.detail;
-    final isMine = detail == null
+    final isMine = state.isTenantSide
         ? isTenant
         : !isTenant && message.senderId == _currentUserId;
     if (isMine) return t('chatYouName');
+    if (state.internal != null) return _internalSenderName(message);
     return isTenant
         ? ChatFormatter.tenantName(detail?.tenant.name)
         : ChatFormatter.senderName(message, state.workspace?.name ?? '');
   }
+
+  String _internalSenderName(ChatMessageModel message) =>
+      ChatFormatter.internalName(
+        message.senderName,
+        isOwner: message.senderRole == ChatSenderRole.landlord,
+      );
 
   Widget? _buildQuote(ChatMessageModel? replyTo, ConversationState state) {
     if (replyTo == null) return null;
@@ -242,6 +251,8 @@ class _ConversationScreenState extends State<ConversationScreen>
   }
 
   bool _canSend(ConversationState state) {
+    final internal = state.internal;
+    if (internal != null) return internal.canSend;
     final detail = state.detail;
     return detail == null
         ? state.workspace?.isDeleted == false
@@ -266,7 +277,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     ];
 
     return (rect, bubble) async {
-      final userId = state.detail == null ? null : _currentUserId;
+      final userId = state.isTenantSide ? null : _currentUserId;
       final myReaction = message.reactions
           .where((r) => r.belongsTo(userId))
           .firstOrNull
@@ -327,14 +338,19 @@ class _ConversationScreenState extends State<ConversationScreen>
     ChatMessageModel message,
     ConversationState state,
   ) async {
-    final detail = state.detail;
-    final myId = detail == null ? null : _currentUserId;
+    final myId = state.isTenantSide ? null : _currentUserId;
     await MessageReactionsSheet.show(
       context,
       reactions: message.reactions,
       nameOf: (reaction) {
         if (reaction.belongsTo(myId)) return t('chatYouName');
         if (reaction.isTenant) return ChatFormatter.tenantName(reaction.name);
+        if (state.internal != null) {
+          return ChatFormatter.internalName(
+            reaction.name,
+            isOwner: reaction.isOwner,
+          );
+        }
         return ChatFormatter.sideName(
           reaction.name,
           state.workspace?.name ?? '',
@@ -622,6 +638,52 @@ class _ConversationScreenState extends State<ConversationScreen>
     );
   }
 
+  Widget _buildInternalMessage(
+    ChatMessageModel message,
+    InternalConversationModel internal,
+    ConversationState state,
+  ) {
+    if (message.type == ChatMessageType.system) {
+      return _buildSystemMessage(
+        message,
+        ChatFormatter.workspaceSystemText(message),
+      );
+    }
+    final isMine = message.senderId == _currentUserId;
+    final name = _internalSenderName(message);
+    // Cuộc 1-1 đã có tên người kia trên đầu màn.
+    final showSender = !isMine && internal.isGroup;
+
+    return MessageBubble(
+      isMine: isMine,
+      content: message.content,
+      mentions: message.mentions,
+      images: [
+        for (final image in message.images) NetworkImage(image.thumbnailUrl),
+      ],
+      senderName: showSender ? name : null,
+      isOwner: showSender && message.senderRole == ChatSenderRole.landlord,
+      isRecalled: message.isRecalled,
+      reactions: [for (final r in message.reactions) r.emoji],
+      onReactionsTap: () => _openReactions(message, state),
+      avatar: isMine
+          ? null
+          : InternalChatAvatar(
+              name: name,
+              imageUrl: internal.memberOf(message.senderId)?.avatarUrl,
+              size: 32,
+            ),
+      caption: FunctionHelper.formatTimeOrDate(
+        message.createdAt,
+        otherDayPattern: 'dd/MM/yyyy HH:mm',
+      ),
+      onImageTap: (index) => _openImage(message.images[index]),
+      quote: _buildQuote(message.replyTo, state),
+      onReply: _replyAction(message, state),
+      onLongPress: _menuAction(message, state, isMine: isMine),
+    );
+  }
+
   Widget _buildPending(PendingMessage message, ConversationState state) {
     return MessageBubble(
       isMine: true,
@@ -640,10 +702,18 @@ class _ConversationScreenState extends State<ConversationScreen>
   Widget _buildMessages(ConversationState state, ChatWorkspaceModel workspace) {
     final messages = state.messages;
     final pending = state.pending;
+    final internal = state.internal;
     if (messages.isEmpty && pending.isEmpty) {
+      final partner = internal?.partnerOf(_currentUserId);
       return AppEmptyState(
-        illustration: _buildAvatar(workspace, 88),
-        title: t('chatStart', {'name': workspace.name}),
+        illustration: internal == null
+            ? _buildAvatar(workspace, 88)
+            : InternalChatAvatar.of(internal, partner, size: 88),
+        title: t('chatStart', {
+          'name': internal == null
+              ? workspace.name
+              : partner?.displayName ?? t('chatInternalGroup'),
+        }),
       );
     }
 
@@ -660,6 +730,9 @@ class _ConversationScreenState extends State<ConversationScreen>
           return _buildPending(pending[pending.length - 1 - index], state);
         }
         final message = messages[index - pending.length];
+        if (internal != null) {
+          return _buildInternalMessage(message, internal, state);
+        }
         final detail = state.detail;
         return detail == null
             ? _buildMessage(message, workspace, state)
@@ -708,6 +781,66 @@ class _ConversationScreenState extends State<ConversationScreen>
     );
   }
 
+  /// Thanh dưới cùng của chat nội bộ: ô nhập, hoặc lý do không nhắn được.
+  Widget _buildInternalBottomBar(
+    InternalConversationModel internal,
+    ConversationState state,
+  ) {
+    if (!internal.canSend) {
+      final partner = internal.partnerOf(_currentUserId);
+      return Padding(
+        padding: const EdgeInsets.all(12),
+        child: AppBanner(
+          type: AppBannerType.warning,
+          title: t('chatInternalReadOnly', {
+            'name': partner?.displayName ?? t('chatStaff'),
+          }),
+        ),
+      );
+    }
+    return ChatComposer(
+      onSend: _send,
+      replyQuote: _buildReplyingQuote(state),
+      loadMentionables: internal.isGroup ? _bloc.getMentionables : null,
+    );
+  }
+
+  Widget _buildInternalTitle(InternalConversationModel internal) {
+    final partner = internal.partnerOf(_currentUserId);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildTitleText(
+          internal.isGroup
+              ? t('chatInternalGroup')
+              : partner?.displayName ?? t('chatStaff'),
+        ),
+        Text(
+          [?partner?.roleLabel, internal.workspace.name].join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: DefaultColors.textSecondary,
+            fontSize: FontSizes.small,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTitleText(String title) {
+    return Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: DefaultColors.primary,
+        fontSize: FontSizes.medium,
+        fontWeight: FontWeight.bold,
+      ),
+    );
+  }
+
   Widget _buildBody(ConversationState state) {
     if (state.status == ConversationStatus.failure) {
       return AppEmptyState(
@@ -733,6 +866,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     }
 
     final detail = state.detail;
+    final internal = state.internal;
     return Column(
       children: [
         if (workspace.isDeleted)
@@ -751,7 +885,9 @@ class _ConversationScreenState extends State<ConversationScreen>
           ),
         if (state.findingId != null) _buildFinding(),
         Expanded(child: _buildMessages(state, workspace)),
-        if (detail != null)
+        if (internal != null)
+          _buildInternalBottomBar(internal, state)
+        else if (detail != null)
           // Đổi quyền trả lời làm đổi tư cách thành viên của người đang xem.
           BlocListener<PermissionCubit, PermissionState>(
             listener: (context, _) =>
@@ -802,18 +938,13 @@ class _ConversationScreenState extends State<ConversationScreen>
               onPressed: () => Navigator.of(context).maybePop(),
             ),
             titleSpacing: 0,
-            title: Text(
-              state.detail != null
-                  ? ChatFormatter.tenantName(state.detail!.tenant.name)
-                  : state.workspace?.name ?? t('navMessages'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: DefaultColors.primary,
-                fontSize: FontSizes.medium,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            title: state.internal != null
+                ? _buildInternalTitle(state.internal!)
+                : _buildTitleText(
+                    state.detail != null
+                        ? ChatFormatter.tenantName(state.detail!.tenant.name)
+                        : state.workspace?.name ?? t('navMessages'),
+                  ),
             actions: [
               if (state.detail != null)
                 IconButton(

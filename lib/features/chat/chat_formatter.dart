@@ -33,6 +33,12 @@ class ChatFormatter {
     return trimmed.isEmpty ? t('chatStaff') : trimmed;
   }
 
+  /// Tên hiện trong chat nội bộ, không kèm tên khu trọ.
+  static String internalName(String? name, {required bool isOwner}) {
+    final trimmed = name?.trim() ?? '';
+    return isOwner && trimmed.isEmpty ? t('chatOwnerBadge') : memberName(trimmed);
+  }
+
   /// Đứng trước ghi chú nội bộ ở những chỗ chỉ hiện được một dòng chữ.
   static const String noteMark = '🔒';
 
@@ -156,6 +162,28 @@ class ChatFormatter {
     return message?.senderRole == ChatSenderRole.tenant
         ? '${tenantName(message?.senderName)}: $preview'
         : preview;
+  }
+
+  /// Dòng xem trước tin cuối trong danh sách nội bộ; cuộc 1-1 không cần tên người gửi.
+  static String internalPreview(
+    ChatMessageModel? message,
+    String? currentUserId, {
+    required bool isGroup,
+  }) {
+    if (message == null) return '';
+    if (message.type == ChatMessageType.system) {
+      return workspaceSystemText(message);
+    }
+    final content = contentPreview(message);
+    if (message.senderId == currentUserId) {
+      return t('chatYou', {'content': content});
+    }
+    if (!isGroup) return content;
+    final name = internalName(
+      message.senderName,
+      isOwner: message.senderRole == ChatSenderRole.landlord,
+    );
+    return '$name: $content';
   }
 
   /// Phần chữ của tin, token nhắc người được thay bằng tên.

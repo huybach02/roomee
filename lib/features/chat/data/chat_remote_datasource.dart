@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:roomee/core/models/models.dart';
 import 'package:roomee/core/network/network.dart';
 
@@ -7,7 +8,8 @@ class ChatRemoteDataSource extends BaseService {
   static const String _endpoint = '/chat';
 
   /// [workspaceId] null là phía người thuê.
-  String _conversationPath(String id, String? workspaceId) => workspaceId == null
+  @protected
+  String conversationPath(String id, String? workspaceId) => workspaceId == null
       ? '$_endpoint/conversations/$id'
       : '/workspaces/$workspaceId/conversations/$id';
 
@@ -49,7 +51,7 @@ class ChatRemoteDataSource extends BaseService {
     Map<String, dynamic>? queryParameters,
   }) {
     return getDataAll<List<ChatMessageModel>>(
-      '${_conversationPath(conversationId, workspaceId)}/messages',
+      '${conversationPath(conversationId, workspaceId)}/messages',
       queryParameters: queryParameters,
       fromJsonT: (json) => (json as List<dynamic>)
           .map((e) => ChatMessageModel.fromJson(e as Map<String, dynamic>))
@@ -63,7 +65,7 @@ class ChatRemoteDataSource extends BaseService {
     String? workspaceId,
   }) {
     return postData<SendMessageResult>(
-      '${_conversationPath(conversationId, workspaceId)}/messages',
+      '${conversationPath(conversationId, workspaceId)}/messages',
       data: data,
       fromJsonT: (json) =>
           SendMessageResult.fromJson(json as Map<String, dynamic>),
@@ -88,7 +90,7 @@ class ChatRemoteDataSource extends BaseService {
     String? workspaceId,
   }) {
     return postData<ChatMessageModel>(
-      '${_conversationPath(conversationId, workspaceId)}/messages/$messageId/recall',
+      '${conversationPath(conversationId, workspaceId)}/messages/$messageId/recall',
       fromJsonT: (json) =>
           ChatMessageModel.fromJson(json as Map<String, dynamic>),
     );
@@ -104,7 +106,7 @@ class ChatRemoteDataSource extends BaseService {
     String? workspaceId,
   }) {
     return getDataAll<List<ChatMessageModel>>(
-      '${_conversationPath(conversationId, workspaceId)}/pins',
+      '${conversationPath(conversationId, workspaceId)}/pins',
       fromJsonT: _parseMessages,
     );
   }
@@ -116,7 +118,7 @@ class ChatRemoteDataSource extends BaseService {
     String? workspaceId,
   }) {
     final path =
-        '${_conversationPath(conversationId, workspaceId)}/messages/$messageId/pin';
+        '${conversationPath(conversationId, workspaceId)}/messages/$messageId/pin';
     return isPinned
         ? putData(path, fromJsonT: _parseMessages)
         : deleteData(path, fromJsonT: _parseMessages);
@@ -129,7 +131,7 @@ class ChatRemoteDataSource extends BaseService {
     String? workspaceId,
   }) {
     return putData<ChatMessageModel>(
-      '${_conversationPath(conversationId, workspaceId)}/messages/$messageId/reaction',
+      '${conversationPath(conversationId, workspaceId)}/messages/$messageId/reaction',
       data: {'emoji': emoji},
       fromJsonT: (json) =>
           ChatMessageModel.fromJson(json as Map<String, dynamic>),
@@ -142,7 +144,7 @@ class ChatRemoteDataSource extends BaseService {
     String? workspaceId,
   }) {
     return deleteData<void>(
-      '${_conversationPath(conversationId, workspaceId)}/messages',
+      '${conversationPath(conversationId, workspaceId)}/messages',
       id: messageId,
     );
   }
@@ -153,7 +155,7 @@ class ChatRemoteDataSource extends BaseService {
     String? workspaceId,
   }) {
     return postData<void>(
-      '${_conversationPath(conversationId, workspaceId)}/read',
+      '${conversationPath(conversationId, workspaceId)}/read',
       data: {'seq': '$seq'},
     );
   }
@@ -163,7 +165,7 @@ class ChatRemoteDataSource extends BaseService {
     required bool isPinned,
     String? workspaceId,
   }) {
-    final path = '${_conversationPath(conversationId, workspaceId)}/pin';
+    final path = '${conversationPath(conversationId, workspaceId)}/pin';
     return isPinned ? putData<void>(path) : deleteData<void>(path);
   }
 
@@ -205,7 +207,7 @@ class ChatRemoteDataSource extends BaseService {
   Future<ApiResponse<WorkspaceConversationDetailModel>>
   getWorkspaceConversationDetail(String workspaceId, String id) {
     return get<WorkspaceConversationDetailModel>(
-      _conversationPath(id, workspaceId),
+      conversationPath(id, workspaceId),
       fromJsonT: (json) => WorkspaceConversationDetailModel.fromJson(
         json as Map<String, dynamic>,
       ),
@@ -213,11 +215,11 @@ class ChatRemoteDataSource extends BaseService {
   }
 
   Future<ApiResponse<List<ChatMentionModel>>> getMentionables(
-    String workspaceId,
+    String? workspaceId,
     String id,
   ) {
     return getDataAll<List<ChatMentionModel>>(
-      '${_conversationPath(id, workspaceId)}/mentionables',
+      '${conversationPath(id, workspaceId)}/mentionables',
       fromJsonT: (json) => (json as List<dynamic>)
           .map((e) => ChatMentionModel.fromJson(e as Map<String, dynamic>))
           .toList(),
@@ -225,11 +227,11 @@ class ChatRemoteDataSource extends BaseService {
   }
 
   Future<ApiResponse<void>> join(String workspaceId, String id) {
-    return postData<void>('${_conversationPath(id, workspaceId)}/join');
+    return postData<void>('${conversationPath(id, workspaceId)}/join');
   }
 
   Future<ApiResponse<void>> leave(String workspaceId, String id) {
-    return postData<void>('${_conversationPath(id, workspaceId)}/leave');
+    return postData<void>('${conversationPath(id, workspaceId)}/leave');
   }
 
   Future<ApiResponse<void>> removeMember(
@@ -238,7 +240,7 @@ class ChatRemoteDataSource extends BaseService {
     String userId,
   ) {
     return deleteData<void>(
-      '${_conversationPath(id, workspaceId)}/members',
+      '${conversationPath(id, workspaceId)}/members',
       id: userId,
     );
   }

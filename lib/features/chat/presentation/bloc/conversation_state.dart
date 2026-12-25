@@ -59,6 +59,9 @@ class ConversationState {
   /// Chỉ có ở phía khu trọ.
   final WorkspaceConversationDetailModel? detail;
 
+  /// Chỉ có ở chat nội bộ.
+  final InternalConversationModel? internal;
+
   /// Tin mới nhất trước.
   final List<ChatMessageModel> messages;
 
@@ -88,6 +91,7 @@ class ConversationState {
     this.conversationId,
     this.workspace,
     this.detail,
+    this.internal,
     this.messages = const [],
     this.pins = const [],
     this.pending = const [],
@@ -99,6 +103,8 @@ class ConversationState {
     this.actionError,
   });
 
+  bool get isTenantSide => detail == null && internal == null;
+
   /// Các field nhận hàm để gán được null.
   ConversationState copyWith({
     ConversationStatus? status,
@@ -106,6 +112,7 @@ class ConversationState {
     String? conversationId,
     ChatWorkspaceModel? workspace,
     WorkspaceConversationDetailModel? detail,
+    InternalConversationModel? internal,
     List<ChatMessageModel>? messages,
     List<ChatMessageModel>? pins,
     List<PendingMessage>? pending,
@@ -122,6 +129,7 @@ class ConversationState {
       conversationId: conversationId ?? this.conversationId,
       workspace: workspace ?? this.workspace,
       detail: detail ?? this.detail,
+      internal: internal ?? this.internal,
       messages: messages ?? this.messages,
       pins: pins ?? this.pins,
       pending: pending ?? this.pending,

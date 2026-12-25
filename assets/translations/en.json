@@ -745,5 +745,17 @@
   "chatSystemJoined": "{name} joined to help",
   "chatSystemAdded": "Landlord added {name}",
   "chatSystemLeft": "{name} left the conversation",
-  "chatSystemRemoved": "Landlord removed {name}"
+  "chatSystemRemoved": "Landlord removed {name}",
+  "chatTabTenants": "Tenants",
+  "chatTabInternal": "Internal",
+  "chatInternalGroup": "Team chat",
+  "chatInternalSearchHint": "Search staff by name",
+  "chatInternalSearchEmpty": "No matching staff",
+  "chatInternalEmpty": "No one to message yet",
+  "chatInternalEmptyHint": "Staff of your property will appear here.",
+  "chatInternalTemporary": "Temporary",
+  "chatInternalOnLeave": "On leave",
+  "chatInternalLocked": "Locked",
+  "chatInternalLeft": "Left",
+  "chatInternalReadOnly": "{name} cannot receive messages right now"
 }

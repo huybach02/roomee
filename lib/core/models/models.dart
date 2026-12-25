@@ -2,6 +2,7 @@ export 'amenity_model.dart';
 export 'chat_message_model.dart';
 export 'conversation_model.dart';
 export 'image_model.dart';
+export 'internal_chat_model.dart';
 export 'listing_model.dart';
 export 'notification_model.dart';
 export 'pagination_model.dart';

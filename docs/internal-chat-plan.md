@@ -2,7 +2,7 @@
 
 > Phạm vi: chủ trọ và nhân sự của một khu trọ (workspace) nhắn tin với nhau, trong **nhóm chung** của khu trọ hoặc **1-1**. Mở rộng module chat ở [chat-plan.md](chat-plan.md), dùng lại bảng `conversations` và `messages`.
 >
-> Trạng thái: **Đã xong cụm 1, 2, 3.**
+> Trạng thái: **Đã xong cụm 1, 2, 3, 4.**
 >
 > 👉 **Làm việc theo mục 8**: 6 cụm, mỗi cụm kiểm tra được ngay. Mục 1–7 là đặc tả để tra cứu.
 
@@ -284,7 +284,7 @@ Người mất quyền tự rời room `ws:{W}` nhờ `notifyPermissionChanged` 
 🔍 Tìm nhân sự
 
 NHÀ TRỌ A
-  👥 Nhóm chung        Lan: Phòng 3 đã sửa xong   10:24  (2)
+  👥 Nhóm chung        Lan: Phòng 3 đã sửa xong   10:24  •
   👤 Lan · Quản lý     Bạn: Ok em                 09:10
   👤 Minh · Kế toán    Chưa có tin nhắn
   👤 Hoa · Bảo vệ      Tạm nghỉ
@@ -292,18 +292,18 @@ NHÀ TRỌ A
 
 - `ChatHomeScreen` thay `ChatWorkspaceListScreen` ở tab Nhắn tin của `LandlordScreen`: `AppSegmentedSelect` phía trên, bên dưới là `ChatWorkspaceListScreen` hoặc `InternalChatListScreen`.
 - Mặc định mở mục Khách thuê. Không có `chat.view` ở khu trọ nào thì mở mục Nội bộ.
-- `InternalChatCubit` cùng khuôn `ChatWorkspaceSummaryCubit`. Tải lại qua `RefreshCoalescer` khi có `internal_conversation`, `staff`, `permission`, `onLocalChange` hoặc `onResync`.
-- Tìm kiếm theo tên, bỏ dấu, lọc tại máy.
+- `InternalChatCubit` cùng khuôn `ChatWorkspaceSummaryCubit`. Tải lại qua `RefreshCoalescer` khi có `internal_conversation`, `staff`, `role`, `permission`, `onLocalChange` hoặc `onResync`.
+- Tìm kiếm theo tên, bỏ dấu, lọc tại máy. Ô tìm kiếm hiện khi có từ 5 người.
 - Bấm một dòng: có `conversationId` thì mở luôn, chưa có thì gọi `PUT` (khoá màn bằng `LoadingScreen`) rồi mở.
 
 ### 6.2 Màn chat
 
-- `ConversationBloc` đang phân biệt hai phía bằng `workspaceId == null`. Đổi thành enum `ChatSide { tenant, workspace, internal }`, truyền xuống repository và datasource để chọn đường dẫn API.
+- `ConversationBloc` nhận thêm `internalRepository`. `InternalChatRepository` kế thừa `ChatRepository` và chỉ đổi đường dẫn API, nên các thao tác trên tin dùng lại nguyên vẹn. Thông tin cuộc trò chuyện nằm ở `ConversationState.internal`.
 - Tiêu đề: nhóm là "Nhóm chung" kèm tên khu trọ; 1-1 là tên người kia kèm vai trò.
 - Bong bóng tin hiện **tên và avatar thật** của người gửi. 1-1 không cần hiện tên trên từng tin.
 - Không có ghi chú 🔒, nút Tham gia / Rời, màn quản lý thành viên. Chỉ nhóm chung có gợi ý mention.
 - `canSend = false` → ẩn ô nhập, hiện `AppBanner(type: warning)`.
-- Nghe `internal_conversation` trùng `id` và `permission`, `staff` để tải lại phần đầu màn. API trả `404` thì đóng màn kèm thông báo.
+- Nghe `staff`, `role`, `permission` để tải lại phần đầu màn. API trả `404` thì ẩn nội dung, thay bằng thông báo lỗi.
 
 ### 6.3 Route, push, badge
 

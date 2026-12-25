@@ -17,7 +17,7 @@ import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_icon_picker.dart';
 import 'package:roomee/core/widgets/app_sidebar.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
-import 'package:roomee/features/chat/presentation/screens/chat_workspace_list_screen.dart';
+import 'package:roomee/features/chat/presentation/screens/chat_home_screen.dart';
 import 'package:roomee/features/chat/presentation/widgets/chat_badge.dart';
 import 'package:roomee/features/listing/presentation/bloc/listing_bloc.dart';
 import 'package:roomee/features/listing/presentation/screens/list_listing_screen.dart';
@@ -555,7 +555,7 @@ class _LandlordScreenState extends State<LandlordScreen> {
             const HomeFeedView(),
             const SizedBox.shrink(),
             _buildModuleContent(activeWsState),
-            const ChatWorkspaceListScreen(),
+            const ChatHomeScreen(),
             const MenuScreen(),
           ],
         ),

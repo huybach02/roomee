@@ -478,7 +478,7 @@ class _FakeChatRepository implements IChatRepository {
 
   @override
   Future<List<ChatMentionModel>> getMentionables(
-    String workspaceId,
+    String? workspaceId,
     String id,
   ) async => mentionables;
 
