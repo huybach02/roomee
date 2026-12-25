@@ -2,7 +2,7 @@
 
 > Phạm vi: chủ trọ và nhân sự của một khu trọ (workspace) nhắn tin với nhau, trong **nhóm chung** của khu trọ hoặc **1-1**. Mở rộng module chat ở [chat-plan.md](chat-plan.md), dùng lại bảng `conversations` và `messages`.
 >
-> Trạng thái: **Đã xong cụm 1, 2.**
+> Trạng thái: **Đã xong cụm 1, 2, 3.**
 >
 > 👉 **Làm việc theo mục 8**: 6 cụm, mỗi cụm kiểm tra được ngay. Mục 1–7 là đặc tả để tra cứu.
 
@@ -231,7 +231,7 @@ interface InternalConversationDto {
   id: string;
   type: "internal_group" | "internal_direct";
   workspace: ChatWorkspaceDto;
-  /** Nhóm: mọi người vào được khu trọ. 1-1: hai người. Dùng để lấy avatar. */
+  /** Nhóm: mọi người của khu trọ, gồm cả người tạm nghỉ hoặc bị khoá. 1-1: hai người. Dùng để lấy avatar. */
   members: InternalUserDto[];
   canSend: boolean;
 }
@@ -241,7 +241,7 @@ Người gửi đã rời nhóm không có trong `members`: tên lấy từ `Mes
 
 ### 5.5 Nguồn danh sách người
 
-Chủ trọ + `workspace_staffs` chưa xoá + `RoleAssignmentRepository.findActiveUserIdsByWorkspace` + người trong các cuộc 1-1 đã có tin của mình. Gom theo `userId`, rồi tính `state` theo mục 3.2. Truy vấn theo danh sách `workspaceIds`, không lặp truy vấn theo từng người.
+Chủ trọ + `workspace_staffs` chưa xoá + `RoleAssignmentRepository.findActiveUserIdsByWorkspace` + người trong các cuộc 1-1 đã có tin của mình. Gom theo `userId`, rồi tính `state` theo mục 3.2. Truy vấn theo danh sách `workspaceIds`; riêng quyền truy cập đọc theo từng người qua cache `perm:{userId}`.
 
 ### 5.6 Realtime
 
@@ -250,8 +250,8 @@ Thêm entity `internal_conversation`. Dùng entity riêng để danh sách khác
 | Sự kiện | Envelope | Room |
 |---|---|---|
 | Tin mới hoặc tin đổi trong nhóm | `chat_message`, `data: MessageDto` | `ws:{W}` |
-| Tin mới hoặc tin đổi trong 1-1 | `chat_message`, `data: MessageDto` | `user:{A}` + `user:{B}`, **chỉ người còn vào được khu trọ** |
-| Cuộc trò chuyện có tin mới | `internal_conversation` / `updated`, không `data` | Như dòng tin tương ứng |
+| Tin mới hoặc tin đổi trong 1-1 | `chat_message`, `data: MessageDto` | `user:{A}` + `user:{B}`. Chỉ ghi được khi cả hai còn vào được khu trọ, nên không cần lọc thêm |
+| Cuộc trò chuyện có tin mới | `internal_conversation` / `created` (tin đầu tiên) hoặc `updated`, không `data` | Như dòng tin tương ứng |
 | Đã đọc, xoá phía mình | `internal_conversation` / `updated`, không `data` | `user:{me}` |
 
 Người mất quyền tự rời room `ws:{W}` nhờ `notifyPermissionChanged` → `syncRooms`. Vai trò tạm bắt đầu hoặc hết hạn đã có `PermissionWorker` gọi hàm này.

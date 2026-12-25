@@ -62,6 +62,18 @@ export class WorkspaceStaffRepository extends Repository<WorkspaceStaff> {
     return staffs.map((staff) => staff.userId);
   }
 
+  /** Mọi nhân sự chưa xoá, kể cả đang tạm nghỉ. */
+  public async findByWorkspaces(
+    workspaceIds: string[],
+  ): Promise<Pick<WorkspaceStaff, "workspaceId" | "userId">[]> {
+    if (workspaceIds.length === 0) return [];
+
+    return this.createQueryBuilder("staff")
+      .select(["staff.id", "staff.workspaceId", "staff.userId"])
+      .where("staff.workspaceId IN (:...workspaceIds)", { workspaceIds })
+      .getMany();
+  }
+
   public async findByUserIds(userIds: string[]): Promise<WorkspaceStaff[]> {
     if (userIds.length === 0) return [];
 

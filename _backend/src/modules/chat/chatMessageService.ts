@@ -17,6 +17,7 @@ import {
   RealtimeAction,
   type RealtimeActionType,
   RealtimeEntity,
+  type RealtimeEntityType,
 } from "../../realtime/realtimeTypes.js";
 import { ConversationRepository } from "../../repositories/conversationRepository.js";
 import { MessageMentionRepository } from "../../repositories/messageMentionRepository.js";
@@ -399,11 +400,12 @@ export class ChatMessageService {
 
   /** Xoá tin chỉ ở phía `userId`. */
   public async hide(
-    { id, workspaceId }: Conversation,
+    conversation: Conversation,
     userId: string,
     messageId: string,
     publicOnly: boolean,
   ): Promise<void> {
+    const { id, workspaceId } = conversation;
     const [message] = await this.messageRepository.findByIds([messageId]);
     if (
       message?.conversationId !== id ||
@@ -422,7 +424,7 @@ export class ChatMessageService {
       workspaceId,
     });
     this.realtimeService.emit(room, {
-      entity: RealtimeEntity.CONVERSATION,
+      entity: this.entityOf(conversation),
       action: RealtimeAction.UPDATED,
       id,
       workspaceId,
@@ -467,7 +469,7 @@ export class ChatMessageService {
       readSeq,
     );
     this.realtimeService.emit(Rooms.user(userId), {
-      entity: RealtimeEntity.CONVERSATION,
+      entity: this.entityOf(conversation),
       action: RealtimeAction.UPDATED,
       id: conversation.id,
       workspaceId: conversation.workspaceId,
@@ -545,7 +547,7 @@ export class ChatMessageService {
 
     const { id, workspaceId, lastMessageId } = conversation;
     this.realtimeService.emit(this.roomsFor(conversation, messages), {
-      entity: RealtimeEntity.CONVERSATION,
+      entity: this.entityOf(conversation),
       action: lastMessageId ? RealtimeAction.UPDATED : RealtimeAction.CREATED,
       id,
       workspaceId,
@@ -566,6 +568,13 @@ export class ChatMessageService {
         data: message,
       });
     }
+  }
+
+  /** Chat nội bộ dùng entity riêng để danh sách khách thuê không phải tải lại. */
+  private entityOf({ type }: Conversation): RealtimeEntityType {
+    return type === ConversationType.TENANT
+      ? RealtimeEntity.CONVERSATION
+      : RealtimeEntity.INTERNAL_CONVERSATION;
   }
 
   /** Người thuê chỉ được báo khi có ít nhất một tin công khai. Tin 1-1 chỉ báo cho hai người trong cuộc. */

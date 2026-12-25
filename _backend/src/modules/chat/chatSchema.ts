@@ -59,6 +59,11 @@ export const conversationMemberParamSchema =
     userId: ruleValidates.uuidRule(),
   });
 
+export const internalDirectParamSchema = workspaceParamSchema.extend({
+  // Chữ thường để so sánh được với id trong DB.
+  userId: ruleValidates.uuidRule().transform((id) => id.toLowerCase()),
+});
+
 export const tenantConversationQuerySchema = baseQuerySchema.pick({
   page: true,
   limit: true,

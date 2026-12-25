@@ -206,6 +206,8 @@
     "recallExpired": "Đã quá {minutes} phút nên không thể thu hồi tin nhắn.",
     "pinLimit": "Chỉ ghim được tối đa {max} tin, hãy bỏ ghim bớt trước.",
     "conversationPinLimit": "Chỉ ghim được tối đa {max} cuộc trò chuyện, hãy bỏ ghim bớt trước.",
+    "internalReadOnly": "Người này hiện không nhận được tin nhắn.",
+    "internalUserNotFound": "Không tìm thấy người này trong khu trọ.",
     "unnamedTenant": "Người thuê"
   },
   "notification": {

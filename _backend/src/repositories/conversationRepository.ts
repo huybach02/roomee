@@ -1,5 +1,10 @@
 import { injectable } from "tsyringe";
-import { EntityManager, Repository, SelectQueryBuilder } from "typeorm";
+import {
+  Brackets,
+  EntityManager,
+  Repository,
+  SelectQueryBuilder,
+} from "typeorm";
 import { Conversation } from "../entities/conversation.js";
 import { ConversationMember } from "../entities/conversationMember.js";
 import { ConversationRead } from "../entities/conversationRead.js";
@@ -282,6 +287,72 @@ export class ConversationRepository extends Repository<Conversation> {
       .andWhere("conversation.tenantId = :tenantId", { tenantId })
       .getOneOrFail();
     return id;
+  }
+
+  /** Các nhóm chung và cuộc 1-1 của `userId` trong những khu trọ này. */
+  public async findInternalByUser(
+    workspaceIds: string[],
+    userId: string,
+  ): Promise<Conversation[]> {
+    if (workspaceIds.length === 0) return [];
+
+    return this.createQueryBuilder("conversation")
+      .where("conversation.workspaceId IN (:...workspaceIds)", { workspaceIds })
+      .andWhere(
+        new Brackets((qb) => {
+          qb.where("conversation.type = :group", {
+            group: ConversationType.INTERNAL_GROUP,
+          }).orWhere(
+            "(conversation.type = :direct AND :userId IN (conversation.directUserLowId, conversation.directUserHighId))",
+            { direct: ConversationType.INTERNAL_DIRECT, userId },
+          );
+        }),
+      )
+      .getMany();
+  }
+
+  /** Nhóm chung của khu trọ, hoặc cuộc 1-1 của `pair` (id nhỏ đứng trước). */
+  public async findInternal(
+    workspaceId: string,
+    pair: [string, string] | null,
+  ): Promise<Conversation | null> {
+    const qb = this.createQueryBuilder("conversation")
+      .where("conversation.workspaceId = :workspaceId", { workspaceId })
+      .andWhere("conversation.type = :type", {
+        type: pair
+          ? ConversationType.INTERNAL_DIRECT
+          : ConversationType.INTERNAL_GROUP,
+      });
+    if (pair) {
+      qb.andWhere("conversation.directUserLowId = :low", {
+        low: pair[0],
+      }).andWhere("conversation.directUserHighId = :high", { high: pair[1] });
+    }
+    return qb.getOne();
+  }
+
+  /** Tạo nếu chưa có. Hai lần gọi cùng lúc vẫn chỉ ra 1 dòng. */
+  public async ensureInternal(
+    workspaceId: string,
+    pair: [string, string] | null,
+    userId: string,
+  ): Promise<Conversation> {
+    await this.createQueryBuilder()
+      .insert()
+      .into(Conversation)
+      .values({
+        workspaceId,
+        type: pair
+          ? ConversationType.INTERNAL_DIRECT
+          : ConversationType.INTERNAL_GROUP,
+        directUserLowId: pair?.[0] ?? null,
+        directUserHighId: pair?.[1] ?? null,
+        createdBy: userId,
+        updatedBy: userId,
+      })
+      .orIgnore()
+      .execute();
+    return (await this.findInternal(workspaceId, pair))!;
   }
 
   /**

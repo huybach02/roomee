@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { injectable } from "tsyringe";
 import { ChatController } from "./chatController.js";
+import InternalChatRoutes from "./internalChatRoutes.js";
 import { authMiddleware } from "../../middlewares/authMiddleware.js";
 import { chatSendRateLimiter } from "../../middlewares/rateLimitMiddleware.js";
 import { validate } from "../../middlewares/validateMiddleware.js";
@@ -15,7 +16,10 @@ import {
 export class ChatRoutes {
   public router: Router;
 
-  constructor(private chatController: ChatController) {
+  constructor(
+    private chatController: ChatController,
+    private internalChatRoutes: InternalChatRoutes,
+  ) {
     this.router = Router();
     this.initializeRoutes();
   }
@@ -23,6 +27,7 @@ export class ChatRoutes {
   private initializeRoutes(): void {
     this.router.use(authMiddleware);
 
+    this.router.use("/internal", this.internalChatRoutes.router);
     this.router.get("/badge", this.chatController.getBadge);
     this.router.get("/workspaces", this.chatController.getWorkspaceSummaries);
     this.router.get(

@@ -276,11 +276,15 @@ export class MessageRepository extends Repository<Message> {
     return (message?.payload as ListingCardPayload | undefined)?.listingId ?? null;
   }
 
-  /** conversationId → số tin văn bản và tin ảnh `userId` chưa đọc (đã đọc hết thì không có trong map). */
+  /**
+   * conversationId → số tin văn bản và tin ảnh `userId` chưa đọc (đã đọc hết thì không có trong map).
+   * Có `since` thì bỏ qua các tin cũ hơn.
+   */
   public async countUnread(
     conversationIds: string[],
     userId: string,
     publicOnly: boolean,
+    since?: Date,
   ): Promise<Map<string, number>> {
     if (conversationIds.length === 0) return new Map();
 
@@ -306,6 +310,8 @@ export class MessageRepository extends Repository<Message> {
         visibility: MessageVisibility.ALL,
       });
     }
+
+    if (since) qb.andWhere("message.createdAt >= :since", { since });
 
     const rows = await qb.getRawMany<{
       conversationId: string;

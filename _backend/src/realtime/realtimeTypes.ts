@@ -11,6 +11,7 @@ export const RealtimeEntity = {
   NOTIFICATION: "notification",
   CONVERSATION: "conversation",
   CHAT_MESSAGE: "chat_message",
+  INTERNAL_CONVERSATION: "internal_conversation",
 } as const;
 
 export type RealtimeEntityType =

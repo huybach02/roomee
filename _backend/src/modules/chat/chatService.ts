@@ -57,7 +57,7 @@ import {
   WorkspaceConversationQueryDto,
 } from "./chatSchema.js";
 
-interface ChatWorkspaceDto {
+export interface ChatWorkspaceDto {
   id: string;
   name: string;
   code: string;
@@ -114,7 +114,7 @@ export interface ChatWorkspaceSummary extends ConversationCounters {
   attention: number;
 }
 
-function toWorkspaceDto(workspace: Workspace): ChatWorkspaceDto {
+export function toWorkspaceDto(workspace: Workspace): ChatWorkspaceDto {
   return {
     id: workspace.id,
     name: workspace.name,

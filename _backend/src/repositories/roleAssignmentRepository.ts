@@ -106,6 +106,21 @@ export class RoleAssignmentRepository extends Repository<RoleAssignment> {
     return rows.map((row) => row.userId);
   }
 
+  /** Vai trò đang có hiệu lực trong những khu trọ này, vai trò chính đứng trước. */
+  public async findActiveByWorkspaces(
+    workspaceIds: string[],
+  ): Promise<RoleAssignment[]> {
+    if (workspaceIds.length === 0) return [];
+
+    return this.holdingQuery()
+      .andWhere("role.workspaceId IN (:...workspaceIds)", { workspaceIds })
+      .andWhere("role.isActive = true")
+      .andWhere("assignment.startsAt <= NOW()")
+      .orderBy("assignment.isPrimary", "DESC")
+      .addOrderBy("assignment.startsAt", "ASC")
+      .getMany();
+  }
+
   /** Assignment của user trong các workspace thuộc chủ trọ `ownerId`. */
   public async listByUserForOwner(
     userId: string,
