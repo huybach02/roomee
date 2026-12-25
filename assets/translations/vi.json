@@ -749,6 +749,7 @@
   "chatTabTenants": "Khách thuê",
   "chatTabInternal": "Nội bộ",
   "chatInternalGroup": "Nhóm chung",
+  "chatInternalMemberCount": "{count} nhân sự",
   "chatInternalSearchHint": "Tìm nhân sự theo tên",
   "chatInternalSearchEmpty": "Không tìm thấy nhân sự phù hợp",
   "chatInternalEmpty": "Chưa có ai để nhắn tin",

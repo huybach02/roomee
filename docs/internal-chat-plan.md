@@ -79,7 +79,7 @@ Vai trò tạm: thêm nhãn "Tạm thời" (`isTemporary`), áp dụng cho ngư�
 
 ### 3.3 Danh sách
 
-- Khu trọ xếp theo tên. Chỉ có một khu trọ thì ẩn tiêu đề khu trọ.
+- Khu trọ xếp theo tên. Có từ 2 khu trở lên thì mỗi khu là một mục expand (accordion) thu gọn mặc định; chỉ có một khu trọ thì bỏ header, giữ danh sách phẳng.
 - Trong khu trọ: nhóm chung → người đã có tin (mới nhất trước) → người chưa có tin (theo tên) → người `left`.
 - Không hiện chính mình. Chủ trọ có nhãn "Chủ trọ", nhân sự hiện tên vai trò chính nếu có.
 - Khu trọ không có ai khác và nhóm chưa có tin thì ẩn.
@@ -287,7 +287,14 @@ Người mất quyền tự rời room `ws:{W}` nhờ `notifyPermissionChanged` 
 [ Khách thuê ]  [ Nội bộ ]
 🔍 Tìm nhân sự
 
-NHÀ TRỌ A
+▸ [icon] NHÀ TRỌ A            5 nhân sự   •3   ▾
+▸ [icon] NHÀ TRỌ B            4 nhân sự       ▾
+```
+
+Mở một khu trọ:
+
+```text
+▾ [icon] NHÀ TRỌ A            5 nhân sự   •3   ▴
   👥 Nhóm chung        Lan: Phòng 3 đã sửa xong   10:24  •
   👤 Lan · Quản lý     Bạn: Ok em                 09:10
   👤 Minh · Kế toán    Chưa có tin nhắn
@@ -300,6 +307,13 @@ NHÀ TRỌ A
 - `InternalChatCubit` cùng khuôn `ChatWorkspaceSummaryCubit`. Tải lại qua `RefreshCoalescer` khi có `internal_conversation`, `staff`, `role`, `permission`, `onLocalChange` hoặc `onResync`.
 - Tìm kiếm theo tên, bỏ dấu, lọc tại máy. Ô tìm kiếm hiện khi có từ 5 người.
 - Bấm một dòng: có `conversationId` thì mở luôn, chưa có thì gọi `PUT` (khoá màn bằng `LoadingScreen`) rồi mở.
+
+**Expand theo khu trọ** (từ khi có nhiều khu trọ):
+
+- Chỉ có 1 khu trọ: giữ danh sách phẳng như cũ, không header (quy tắc ẩn tiêu đề ở mục 3.3).
+- Có từ 2 khu trở lên: mỗi khu một header expand gồm avatar khu trọ, tên, số nhân sự (`chatInternalMemberCount`), badge số chưa đọc (tổng chưa đọc nhóm chung + mọi nhân sự của khu) và mũi tên xoay. Nội dung bọc trong `AnimatedSize`.
+- Mặc định thu gọn. Trạng thái mở/thu lưu tại `_expandedWorkspaceIds` trong state của `InternalChatListScreen`, nên giữ nguyên khi tab bị ẩn/hiện (IndexedStack) và khi dữ liệu tải lại; mất khi rời màn.
+- Khi đang gõ tìm kiếm: xổ phẳng giống cách cũ (nhãn tên khu trọ + kết quả lọc), bỏ header expand.
 
 ### 6.2 Màn chat
 
@@ -319,7 +333,7 @@ NHÀ TRỌ A
 
 ### 6.4 i18n
 
-Thêm vào cả `vi.json` và `en.json`: nhãn hai mục, "Nhóm chung", "Chưa có tin nhắn", "Tìm nhân sự", "Tạm thời", "Tạm nghỉ", "Đã khoá", "Đã nghỉ", nội dung banner chỉ đọc.
+Thêm vào cả `vi.json` và `en.json`: nhãn hai mục, "Nhóm chung", "Chưa có tin nhắn", "Tìm nhân sự", "Tạm thời", "Tạm nghỉ", "Đã khoá", "Đã nghỉ", nội dung banner chỉ đọc, số nhân sự trên header khu trọ (`chatInternalMemberCount`).
 
 ---
 

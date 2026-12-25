@@ -444,7 +444,9 @@ void main() {
       }
     });
 
-    testWidgets('nhiều khu trọ thì hiện tên từng khu', (tester) async {
+    testWidgets('nhiều khu trọ: header expand kèm số nhân sự, mặc định thu gọn', (
+      tester,
+    ) async {
       repo.workspaces = [
         ...repo.workspaces,
         const InternalChatWorkspaceModel(
@@ -453,11 +455,88 @@ void main() {
       ];
       await pumpList(tester);
       expect(find.text('Nhà trọ A'), findsOneWidget);
+      expect(
+        find.text(t('chatInternalMemberCount', {'count': '5'})),
+        findsOneWidget,
+      );
+      // Mặc định thu gọn nên chưa thấy nội dung của khu trọ nào.
+      expect(find.text(t('chatInternalGroup')), findsNothing);
+      expect(find.text('Minh · Kế toán'), findsNothing);
+
+      await tester.tap(find.text('Nhà trọ A'));
+      await tester.pumpAndSettle();
+      expect(find.text(t('chatInternalGroup')), findsOneWidget);
+      expect(find.text('Minh · Kế toán'), findsOneWidget);
+
+      await tester.tap(find.text('Nhà trọ A'));
+      await tester.pumpAndSettle();
+      expect(find.text(t('chatInternalGroup')), findsNothing);
+      expect(find.text('Minh · Kế toán'), findsNothing);
+
       await tester.scrollUntilVisible(
         find.text('Nhà trọ B'),
         200,
         scrollable: find.byType(Scrollable).last,
       );
+      expect(find.text('Nhà trọ B'), findsOneWidget);
+    });
+
+    testWidgets('nhiều khu trọ: badge chưa đọc nằm ở header', (tester) async {
+      repo.workspaces = [
+        ...repo.workspaces,
+        const InternalChatWorkspaceModel(
+          workspace: ChatWorkspaceModel(id: 'ws-2', name: 'Nhà trọ B'),
+        ),
+      ];
+      await pumpList(tester);
+      expect(find.text('1'), findsOneWidget);
+
+      await tester.tap(find.text('Nhà trọ A'));
+      await tester.pumpAndSettle();
+      expect(find.text('1'), findsOneWidget, reason: 'badge vẫn ở header');
+      expect(find.text('Minh · Kế toán'), findsOneWidget);
+    });
+
+    testWidgets('nhiều khu trọ: nhớ trạng thái expand khi tải lại', (
+      tester,
+    ) async {
+      repo.workspaces = [
+        ...repo.workspaces,
+        const InternalChatWorkspaceModel(
+          workspace: ChatWorkspaceModel(id: 'ws-2', name: 'Nhà trọ B'),
+        ),
+      ];
+      await pumpList(tester);
+      await tester.tap(find.text('Nhà trọ A'));
+      await tester.pumpAndSettle();
+      expect(find.text('Minh · Kế toán'), findsOneWidget);
+      final calls = repo.listCalls;
+
+      // Kéo để làm mới (dữ liệu mới về, vd. có tin mới) không làm thu gọn khu đang mở.
+      await tester.fling(
+        find.byType(Scrollable).last,
+        const Offset(0, 300),
+        1000,
+      );
+      await tester.pumpAndSettle();
+      expect(repo.listCalls, greaterThan(calls));
+      expect(find.text('Minh · Kế toán'), findsOneWidget);
+    });
+
+    testWidgets('nhiều khu trọ: tìm kiếm thì xổ phẳng, bỏ header expand', (
+      tester,
+    ) async {
+      repo.workspaces = [
+        ...repo.workspaces,
+        const InternalChatWorkspaceModel(
+          workspace: ChatWorkspaceModel(id: 'ws-2', name: 'Nhà trọ B'),
+        ),
+      ];
+      await pumpList(tester);
+      await tester.enterText(find.byType(TextField), 'tuan');
+      await tester.pumpAndSettle();
+      expect(find.text('Tuấn'), findsOneWidget);
+      expect(find.text('Nhà trọ A'), findsOneWidget);
     });
 
     testWidgets('tìm theo tên, không cần dấu', (tester) async {

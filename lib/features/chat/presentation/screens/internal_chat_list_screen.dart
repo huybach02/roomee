@@ -7,8 +7,10 @@ import 'package:roomee/core/models/internal_chat_model.dart';
 import 'package:roomee/core/network/api_exceptions.dart';
 import 'package:roomee/core/router/app_router.dart';
 import 'package:roomee/core/screens/loading_screen.dart';
+import 'package:roomee/core/widgets/app_avatar.dart';
 import 'package:roomee/core/widgets/app_badge.dart';
 import 'package:roomee/core/widgets/app_button.dart';
+import 'package:roomee/core/widgets/app_color_picker.dart';
 import 'package:roomee/core/widgets/app_empty_state.dart';
 import 'package:roomee/core/widgets/app_notification.dart';
 import 'package:roomee/core/widgets/app_text_field.dart';
@@ -39,6 +41,7 @@ class _InternalChatListScreenState extends State<InternalChatListScreen> {
   late final InternalChatCubit _cubit;
   bool _isVisible = false;
   String _search = '';
+  final Set<String> _expandedWorkspaceIds = {};
 
   @override
   void initState() {
@@ -149,9 +152,96 @@ class _InternalChatListScreenState extends State<InternalChatListScreen> {
     );
   }
 
+  int _unreadOf(InternalChatWorkspaceModel item) =>
+      item.group.unreadCount +
+      item.people.fold(0, (sum, person) => sum + person.thread.unreadCount);
+
+  void _toggleWorkspace(String workspaceId) {
+    setState(() {
+      if (!_expandedWorkspaceIds.remove(workspaceId)) {
+        _expandedWorkspaceIds.add(workspaceId);
+      }
+    });
+  }
+
+  Widget _buildWorkspaceHeader(InternalChatWorkspaceModel item) {
+    final workspace = item.workspace;
+    final isExpanded = _expandedWorkspaceIds.contains(workspace.id);
+    final unread = _unreadOf(item);
+    final accentColor = AppColorPicker.parseHex(workspace.color);
+    return Material(
+      color: isExpanded
+          ? accentColor.withValues(alpha: 0.06)
+          : DefaultColors.white,
+      child: InkWell(
+        onTap: () => _toggleWorkspace(workspace.id),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              AppAvatar(
+                iconKey: workspace.icon,
+                colorHex: workspace.color,
+                fallbackIcon: Icons.apartment_rounded,
+                size: 40,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      workspace.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: FontSizes.standardUp,
+                        fontWeight: unread > 0
+                            ? FontWeight.bold
+                            : FontWeight.w600,
+                        color: DefaultColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      t('chatInternalMemberCount', {
+                        'count': '${item.people.length}',
+                      }),
+                      style: const TextStyle(
+                        fontSize: FontSizes.small,
+                        color: DefaultColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (unread > 0) ...[
+                const SizedBox(width: 8),
+                Badge(
+                  backgroundColor: DefaultColors.danger,
+                  label: Text(unread > 99 ? '99+' : '$unread'),
+                ),
+              ],
+              const SizedBox(width: 8),
+              AnimatedRotation(
+                turns: isExpanded ? 0.5 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: const Icon(
+                  Icons.expand_more_rounded,
+                  color: DefaultColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   List<Widget> _buildWorkspace(
     InternalChatWorkspaceModel item, {
     required String? currentUserId,
+    required bool isCollapsible,
     required bool showName,
   }) {
     final query = _query;
@@ -165,7 +255,7 @@ class _InternalChatListScreenState extends State<InternalChatListScreen> {
     ];
     if (query.isNotEmpty && people.isEmpty) return const [];
 
-    return [
+    final content = <Widget>[
       if (showName)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
@@ -204,6 +294,25 @@ class _InternalChatListScreenState extends State<InternalChatListScreen> {
           user: user,
         ),
     ];
+
+    if (!isCollapsible) return content;
+
+    final isExpanded = _expandedWorkspaceIds.contains(workspace.id);
+    return [
+      _buildWorkspaceHeader(item),
+      AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeInOut,
+        alignment: Alignment.topCenter,
+        child: isExpanded
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: content,
+              )
+            : const SizedBox(width: double.infinity),
+      ),
+      const Divider(height: 1, color: DefaultColors.divider),
+    ];
   }
 
   Widget _buildBody(BuildContext context, InternalChatState state) {
@@ -237,12 +346,15 @@ class _InternalChatListScreenState extends State<InternalChatListScreen> {
         ? authState.user?.id
         : null;
     final peopleCount = items.fold(0, (sum, item) => sum + item.people.length);
+    final isSearching = _query.isNotEmpty;
+    final hasMultipleWorkspaces = items.length > 1;
     final rows = [
       for (final item in items)
         ..._buildWorkspace(
           item,
           currentUserId: currentUserId,
-          showName: items.length > 1,
+          isCollapsible: hasMultipleWorkspaces && !isSearching,
+          showName: hasMultipleWorkspaces && isSearching,
         ),
     ];
 

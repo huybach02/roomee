@@ -749,6 +749,7 @@
   "chatTabTenants": "Tenants",
   "chatTabInternal": "Internal",
   "chatInternalGroup": "Team chat",
+  "chatInternalMemberCount": "{count} staff",
   "chatInternalSearchHint": "Search staff by name",
   "chatInternalSearchEmpty": "No matching staff",
   "chatInternalEmpty": "No one to message yet",
