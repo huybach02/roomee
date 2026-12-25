@@ -427,7 +427,7 @@ class _FakeChatRepository implements IChatRepository {
   int badge = 0;
 
   @override
-  Future<int> getBadge() async => badge;
+  Future<ChatBadgeCount> getBadge() async => (total: badge, internal: 0);
 
   @override
   Future<List<ChatWorkspaceSummaryModel>> getWorkspaceSummaries() async =>
@@ -2402,7 +2402,7 @@ void main() {
     );
     realtime.emitConversation('c-1');
     await settle();
-    expect(cubit.state, 0, reason: 'chưa đăng nhập thì không tải');
+    expect(cubit.state.total, 0, reason: 'chưa đăng nhập thì không tải');
 
     await cubit.load();
     await settle();
@@ -2421,7 +2421,7 @@ void main() {
     cubit.clear();
     realtime.emitConversation('c-1');
     await settle();
-    expect(cubit.state, 0);
+    expect(cubit.state.total, 0);
   });
 
   test('đổi bộ lọc nhanh: kết quả cũ về sau không đè kết quả mới', () async {

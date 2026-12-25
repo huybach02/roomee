@@ -22,6 +22,7 @@ import 'package:roomee/core/widgets/app_banner.dart';
 import 'package:roomee/core/widgets/app_segmented_select.dart';
 import 'package:roomee/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:roomee/features/chat/data/internal_chat_repository.dart';
+import 'package:roomee/features/chat/presentation/bloc/chat_badge_cubit.dart';
 import 'package:roomee/features/chat/presentation/bloc/conversation_bloc.dart';
 import 'package:roomee/features/chat/presentation/bloc/internal_chat_cubit.dart';
 import 'package:roomee/features/chat/presentation/screens/chat_home_screen.dart';
@@ -83,6 +84,10 @@ class _FakeRepository implements IInternalChatRepository {
   final List<String> opened = [];
   Object? conversationError;
   int listCalls = 0;
+  ChatBadgeCount badge = (total: 0, internal: 0);
+
+  @override
+  Future<ChatBadgeCount> getBadge() async => badge;
 
   @override
   Stream<void> get onLocalChange => const Stream.empty();
@@ -397,6 +402,32 @@ void main() {
       expect(find.text(t('chatPinConversation')), findsNothing);
     });
 
+    testWidgets('tải lại mỗi khi mục được hiện lại', (tester) async {
+      final index = ValueNotifier(0);
+      addTearDown(index.dispose);
+      await pump(
+        tester,
+        Scaffold(
+          body: ValueListenableBuilder(
+            valueListenable: index,
+            builder: (_, value, _) => IndexedStack(
+              index: value,
+              children: [
+                const SizedBox(),
+                InternalChatListScreen(repository: repo),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(repo.listCalls, 0);
+      for (final (value, calls) in [(1, 1), (0, 1), (1, 2)]) {
+        index.value = value;
+        await tester.pumpAndSettle();
+        expect(repo.listCalls, calls);
+      }
+    });
+
     testWidgets('nhiều khu trọ thì hiện tên từng khu', (tester) async {
       repo.workspaces = [
         ...repo.workspaces,
@@ -552,6 +583,31 @@ void main() {
       expect(find.text('Chào cả nhà'), findsNothing);
       expect(find.byType(ChatComposer), findsNothing);
     });
+  });
+
+  testWidgets('hai mục hiện số chưa đọc riêng, đổi theo tin nội bộ mới', (
+    tester,
+  ) async {
+    final repo = _FakeRepository()..badge = (total: 5, internal: 2);
+    final realtime = _FakeRealtime();
+    final cubit = ChatBadgeCubit(repository: repo, realtimeClient: realtime);
+    addTearDown(cubit.close);
+    await cubit.load();
+    await pump(
+      tester,
+      BlocProvider.value(
+        value: cubit,
+        child: const Scaffold(body: ChatHomeScreen()),
+      ),
+    );
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+
+    repo.badge = (total: 7, internal: 4);
+    realtime.emit(RealtimeEntity.internalConversation);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('4'), findsOneWidget);
   });
 
   testWidgets('tab mở sẵn mục Nội bộ khi không xem được tin của khách', (

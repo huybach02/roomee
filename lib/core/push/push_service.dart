@@ -77,7 +77,7 @@ abstract class IPushService {
 
 class PushService implements IPushService {
   static const String androidChannelId = 'roomee_default';
-  static const String chatMessageType = 'chat.message';
+  static const Set<String> chatMessageTypes = {'chat.message', 'chat.internal'};
   static const String androidIcon = '@drawable/ic_notification';
 
   final FirebaseMessaging _messaging;
@@ -186,7 +186,9 @@ class PushService implements IPushService {
     final channelName = t('notificationChannelName');
 
     // Tin nhắn cùng cuộc trò chuyện dùng chung một dòng thông báo.
-    final tag = payload.type == chatMessageType ? payload.entityId : null;
+    final tag = chatMessageTypes.contains(payload.type)
+        ? payload.entityId
+        : null;
     if (tag != null && (_isConversationShowing?.call(tag) ?? false)) return;
     // Android: FCM dùng id 0 cho push có tag, trùng cả hai thì mới thay được nhau.
     final id = tag != null && defaultTargetPlatform == TargetPlatform.android

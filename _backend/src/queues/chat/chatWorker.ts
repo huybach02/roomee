@@ -9,11 +9,13 @@ import { MessageMentionRepository } from "../../repositories/messageMentionRepos
 import { MessageRepository } from "../../repositories/messageRepository.js";
 import { RefreshTokenRepository } from "../../repositories/refreshTokenRepository.js";
 import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
+import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepository.js";
 import { PermissionService } from "../../services/permissionService.js";
 import { PushService } from "../../services/pushService.js";
 import { renderMentions } from "../../utils/chatMention.js";
 import {
   CHAT_PUSH_PREVIEW_LENGTH,
+  ConversationType,
   ImageEntityType,
   MessageSenderRole,
   MessageVisibility,
@@ -22,6 +24,7 @@ import { normalizeLocale, SupportedLocale, t } from "../../utils/i18n.js";
 import { CHAT_QUEUE_NAME, ChatPushJobPayload } from "./chatQueue.js";
 
 interface ChatPush {
+  type: "chat.message" | "chat.internal";
   userIds: string[];
   /** Trống khi gửi cho người thuê. */
   workspaceId: string;
@@ -37,6 +40,7 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
     private imageRepository: ImageRepository,
     private memberRepository: ConversationMemberRepository,
     private roleAssignmentRepository: RoleAssignmentRepository,
+    private staffRepository: WorkspaceStaffRepository,
     private refreshTokenRepository: RefreshTokenRepository,
     private permissionService: PermissionService,
     private pushService: PushService,
@@ -54,15 +58,64 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
     if (!message || message.visibility === MessageVisibility.INTERNAL) return;
     if (message.recalledAt) return;
 
+    await this.send(message.conversationId, await this.buildPush(message));
+  }
+
+  private async buildPush(message: Message): Promise<ChatPush> {
     // Cuộc trò chuyện nội bộ không có người thuê.
     const { tenant } = message.conversation;
-    if (!tenant) return;
+    if (!tenant) return this.buildInternalPush(message);
+    return message.senderRole === MessageSenderRole.TENANT
+      ? this.buildWorkspacePush(message, tenant)
+      : this.buildTenantPush(message, tenant);
+  }
 
-    const push =
-      message.senderRole === MessageSenderRole.TENANT
-        ? await this.buildWorkspacePush(message, tenant)
-        : await this.buildTenantPush(message, tenant);
-    await this.send(message.conversationId, push);
+  /** Nhóm chung gửi cho mọi người còn vào được khu trọ, 1-1 chỉ gửi cho người kia. */
+  private async buildInternalPush(message: Message): Promise<ChatPush> {
+    const { type, workspace, directUserLowId, directUserHighId } =
+      message.conversation;
+    const isGroup = type === ConversationType.INTERNAL_GROUP;
+    const candidateIds = isGroup
+      ? [
+          workspace.userId,
+          ...(await this.staffRepository.findUserIdsByWorkspace(workspace.id)),
+          ...(await this.roleAssignmentRepository.findActiveUserIdsByWorkspace(
+            workspace.id,
+          )),
+        ]
+      : [directUserLowId, directUserHighId].filter((id) => id !== null);
+    const renderContent = await this.contentRenderer(message);
+
+    return {
+      type: "chat.internal",
+      userIds: await this.filterAccess(
+        workspace.id,
+        [...new Set(candidateIds)].filter((id) => id !== message.senderId),
+      ),
+      workspaceId: workspace.id,
+      buildContent: (locale) => {
+        const senderName =
+          message.sender?.fullName ??
+          t(
+            message.senderRole === MessageSenderRole.LANDLORD
+              ? "chatPush.owner"
+              : "chatPush.staff",
+            {},
+            locale,
+          );
+        const content = renderContent(locale);
+        return isGroup
+          ? {
+              title: t(
+                "chatPush.internalGroup",
+                { workspaceName: workspace.name },
+                locale,
+              ),
+              body: `${senderName}: ${content}`,
+            }
+          : { title: `${senderName} · ${workspace.name}`, body: content };
+      },
+    };
   }
 
   private async buildTenantPush(
@@ -70,30 +123,40 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
     tenant: User,
   ): Promise<ChatPush> {
     const { workspace } = message.conversation;
+    const renderContent = await this.contentRenderer(message);
+
+    return {
+      type: "chat.message",
+      userIds: [tenant.id],
+      workspaceId: "",
+      buildContent: (locale) => ({
+        title: workspace.name,
+        body: `${message.sender?.fullName ?? workspace.name}: ${renderContent(locale)}`,
+      }),
+    };
+  }
+
+  /** Nội dung tin rút gọn theo ngôn ngữ người nhận, mã nhắc được thay bằng tên. */
+  private async contentRenderer(
+    message: Message,
+  ): Promise<(locale: SupportedLocale) => string> {
     const mentions = await this.mentionRepository.findByMessages([message.id]);
     const imageCount = await this.countImages(message);
 
-    return {
-      userIds: [tenant.id],
-      workspaceId: "",
-      buildContent: (locale) => {
-        const names = new Map(
-          mentions.map((mention) => [
-            mention.userId,
-            mention.isOwner
-              ? t("chatPush.owner", {}, locale)
-              : (mention.name ?? t("chatPush.staff", {}, locale)),
-          ]),
-        );
-        const senderName = message.sender?.fullName ?? workspace.name;
-        const content = message.content
+    return (locale) => {
+      const names = new Map(
+        mentions.map((mention) => [
+          mention.userId,
+          mention.isOwner
+            ? t("chatPush.owner", {}, locale)
+            : (mention.name ?? t("chatPush.staff", {}, locale)),
+        ]),
+      );
+      return this.toPreview(
+        message.content
           ? renderMentions(message.content, names)
-          : t("chatPush.sentImages", { count: imageCount }, locale);
-        return {
-          title: workspace.name,
-          body: `${senderName}: ${this.toPreview(content)}`,
-        };
-      },
+          : t("chatPush.sentImages", { count: imageCount }, locale),
+      );
     };
   }
 
@@ -116,6 +179,7 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
     if (memberIds.length > 0) {
       const imageCount = await this.countImages(message);
       return {
+        type: "chat.message",
         userIds: memberIds,
         workspaceId,
         buildContent: (locale) => ({
@@ -137,6 +201,7 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
       staffIds.filter((userId) => userId !== workspace.userId),
     );
     return {
+      type: "chat.message",
       userIds: replierIds.length > 0 ? replierIds : [workspace.userId],
       workspaceId,
       buildContent: (locale) => ({
@@ -176,7 +241,7 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
         tokens: [...tokens],
         ...push.buildContent(locale),
         data: {
-          type: "chat.message",
+          type: push.type,
           workspaceId: push.workspaceId,
           entityId: conversationId,
         },
@@ -201,6 +266,19 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
       }),
     );
     return userIds.filter((_, index) => allowed[index]);
+  }
+
+  /** Những người còn vào được khu trọ. */
+  private async filterAccess(
+    workspaceId: string,
+    userIds: string[],
+  ): Promise<string[]> {
+    const permissions = await Promise.all(
+      userIds.map((userId) =>
+        this.permissionService.getWorkspacePermissions(userId, workspaceId),
+      ),
+    );
+    return userIds.filter((_, index) => permissions[index] !== null);
   }
 
   private toPreview(content: string): string {

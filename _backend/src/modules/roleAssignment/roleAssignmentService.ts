@@ -9,7 +9,12 @@ import { WorkspaceStaffRepository } from "../../repositories/workspaceStaffRepos
 import { PermissionService } from "../../services/permissionService.js";
 import { PermissionQueue } from "../../queues/permission/permissionQueue.js";
 import { NotificationService } from "../notification/notificationService.js";
+import { Rooms } from "../../realtime/realtimeRooms.js";
 import { RealtimeService } from "../../realtime/realtimeService.js";
+import {
+  RealtimeAction,
+  RealtimeEntity,
+} from "../../realtime/realtimeTypes.js";
 import { UserRole } from "../../utils/constanst.js";
 import { AppError } from "../../utils/appError.js";
 import { t } from "../../utils/i18n.js";
@@ -75,6 +80,20 @@ export class RoleAssignmentService {
     private permissionQueue: PermissionQueue,
     private notificationService: NotificationService,
   ) {}
+
+  /** Báo cho người được gán, và cho mọi người ở khu trọ vì danh sách người vừa đổi. */
+  private async notifyAssignmentChanged(
+    { userId, roleId }: RoleAssignment,
+    workspaceId: string,
+  ): Promise<void> {
+    await this.realtimeService.notifyPermissionChanged([userId], workspaceId);
+    this.realtimeService.emit(Rooms.workspace(workspaceId), {
+      entity: RealtimeEntity.ROLE,
+      action: RealtimeAction.UPDATED,
+      id: roleId,
+      workspaceId,
+    });
+  }
 
   /** R4: vai trò tạm phải kết thúc sau khi bắt đầu và sau thời điểm hiện tại. */
   private assertValidPeriod(startsAt: Date, expiresAt: Date): void {
@@ -245,10 +264,7 @@ export class RoleAssignmentService {
     if (isPeriodChanged) {
       await this.permissionQueue.schedule(assignment, workspaceId);
     }
-    await this.realtimeService.notifyPermissionChanged(
-      [assignment.userId],
-      workspaceId,
-    );
+    await this.notifyAssignmentChanged(assignment, workspaceId);
 
     return this.toItem(assignment);
   }
@@ -334,10 +350,7 @@ export class RoleAssignmentService {
     });
 
     await this.permissionQueue.schedule(saved, workspaceId);
-    await this.realtimeService.notifyPermissionChanged(
-      [saved.userId],
-      workspaceId,
-    );
+    await this.notifyAssignmentChanged(saved, workspaceId);
     await this.notificationService.notify({
       type: "roleAssignment.assigned",
       to: { users: [saved.userId] },
@@ -365,10 +378,7 @@ export class RoleAssignmentService {
 
     await this.roleAssignmentRepository.softRemove(assignment);
     await this.permissionQueue.cancel([assignment.id]);
-    await this.realtimeService.notifyPermissionChanged(
-      [assignment.userId],
-      workspaceId,
-    );
+    await this.notifyAssignmentChanged(assignment, workspaceId);
   }
 
   public async resetRoleAssignment(

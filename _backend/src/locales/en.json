@@ -214,6 +214,7 @@
     "notFound": "Notification not found."
   },
   "chatPush": {
+    "internalGroup": "{workspaceName} · Team chat",
     "newMessage": "New message from {tenantName}",
     "owner": "Landlord",
     "staff": "Staff",

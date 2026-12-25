@@ -6,10 +6,14 @@ class AppSelectOption<T> {
   final String label;
   final IconData? icon;
 
+  /// Đứng sau nhãn, ví dụ số tin chưa đọc.
+  final Widget? trailing;
+
   const AppSelectOption({
     required this.value,
     required this.label,
     this.icon,
+    this.trailing,
   });
 }
 
@@ -136,6 +140,10 @@ class AppSegmentedSelect<T> extends StatelessWidget {
                             color: isSelected ? DefaultColors.white : DefaultColors.textPrimary,
                           ),
                         ),
+                        if (option.trailing != null) ...[
+                          const SizedBox(width: 6),
+                          option.trailing!,
+                        ],
                       ],
                     ),
                   ),

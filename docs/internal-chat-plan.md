@@ -2,7 +2,7 @@
 
 > Phạm vi: chủ trọ và nhân sự của một khu trọ (workspace) nhắn tin với nhau, trong **nhóm chung** của khu trọ hoặc **1-1**. Mở rộng module chat ở [chat-plan.md](chat-plan.md), dùng lại bảng `conversations` và `messages`.
 >
-> Trạng thái: **Đã xong cụm 1, 2, 3, 4.**
+> Trạng thái: **Đã xong cụm 1, 2, 3, 4, 5.**
 >
 > 👉 **Làm việc theo mục 8**: 6 cụm, mỗi cụm kiểm tra được ngay. Mục 1–7 là đặc tả để tra cứu.
 
@@ -88,7 +88,7 @@ Vai trò tạm: thêm nhãn "Tạm thời" (`isTemporary`), áp dụng cho ngư�
 
 - Quy tắc như chat với người thuê: tin văn bản hoặc ảnh, chưa thu hồi, `seq > lastReadSeq`.
 - Nhóm chung thêm điều kiện `message.createdAt >= users.createdAt` của người xem. Tài khoản nhân sự được tạo lúc thêm nhân sự, nên người mới không bị báo hàng trăm tin cũ chưa đọc.
-- Badge tab Nhắn tin = tổng "Cần chú ý" hiện tại + số cuộc nội bộ có tin chưa đọc.
+- Badge tab Nhắn tin = tổng "Cần chú ý" hiện tại + số cuộc nội bộ có tin chưa đọc. `GET /chat/badge` trả `{ count, internalCount }`, `count` là tổng. Hai mục Khách thuê và Nội bộ hiện số riêng.
 
 ### 3.5 Push
 
@@ -254,7 +254,7 @@ Thêm entity `internal_conversation`. Dùng entity riêng để danh sách khác
 | Cuộc trò chuyện có tin mới | `internal_conversation` / `created` (tin đầu tiên) hoặc `updated`, không `data` | Như dòng tin tương ứng |
 | Đã đọc, xoá phía mình | `internal_conversation` / `updated`, không `data` | `user:{me}` |
 
-Người mất quyền tự rời room `ws:{W}` nhờ `notifyPermissionChanged` → `syncRooms`. Vai trò tạm bắt đầu hoặc hết hạn đã có `PermissionWorker` gọi hàm này.
+Người mất quyền tự rời room `ws:{W}` nhờ `notifyPermissionChanged` → `syncRooms`. Vai trò tạm bắt đầu hoặc hết hạn đã có `PermissionWorker` gọi hàm này. Gán, sửa thời hạn hoặc thu hồi vai trò tạm còn phát `role` / `updated` tới `ws:{W}` để danh sách của người khác cập nhật.
 
 ### 5.7 Push và mention
 
@@ -292,6 +292,7 @@ NHÀ TRỌ A
 
 - `ChatHomeScreen` thay `ChatWorkspaceListScreen` ở tab Nhắn tin của `LandlordScreen`: `AppSegmentedSelect` phía trên, bên dưới là `ChatWorkspaceListScreen` hoặc `InternalChatListScreen`.
 - Mặc định mở mục Khách thuê. Không có `chat.view` ở khu trọ nào thì mở mục Nội bộ.
+- Mục Nội bộ tải khi hiện ra, và tải lại mỗi lần hiện lại, vì server không gửi realtime về chính máy vừa thao tác.
 - `InternalChatCubit` cùng khuôn `ChatWorkspaceSummaryCubit`. Tải lại qua `RefreshCoalescer` khi có `internal_conversation`, `staff`, `role`, `permission`, `onLocalChange` hoặc `onResync`.
 - Tìm kiếm theo tên, bỏ dấu, lọc tại máy. Ô tìm kiếm hiện khi có từ 5 người.
 - Bấm một dòng: có `conversationId` thì mở luôn, chưa có thì gọi `PUT` (khoá màn bằng `LoadingScreen`) rồi mở.

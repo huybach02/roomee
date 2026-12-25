@@ -169,10 +169,13 @@ class ChatRemoteDataSource extends BaseService {
     return isPinned ? putData<void>(path) : deleteData<void>(path);
   }
 
-  Future<ApiResponse<int>> getBadge() {
-    return getDataSelect<int>(
+  Future<ApiResponse<ChatBadgeCount>> getBadge() {
+    return getDataSelect<ChatBadgeCount>(
       '$_endpoint/badge',
-      fromJsonT: (json) => (json as Map<String, dynamic>)['count'] as int? ?? 0,
+      fromJsonT: (json) => (
+        total: (json as Map<String, dynamic>)['count'] as int? ?? 0,
+        internal: json['internalCount'] as int? ?? 0,
+      ),
     );
   }
 

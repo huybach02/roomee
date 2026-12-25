@@ -1,5 +1,8 @@
 import 'package:roomee/core/models/chat_message_model.dart';
 
+/// Số cuộc trò chuyện cần chú ý: [total] đã gồm [internal] là phần chat nội bộ.
+typedef ChatBadgeCount = ({int total, int internal});
+
 class ChatWorkspaceModel {
   final String id;
   final String name;

@@ -450,6 +450,21 @@ void main() {
       expect(target!.extra, {'conversationId': 'c-1'});
     });
 
+    test('push chat nội bộ mở màn nội bộ, không đòi quyền chat', () async {
+      final target = await notificationRoutes['chat.internal']!(
+        const NotificationModel(
+          id: '',
+          type: 'chat.internal',
+          title: '',
+          body: '',
+          entityId: 'c-1',
+          workspace: NotificationWorkspaceModel(id: 'ws-1', name: '', code: ''),
+        ),
+      );
+      expect(target!.location, AppRoutes.internalConversation);
+      expect(target.extra, {'conversationId': 'c-1'});
+    });
+
     testWidgets(
       'D15: mở push có type lạ → đánh dấu đã đọc và mở màn danh sách thông báo',
       (tester) async {

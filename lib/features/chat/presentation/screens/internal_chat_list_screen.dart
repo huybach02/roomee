@@ -36,7 +36,34 @@ class _InternalChatListScreenState extends State<InternalChatListScreen> {
 
   late final IInternalChatRepository _repository =
       widget.repository ?? InternalChatRepository();
+  late final InternalChatCubit _cubit;
+  bool _isVisible = false;
   String _search = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _cubit = InternalChatCubit(
+      repository: _repository,
+      realtimeClient: realtimeClientOf(context),
+    );
+  }
+
+  /// Tải lại mỗi khi mục này hiện ra: server không gửi realtime về chính máy vừa
+  /// thêm nhân sự hoặc đổi vai trò, còn màn này được giữ trong IndexedStack.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isVisible = Visibility.of(context);
+    if (isVisible && !_isVisible) _cubit.load();
+    _isVisible = isVisible;
+  }
+
+  @override
+  void dispose() {
+    _cubit.close();
+    super.dispose();
+  }
 
   String get _query =>
       FunctionHelper.stripDiacritics(_search.trim().toLowerCase());
@@ -180,7 +207,6 @@ class _InternalChatListScreenState extends State<InternalChatListScreen> {
   }
 
   Widget _buildBody(BuildContext context, InternalChatState state) {
-    final cubit = context.read<InternalChatCubit>();
     if (state.error != null) {
       return AppEmptyState(
         icon: Icons.error_outline_rounded,
@@ -191,7 +217,7 @@ class _InternalChatListScreenState extends State<InternalChatListScreen> {
           child: AppButton(
             text: t('retry'),
             type: AppButtonType.outline,
-            onPressed: cubit.load,
+            onPressed: _cubit.load,
           ),
         ),
       );
@@ -199,6 +225,8 @@ class _InternalChatListScreenState extends State<InternalChatListScreen> {
 
     final items = state.items;
     if (items == null) {
+      // Chưa hiện ra thì chưa tải, để vòng xoay không chạy ngầm.
+      if (!_isVisible) return const SizedBox.shrink();
       return const Center(
         child: CircularProgressIndicator(color: DefaultColors.primary),
       );
@@ -235,7 +263,7 @@ class _InternalChatListScreenState extends State<InternalChatListScreen> {
           ),
         Expanded(
           child: RefreshIndicator(
-            onRefresh: cubit.load,
+            onRefresh: _cubit.load,
             color: DefaultColors.primary,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -265,14 +293,9 @@ class _InternalChatListScreenState extends State<InternalChatListScreen> {
   Widget build(BuildContext context) {
     // Dịch lại khi đổi ngôn ngữ lúc tab đang được giữ trong IndexedStack.
     Localizations.localeOf(context);
-    return BlocProvider<InternalChatCubit>(
-      create: (context) => InternalChatCubit(
-        repository: _repository,
-        realtimeClient: realtimeClientOf(context),
-      )..load(),
-      child: BlocBuilder<InternalChatCubit, InternalChatState>(
-        builder: _buildBody,
-      ),
+    return BlocBuilder<InternalChatCubit, InternalChatState>(
+      bloc: _cubit,
+      builder: _buildBody,
     );
   }
 }

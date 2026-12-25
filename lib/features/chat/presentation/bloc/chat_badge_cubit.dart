@@ -1,17 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:roomee/core/models/conversation_model.dart';
 import 'package:roomee/core/realtime/realtime_client.dart';
 import 'package:roomee/core/realtime/realtime_event.dart';
 import 'package:roomee/core/realtime/refresh_coalescer.dart';
 import 'package:roomee/features/chat/data/chat_repository.dart';
 
 /// Số cuộc trò chuyện cần chú ý của người dùng đăng nhập (global, tạo ở `MyApp`).
-class ChatBadgeCubit extends Cubit<int> {
+class ChatBadgeCubit extends Cubit<ChatBadgeCount> {
+  static const ChatBadgeCount _zero = (total: 0, internal: 0);
+
   final IChatRepository _repository;
   late final RefreshCoalescer _refreshCoalescer;
   late final StreamSubscription<void> _localChangeSub;
-  StreamSubscription<RealtimeEvent>? _realtimeSub;
+  final List<StreamSubscription<RealtimeEvent>> _realtimeSubs = [];
   StreamSubscription<void>? _resyncSub;
   bool _isActive = false;
   int _requestId = 0;
@@ -21,12 +24,19 @@ class ChatBadgeCubit extends Cubit<int> {
     IRealtimeClient? realtimeClient,
     Duration coalescerWindow = const Duration(milliseconds: 500),
   }) : _repository = repository ?? ChatRepository(),
-       super(0) {
+       super(_zero) {
     _refreshCoalescer = RefreshCoalescer(refresh, window: coalescerWindow);
     _localChangeSub = _repository.onLocalChange.listen((_) => _trigger());
-    _realtimeSub = realtimeClient
-        ?.on(RealtimeEntity.conversation)
-        .listen((_) => _trigger());
+    if (realtimeClient != null) {
+      for (final entity in [
+        RealtimeEntity.conversation,
+        RealtimeEntity.internalConversation,
+      ]) {
+        _realtimeSubs.add(
+          realtimeClient.on(entity).listen((_) => _trigger()),
+        );
+      }
+    }
     _resyncSub = realtimeClient?.onResync.listen((_) => _trigger());
   }
 
@@ -55,13 +65,15 @@ class ChatBadgeCubit extends Cubit<int> {
   void clear() {
     _isActive = false;
     _requestId++;
-    emit(0);
+    emit(_zero);
   }
 
   @override
   Future<void> close() {
     _localChangeSub.cancel();
-    _realtimeSub?.cancel();
+    for (final sub in _realtimeSubs) {
+      sub.cancel();
+    }
     _resyncSub?.cancel();
     _refreshCoalescer.dispose();
     return super.close();

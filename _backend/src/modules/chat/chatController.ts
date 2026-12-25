@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { injectable } from "tsyringe";
 import { ChatService } from "./chatService.js";
+import { InternalChatService } from "./internalChatService.js";
 import {
   chatConversationParamSchema,
   chatListingParamSchema,
@@ -18,19 +19,28 @@ import { t } from "../../utils/i18n.js";
 
 @injectable()
 export class ChatController {
-  constructor(private chatService: ChatService) {}
+  constructor(
+    private chatService: ChatService,
+    private internalChatService: InternalChatService,
+  ) {}
 
+  /** `count` là tổng, đã gồm `internalCount`. */
   public getBadge = async (
     req: Request,
     res: Response,
     next: NextFunction,
   ): Promise<void> => {
     try {
-      const count = await this.chatService.getBadge(
-        req.user?.sub as string,
-        req.user?.role ?? "",
+      const userId = req.user?.sub as string;
+      const [tenantCount, internalCount] = await Promise.all([
+        this.chatService.getBadge(userId, req.user?.role ?? ""),
+        this.internalChatService.countUnreadConversations(userId),
+      ]);
+      CustomResponse.success(
+        res,
+        { count: tenantCount + internalCount, internalCount },
+        t("common.success"),
       );
-      CustomResponse.success(res, { count }, t("common.success"));
     } catch (error) {
       next(error);
     }

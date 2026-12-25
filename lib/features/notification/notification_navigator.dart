@@ -39,6 +39,7 @@ notificationRoutes = {
   },
   'chat.mention': _openConversation,
   'chat.message': _openConversation,
+  'chat.internal': _openInternalConversation,
 };
 
 /// Thông báo gửi cho người thuê không kèm workspace.
@@ -51,6 +52,17 @@ Future<NotificationTarget?> _openConversation(NotificationModel n) async {
       'conversationId': conversationId,
       'workspaceId': ?n.workspace?.id,
     },
+  );
+}
+
+Future<NotificationTarget?> _openInternalConversation(
+  NotificationModel n,
+) async {
+  final conversationId = n.entityId;
+  if (conversationId == null) return null;
+  return NotificationTarget(
+    AppRoutes.internalConversation,
+    extra: <String, dynamic>{'conversationId': conversationId},
   );
 }
 

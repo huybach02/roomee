@@ -160,6 +160,18 @@ export class InternalChatService {
     });
   }
 
+  /** Số cuộc nội bộ có tin chưa đọc, khớp với các dòng chưa đọc trong danh sách. */
+  public async countUnreadConversations(userId: string): Promise<number> {
+    const workspaceIds = Object.keys(
+      await this.permissionService.getUserPermissions(userId),
+    );
+    const conversations = await this.conversationRepository.findInternalByUser(
+      workspaceIds,
+      userId,
+    );
+    return (await this.countUnread(conversations, userId)).size;
+  }
+
   // ─── Mở cuộc trò chuyện ──────────────────────────────────────
 
   public async openGroup(
@@ -571,6 +583,35 @@ export class InternalChatService {
     return new Map(users.map((user) => [user.id, user]));
   }
 
+  /** conversationId → số tin `userId` chưa đọc (đã đọc hết thì không có trong map). */
+  private async countUnread(
+    conversations: Conversation[],
+    userId: string,
+  ): Promise<Map<string, number>> {
+    if (conversations.length === 0) return new Map();
+
+    const idsOf = (type: ConversationType): string[] =>
+      conversations
+        .filter((conversation) => conversation.type === type)
+        .map((conversation) => conversation.id);
+    const viewer = await this.userRepository.findOneBy({ id: userId });
+    const [directs, groups] = await Promise.all([
+      this.messageRepository.countUnread(
+        idsOf(ConversationType.INTERNAL_DIRECT),
+        userId,
+        false,
+      ),
+      // Tin có trước khi người này vào làm thì đọc được nhưng không tính là chưa đọc.
+      this.messageRepository.countUnread(
+        idsOf(ConversationType.INTERNAL_GROUP),
+        userId,
+        false,
+        viewer?.createdAt,
+      ),
+    ]);
+    return new Map([...directs, ...groups]);
+  }
+
   // ─── Dựng DTO ────────────────────────────────────────────────
 
   private async toConversationDto(
@@ -603,30 +644,13 @@ export class InternalChatService {
     conversations: Conversation[],
     userId: string,
   ): Promise<Map<string, InternalThreadDto>> {
-    const idsOf = (type: ConversationType): string[] =>
-      conversations
-        .filter((conversation) => conversation.type === type)
-        .map((conversation) => conversation.id);
-    const viewer = await this.userRepository.findOneBy({ id: userId });
-
-    const [lastMessages, directUnread, groupUnread] = await Promise.all([
+    const [lastMessages, unreadCounts] = await Promise.all([
       this.chatMessageService.findLastMessageMap(
         conversations.map((conversation) => conversation.lastMessageId),
         userId,
         false,
       ),
-      this.messageRepository.countUnread(
-        idsOf(ConversationType.INTERNAL_DIRECT),
-        userId,
-        false,
-      ),
-      // Tin có trước khi người này vào làm thì đọc được nhưng không tính là chưa đọc.
-      this.messageRepository.countUnread(
-        idsOf(ConversationType.INTERNAL_GROUP),
-        userId,
-        false,
-        viewer?.createdAt,
-      ),
+      this.countUnread(conversations, userId),
     ]);
 
     return new Map(
@@ -635,7 +659,7 @@ export class InternalChatService {
         {
           conversationId: id,
           lastMessage: lastMessages.get(lastMessageId ?? "") ?? null,
-          unreadCount: directUnread.get(id) ?? groupUnread.get(id) ?? 0,
+          unreadCount: unreadCounts.get(id) ?? 0,
         },
       ]),
     );

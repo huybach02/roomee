@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:roomee/core/configs/app_theme.dart';
+import 'package:roomee/core/models/conversation_model.dart';
 import 'package:roomee/features/chat/presentation/bloc/chat_badge_cubit.dart';
 
 /// Cubit badge do `MyApp` cung cấp (không có khi test dựng màn riêng).
@@ -23,14 +24,17 @@ class ChatBadge extends StatelessWidget {
     final cubit = chatBadgeCubitOf(context);
     if (cubit == null) return child;
 
-    return BlocBuilder<ChatBadgeCubit, int>(
+    return BlocBuilder<ChatBadgeCubit, ChatBadgeCount>(
       bloc: cubit,
-      builder: (context, count) => Badge(
-        isLabelVisible: count > 0,
-        backgroundColor: DefaultColors.danger,
-        label: Text(count > 99 ? '99+' : '$count'),
-        child: child,
-      ),
+      builder: (context, state) {
+        final count = state.total;
+        return Badge(
+          isLabelVisible: count > 0,
+          backgroundColor: DefaultColors.danger,
+          label: Text(count > 99 ? '99+' : '$count'),
+          child: child,
+        );
+      },
     );
   }
 }

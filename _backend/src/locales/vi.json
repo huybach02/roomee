@@ -214,6 +214,7 @@
     "notFound": "Không tìm thấy thông báo."
   },
   "chatPush": {
+    "internalGroup": "{workspaceName} · Nhóm chung",
     "newMessage": "Có tin nhắn mới từ {tenantName}",
     "owner": "Chủ trọ",
     "staff": "Nhân viên",
