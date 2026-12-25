@@ -237,6 +237,10 @@
       "mention": {
         "title": "You were mentioned",
         "body": "{senderName} mentioned you in the conversation with {tenantName}."
+      },
+      "internalMention": {
+        "title": "You were mentioned",
+        "body": "{senderName} mentioned you in the team chat of {workspaceName}."
       }
     }
   }

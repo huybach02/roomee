@@ -12,6 +12,7 @@ export const NOTIFICATION_CATALOG = {
   "roleAssignment.assigned": { permission: null },
   "staff.created": { permission: "staff.view" },
   "chat.mention": { permission: null },
+  "chat.internalMention": { permission: null },
 } as const satisfies Record<string, NotificationDefinition>;
 
 export type NotificationType = keyof typeof NOTIFICATION_CATALOG;

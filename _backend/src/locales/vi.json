@@ -237,6 +237,10 @@
       "mention": {
         "title": "Bạn được nhắc đến",
         "body": "{senderName} nhắc đến bạn trong cuộc trò chuyện với {tenantName}."
+      },
+      "internalMention": {
+        "title": "Bạn được nhắc đến",
+        "body": "{senderName} nhắc đến bạn trong nhóm chung {workspaceName}."
       }
     }
   }

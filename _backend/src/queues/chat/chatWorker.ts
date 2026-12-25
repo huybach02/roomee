@@ -5,7 +5,10 @@ import { Message } from "../../entities/message.js";
 import { User } from "../../entities/user.js";
 import { ConversationMemberRepository } from "../../repositories/conversationMemberRepository.js";
 import { ImageRepository } from "../../repositories/imageRepository.js";
-import { MessageMentionRepository } from "../../repositories/messageMentionRepository.js";
+import {
+  MessageMentionRepository,
+  type MessageMentionRow,
+} from "../../repositories/messageMentionRepository.js";
 import { MessageRepository } from "../../repositories/messageRepository.js";
 import { RefreshTokenRepository } from "../../repositories/refreshTokenRepository.js";
 import { RoleAssignmentRepository } from "../../repositories/roleAssignmentRepository.js";
@@ -70,7 +73,10 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
       : this.buildTenantPush(message, tenant);
   }
 
-  /** Nhóm chung gửi cho mọi người còn vào được khu trọ, 1-1 chỉ gửi cho người kia. */
+  /**
+   * Nhóm chung gửi cho mọi người còn vào được khu trọ, 1-1 chỉ gửi cho người kia.
+   * Người được nhắc đã có thông báo riêng nên không gửi thêm.
+   */
   private async buildInternalPush(message: Message): Promise<ChatPush> {
     const { type, workspace, directUserLowId, directUserHighId } =
       message.conversation;
@@ -84,13 +90,18 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
           )),
         ]
       : [directUserLowId, directUserHighId].filter((id) => id !== null);
-    const renderContent = await this.contentRenderer(message);
+    const mentions = await this.mentionRepository.findByMessages([message.id]);
+    const renderContent = await this.contentRenderer(message, mentions);
+    const excludedIds = new Set([
+      message.senderId,
+      ...mentions.map((mention) => mention.userId),
+    ]);
 
     return {
       type: "chat.internal",
       userIds: await this.filterAccess(
         workspace.id,
-        [...new Set(candidateIds)].filter((id) => id !== message.senderId),
+        [...new Set(candidateIds)].filter((id) => !excludedIds.has(id)),
       ),
       workspaceId: workspace.id,
       buildContent: (locale) => {
@@ -123,7 +134,10 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
     tenant: User,
   ): Promise<ChatPush> {
     const { workspace } = message.conversation;
-    const renderContent = await this.contentRenderer(message);
+    const renderContent = await this.contentRenderer(
+      message,
+      await this.mentionRepository.findByMessages([message.id]),
+    );
 
     return {
       type: "chat.message",
@@ -139,8 +153,8 @@ export class ChatWorker extends BaseWorker<ChatPushJobPayload, void> {
   /** Nội dung tin rút gọn theo ngôn ngữ người nhận, mã nhắc được thay bằng tên. */
   private async contentRenderer(
     message: Message,
+    mentions: MessageMentionRow[],
   ): Promise<(locale: SupportedLocale) => string> {
-    const mentions = await this.mentionRepository.findByMessages([message.id]);
     const imageCount = await this.countImages(message);
 
     return (locale) => {

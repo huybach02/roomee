@@ -450,19 +450,25 @@ void main() {
       expect(target!.extra, {'conversationId': 'c-1'});
     });
 
-    test('push chat nội bộ mở màn nội bộ, không đòi quyền chat', () async {
-      final target = await notificationRoutes['chat.internal']!(
-        const NotificationModel(
-          id: '',
-          type: 'chat.internal',
-          title: '',
-          body: '',
-          entityId: 'c-1',
-          workspace: NotificationWorkspaceModel(id: 'ws-1', name: '', code: ''),
-        ),
-      );
-      expect(target!.location, AppRoutes.internalConversation);
-      expect(target.extra, {'conversationId': 'c-1'});
+    test('chat nội bộ mở màn nội bộ, không đòi quyền chat', () async {
+      for (final type in ['chat.internal', 'chat.internalMention']) {
+        final target = await notificationRoutes[type]!(
+          NotificationModel(
+            id: '',
+            type: type,
+            title: '',
+            body: '',
+            entityId: 'c-1',
+            workspace: const NotificationWorkspaceModel(
+              id: 'ws-1',
+              name: '',
+              code: '',
+            ),
+          ),
+        );
+        expect(target!.location, AppRoutes.internalConversation);
+        expect(target.extra, {'conversationId': 'c-1'});
+      }
     });
 
     testWidgets(

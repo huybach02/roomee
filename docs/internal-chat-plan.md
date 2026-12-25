@@ -2,7 +2,7 @@
 
 > Phạm vi: chủ trọ và nhân sự của một khu trọ (workspace) nhắn tin với nhau, trong **nhóm chung** của khu trọ hoặc **1-1**. Mở rộng module chat ở [chat-plan.md](chat-plan.md), dùng lại bảng `conversations` và `messages`.
 >
-> Trạng thái: **Đã xong cụm 1, 2, 3, 4, 5.**
+> Trạng thái: **Đã làm đủ 6 cụm.**
 >
 > 👉 **Làm việc theo mục 8**: 6 cụm, mỗi cụm kiểm tra được ngay. Mục 1–7 là đặc tả để tra cứu.
 

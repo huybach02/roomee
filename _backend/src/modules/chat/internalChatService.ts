@@ -13,6 +13,7 @@ import { AppError } from "../../utils/appError.js";
 import { parseMentionIds } from "../../utils/chatMention.js";
 import { ConversationType, MessageSenderRole } from "../../utils/constanst.js";
 import { t } from "../../utils/i18n.js";
+import { NotificationService } from "../notification/notificationService.js";
 import {
   ChatMessageService,
   MentionDto,
@@ -78,6 +79,7 @@ export class InternalChatService {
     private userRepository: UserRepository,
     private workspaceRepository: WorkspaceRepository,
     private permissionService: PermissionService,
+    private notificationService: NotificationService,
   ) {}
 
   // ─── Danh sách ───────────────────────────────────────────────
@@ -324,14 +326,32 @@ export class InternalChatService {
       }
     }
 
-    return this.chatMessageService.sendMessage({
+    const { conversation, workspace } = context;
+    const result = await this.chatMessageService.sendMessage({
       senderId: userId,
-      senderRole: this.senderRoleOf(context.workspace, userId),
+      senderRole: this.senderRoleOf(workspace, userId),
       dto,
       mentionedIds,
-      resolveConversationId: async () => context.conversation.id,
+      resolveConversationId: async () => conversation.id,
       beforeSave: async () => ({}),
     });
+
+    if (mentionedIds.length > 0) {
+      const [message] = result.messages;
+      // Không chờ: tin đã lưu, hàng đợi lỗi chỉ làm mất thông báo.
+      void this.notificationService.notify({
+        eventId: message.id,
+        type: "chat.internalMention",
+        to: { users: mentionedIds },
+        workspaceId: workspace.id,
+        entityId: conversation.id,
+        params: {
+          senderName: message.sender?.name ?? workspace.name,
+          workspaceName: workspace.name,
+        },
+      });
+    }
+    return result;
   }
 
   public async recallMessage(

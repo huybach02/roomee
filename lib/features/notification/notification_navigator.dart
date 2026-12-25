@@ -40,6 +40,7 @@ notificationRoutes = {
   'chat.mention': _openConversation,
   'chat.message': _openConversation,
   'chat.internal': _openInternalConversation,
+  'chat.internalMention': _openInternalConversation,
 };
 
 /// Thông báo gửi cho người thuê không kèm workspace.
