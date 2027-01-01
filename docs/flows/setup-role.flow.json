@@ -1,0 +1,318 @@
+{
+  "version": "1.0",
+  "id": "setup-role",
+  "category": "setup",
+  "title": "Setup Role: Catalog quyền, Bảng DB, Routes & Queue",
+  "subtitle": "Cấu hình nền của module Role & RoleAssignment: nguồn chân lý PERMISSION_CATALOG, ràng buộc partial unique/CHECK trong Postgres, mount route chủ trọ và nối BullMQ + Flutter sync",
+  "module": "role-setup",
+  "cast": [
+    { "id": "catalog", "name": "PERMISSION_CATALOG", "role": "Nguồn chân lý duy nhất cho mọi module.action — sinh TypeScript type, Zod strict schema và API catalog", "theme": "accent" },
+    { "id": "db", "name": "Postgres (roles & role_assignments)", "role": "Bảo vệ bất biến ở tầng DB: 1 vai trò chính/user, không trùng vai trò, ép expiresAt theo isPrimary", "theme": "infra" },
+    { "id": "wire", "name": "Routes, Queue & Flutter", "role": "Gắn endpoint dưới WorkspaceRoutes, khởi chạy PermissionWorker và gom nhịp refresh 500ms trên mobile", "theme": "server" }
+  ],
+  "lanes": [
+    { "id": "catalog", "title": "1. Catalog & Chuẩn hoá", "subtitle": "Single Source of Truth", "theme": "accent" },
+    { "id": "storage", "title": "2. Ràng buộc Database", "subtitle": "Postgres Entities & Indexes", "theme": "infra" },
+    { "id": "wiring", "title": "3. Mount Routes & Queue", "subtitle": "Express & BullMQ", "theme": "server" },
+    { "id": "mobile", "title": "4. Mobile Sync", "subtitle": "Flutter BLoC & Coalescer", "theme": "receiver" }
+  ],
+  "nodes": [
+    {
+      "id": "catalog-config",
+      "lane": "catalog",
+      "col": 0,
+      "row": 0,
+      "title": "Bảng khai báo PERMISSION_CATALOG",
+      "symbol": "PERMISSION_CATALOG",
+      "kind": "config",
+      "summary": "File duy nhất khai báo toàn bộ quyền trong Roomee. Thêm 1 module/action ở đây sẽ tự sinh PermissionKey union type, ALL_PERMISSION_KEYS, Zod schema và API catalog cho Flutter.",
+      "miniIO": { "in": "5 modules", "out": "16 PermissionKeys" },
+      "configItems": [
+        { "key": "room", "default": "view, create, edit, delete", "desc": "Quản lý phòng trong khu trọ." },
+        { "key": "staff", "default": "view, create, edit, delete", "desc": "Quản lý nhân sự của khu trọ." },
+        { "key": "serviceFee", "default": "view, edit", "desc": "Xem và cấu hình phí dịch vụ." },
+        { "key": "listing", "default": "view, create, edit, delete", "desc": "Đăng và quản lý tin cho thuê." },
+        { "key": "chat", "default": "view, reply", "desc": "Xem hộp thư khu trọ & trả lời tin nhắn." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/config/permissionCatalog.ts",
+        "startLine": 1,
+        "endLine": 7,
+        "anchor": "export const PERMISSION_CATALOG ="
+      },
+      "dataFlow": {
+        "before": { "label": "Khai báo as const", "data": { "modules": 5, "source": "config/permissionCatalog.ts" } },
+        "steps": [
+          {
+            "title": "Sinh tự động ALL_PERMISSION_KEYS và kiểu PermissionKey",
+            "detail": "utils/permission.ts duyệt PERMISSION_CATALOG để tạo mảng ['room.view', ..., 'chat.reply'] dùng chung cho middleware, cache và chủ trọ.",
+            "lines": [1, 7],
+            "diff": [{ "op": "add", "path": "ALL_PERMISSION_KEYS.length", "value": 16 }]
+          }
+        ],
+        "after": { "label": "Không thể gõ sai tên quyền ở compile-time lẫn runtime", "data": { "strict": true } }
+      }
+    },
+    {
+      "id": "perm-schema",
+      "lane": "catalog",
+      "col": 1,
+      "row": 0,
+      "title": "Zod Strict Schema & Luật Auto-View",
+      "symbol": "rolePermissionsSchema / normalize",
+      "kind": "helper",
+      "summary": "Tạo schema Zod ở chế độ .strict() trực tiếp từ PERMISSION_CATALOG: mọi key lạ bị từ chối 400; mọi input hợp lệ được normalize() điền đủ key (thiếu = false) và tự bật view nếu module có bất kỳ action nào true.",
+      "miniIO": { "in": "Raw JSON", "out": "Normalized RolePermissions" },
+      "codeRef": {
+        "file": "_backend/src/utils/permission.ts",
+        "startLine": 35,
+        "endLine": 64,
+        "anchor": "export const rolePermissionsSchema ="
+      },
+      "dataFlow": {
+        "before": { "label": "Input gửi thiếu key", "data": { "chat": { "reply": true } } },
+        "steps": [
+          {
+            "title": "Chặn key lạ bằng .strict() và điền đầy đủ bằng normalize()",
+            "detail": "Đảm bảo JSONB lưu trong bảng roles luôn đồng nhất cấu trúc dù client chỉ gửi 1 phần.",
+            "lines": [37, 63],
+            "diff": [
+              { "op": "add", "path": "chat.view", "value": true },
+              { "op": "add", "path": "room", "value": "{ view:false, create:false, edit:false, delete:false }" }
+            ]
+          }
+        ],
+        "after": { "label": "Dữ liệu sạch trước khi vào Service", "data": { "normalized": true } }
+      }
+    },
+    {
+      "id": "catalog-api",
+      "lane": "catalog",
+      "col": 2,
+      "row": 0,
+      "title": "API trả Catalog kèm nhãn i18n cho Mobile",
+      "symbol": "GeneralService.getPermissionCatalog",
+      "kind": "service",
+      "summary": "Endpoint GET /general/permissions/catalog dịch nhãn từng module & action theo ngôn ngữ request để Flutter dựng động bảng PermissionMatrix mà không hardcode danh sách quyền.",
+      "miniIO": { "in": "GET /permissions/catalog", "out": "PermissionCatalogItem[]" },
+      "codeRef": {
+        "file": "_backend/src/modules/general/generalService.ts",
+        "startLine": 35,
+        "endLine": 44,
+        "anchor": "public getPermissionCatalog()"
+      },
+      "dataFlow": {
+        "before": { "label": "Flutter PermissionCatalogCubit gọi lúc mở form", "data": { "endpoint": "/general/permissions/catalog" } },
+        "steps": [
+          {
+            "title": "Ánh xạ PERMISSION_CATALOG sang label i18n",
+            "detail": "Dịch permission.modules.* và permission.actions.* theo req.locale.",
+            "lines": [36, 43],
+            "diff": [{ "op": "add", "path": "items[0]", "value": "{ module: 'room', label: 'Phòng', actions: [...] }" }]
+          }
+        ],
+        "after": { "label": "Flutter dựng động PermissionMatrix", "data": { "moduleCount": 5 } }
+      }
+    },
+    {
+      "id": "db-entities",
+      "lane": "storage",
+      "col": 1,
+      "row": 0,
+      "title": "Ràng buộc toàn vẹn bảng roles & role_assignments",
+      "symbol": "Role & RoleAssignment Entities",
+      "kind": "db",
+      "summary": "Dùng 3 partial unique index (chỉ áp với deletedAt IS NULL) và 1 CHECK constraint trong Postgres để bảo vệ dữ liệu tuyệt đối ngay cả khi 2 request chạy song song.",
+      "miniIO": { "in": "roles + role_assignments", "out": "DB invariants" },
+      "configItems": [
+        { "key": "IDX_roles_workspace_name_active", "desc": "Unique (workspaceId, name) WHERE deletedAt IS NULL — tên vai trò không trùng trong 1 khu trọ." },
+        { "key": "IDX_role_assignments_user_primary_active", "desc": "Unique (userId) WHERE isPrimary = true AND deletedAt IS NULL — mỗi nhân sự tối đa 1 vai trò chính." },
+        { "key": "IDX_role_assignments_user_role_active", "desc": "Unique (userId, roleId) WHERE deletedAt IS NULL — không gán trùng cùng vai trò." },
+        { "key": "CHK_role_assignments_expires_by_type", "desc": "Vai trò chính bắt buộc expiresAt IS NULL; vai trò tạm bắt buộc expiresAt IS NOT NULL." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/entities/roleAssignment.ts",
+        "startLine": 13,
+        "endLine": 65,
+        "anchor": "CHK_role_assignments_expires_by_type"
+      },
+      "dataFlow": {
+        "before": { "label": "2 bảng lõi của phân quyền", "data": { "tables": ["roles", "role_assignments"] } },
+        "steps": [
+          {
+            "title": "Cấu trúc JSONB khác nhau giữa 2 bảng",
+            "detail": "roles.permissions lưu { room: { view: boolean } }; role_assignments.permissions lưu { room: { view: { allowed, custom } } } để tách biệt quyền theo vai trò và quyền chỉnh riêng.",
+            "lines": [13, 64],
+            "diff": [{ "op": "add", "path": "dbConstraints", "value": "3 partial unique indexes + 1 CHECK" }]
+          }
+        ],
+        "after": { "label": "DB tự chặn mọi trạng thái sai luật", "data": { "softDeleteAware": true } }
+      }
+    },
+    {
+      "id": "ws-routes",
+      "lane": "wiring",
+      "col": 0,
+      "row": 0,
+      "title": "Gắn Routes Role dưới WorkspaceRoutes",
+      "symbol": "WorkspaceRoutes.initializeRoutes",
+      "kind": "route",
+      "summary": "Gắn /:workspaceId/roles và /:workspaceId/role-assignments sau authMiddleware; bên trong cả 2 router đều khoá cứng bằng requireWorkspaceOwner().",
+      "miniIO": { "in": "/workspaces/:wsId/*", "out": "Role & Assignment APIs" },
+      "configItems": [
+        { "key": "/:workspaceId/roles", "desc": "CRUD vai trò (RoleRoutes) — requireWorkspaceOwner()." },
+        { "key": "/:workspaceId/role-assignments", "desc": "Gán tạm, sửa quyền riêng, reset, thu hồi (RoleAssignmentRoutes) — requireWorkspaceOwner()." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/workspace/workspaceRoutes.ts",
+        "startLine": 37,
+        "endLine": 57,
+        "anchor": "/:workspaceId/roles"
+      },
+      "dataFlow": {
+        "before": { "label": "Express sub-router của Workspace", "data": { "prefix": "/api/workspaces/:workspaceId" } },
+        "steps": [
+          {
+            "title": "Xác thực JWT trước rồi chuyển xuống sub-router",
+            "detail": "authMiddleware gắn req.user; mergeParams: true giúp RoleRoutes & RoleAssignmentRoutes đọc được :workspaceId.",
+            "lines": [38, 52],
+            "diff": [{ "op": "add", "path": "mountedSubRouters", "value": "['roles', 'role-assignments']" }]
+          }
+        ],
+        "after": { "label": "Hoàn tất nối route", "data": { "protectedBy": ["authMiddleware", "requireWorkspaceOwner"] } }
+      }
+    },
+    {
+      "id": "queue-wiring",
+      "lane": "wiring",
+      "col": 2,
+      "row": 0,
+      "title": "Khởi chạy & Tắt an toàn BullMQ PermissionWorker",
+      "symbol": "startQueueWorkers / stopQueueWorkers",
+      "kind": "queue",
+      "summary": "App.listen() khởi chạy PermissionWorker nghe hàng đợi 'permission-queue' (chạy đúng mốc start/expire của vai trò tạm); khi shutdown server thì dừng worker và đóng PermissionQueue sạch sẽ.",
+      "miniIO": { "in": "permission-queue", "out": "Worker start / stop" },
+      "configItems": [
+        { "key": "PERMISSION_QUEUE_NAME", "default": "permission-queue", "desc": "Hàng đợi BullMQ nhận delayed job start & expire." },
+        { "key": "DELAY_BUFFER_MS", "default": "1000ms", "desc": "Chạy trễ +1 giây sau mốc để tránh sai lệch đồng hồ DB." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/queues/index.ts",
+        "startLine": 16,
+        "endLine": 45,
+        "anchor": "container.resolve(PermissionWorker)"
+      },
+      "dataFlow": {
+        "before": { "label": "Khởi động cùng Backend", "data": { "workers": ["Mail", "Permission", "Notification", "Chat", "ImageCleanup"] } },
+        "steps": [
+          {
+            "title": "Resolve singleton PermissionWorker từ tsyringe và gọi .start()",
+            "detail": "Chi tiết xử lý job & thu hồi realtime được mô tả đầy đủ trong flow 'Setup Permission'.",
+            "lines": [19, 37],
+            "diff": [{ "op": "add", "path": "workerActive", "value": "permission-queue" }]
+          }
+        ],
+        "after": { "label": "Đồng hồ hẹn giờ phân quyền luôn sẵn sàng", "data": { "gracefulShutdown": true } }
+      }
+    },
+    {
+      "id": "mobile-sync",
+      "lane": "mobile",
+      "col": 1,
+      "row": 0,
+      "title": "Đồng bộ Realtime 500ms trên RoleBloc & StaffRoleBloc",
+      "symbol": "StaffRoleBloc & RoleBloc wiring",
+      "kind": "bloc",
+      "summary": "RoleBloc dùng RealtimeListSync<RoleModel> để tự vá danh sách vai trò; StaffRoleBloc nghe cả RealtimeEntity.role, RealtimeEntity.permission và onResync qua RefreshCoalescer 500ms để không gọi trùng API.",
+      "miniIO": { "in": "Socket ROLE / PERM", "out": "Coalesced reload 500ms" },
+      "codeRef": {
+        "file": "lib/features/role/presentation/bloc/staff_role_bloc.dart",
+        "startLine": 22,
+        "endLine": 48,
+        "anchor": "RefreshCoalescer("
+      },
+      "dataFlow": {
+        "before": { "label": "Các nguồn kích hoạt refresh trên tab Vai trò & quyền", "data": { "streams": ["RealtimeEntity.role", "RealtimeEntity.permission", "onResync"] } },
+        "steps": [
+          {
+            "title": "Gom nhiều sự kiện liên tiếp trong cửa sổ 500ms",
+            "detail": "Khi sửa 1 vai trò có thể phát đồng thời cả ROLE lẫn PERMISSION — RefreshCoalescer gom lại thành đúng 1 lần gọi REST API.",
+            "lines": [32, 46],
+            "diff": [{ "op": "add", "path": "coalescerWindow", "value": "500ms" }]
+          }
+        ],
+        "after": { "label": "UI chủ trọ luôn tươi mà không spam server", "data": { "autoCleanupOnClose": true } }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-cat-schema",
+      "from": "catalog-config",
+      "to": "perm-schema",
+      "label": "sinh Zod strict schema",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": { "file": "_backend/src/utils/permission.ts", "line": 52, "anchor": "Object.entries(PERMISSION_CATALOG).map(" },
+        "target": { "file": "_backend/src/config/permissionCatalog.ts", "line": 1, "anchor": "export const PERMISSION_CATALOG =" }
+      }
+    },
+    {
+      "id": "e-cat-api",
+      "from": "catalog-config",
+      "to": "catalog-api",
+      "label": "dịch i18n cho Mobile",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": { "file": "_backend/src/modules/general/generalService.ts", "line": 36, "anchor": "Object.entries(PERMISSION_CATALOG).map(" },
+        "target": { "file": "_backend/src/config/permissionCatalog.ts", "line": 1, "anchor": "export const PERMISSION_CATALOG =" }
+      }
+    },
+    {
+      "id": "e-schema-db",
+      "from": "perm-schema",
+      "to": "db-entities",
+      "label": "JSONB permissions",
+      "kind": "sync"
+    },
+    {
+      "id": "e-routes-db",
+      "from": "ws-routes",
+      "to": "db-entities",
+      "label": "CRUD roles & assignments",
+      "kind": "sync"
+    },
+    {
+      "id": "e-db-queue",
+      "from": "db-entities",
+      "to": "queue-wiring",
+      "label": "startsAt / expiresAt jobs",
+      "kind": "queue"
+    },
+    {
+      "id": "e-queue-mobile",
+      "from": "queue-wiring",
+      "to": "mobile-sync",
+      "label": "Socket ROLE / PERMISSION",
+      "kind": "realtime"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "role-setup-overview",
+      "title": "Toàn cảnh Setup Module Role & Phân quyền",
+      "description": "Đi từ nguồn chân lý PERMISSION_CATALOG → Zod strict schema → ràng buộc DB → mount Routes & BullMQ Worker → đồng bộ Flutter.",
+      "steps": [
+        { "nodeId": "catalog-config", "narration": "Mọi tên quyền bắt nguồn từ 1 file duy nhất: PERMISSION_CATALOG (5 module, 16 quyền)." },
+        { "nodeId": "perm-schema", "viaEdge": "e-cat-schema", "narration": "rolePermissionsSchema.strict() chặn key lạ và tự áp luật Auto-View trước khi vào Service." },
+        { "nodeId": "catalog-api", "viaEdge": "e-cat-api", "narration": "GET /general/permissions/catalog dịch nhãn i18n để Flutter dựng động bảng PermissionMatrix." },
+        { "nodeId": "db-entities", "viaEdge": "e-schema-db", "narration": "Postgres khoá chặt 3 partial unique index và 1 CHECK constraint giữa roles và role_assignments." },
+        { "nodeId": "ws-routes", "narration": "WorkspaceRoutes gắn /:workspaceId/roles và /:workspaceId/role-assignments sau authMiddleware + requireWorkspaceOwner()." },
+        { "nodeId": "queue-wiring", "viaEdge": "e-db-queue", "narration": "PermissionWorker lắng nghe permission-queue để tự kích hoạt & thu hồi vai trò tạm đúng giờ." },
+        { "nodeId": "mobile-sync", "viaEdge": "e-queue-mobile", "narration": "RoleBloc & StaffRoleBloc nghe socket ROLE/PERMISSION và gom nhịp 500ms để cập nhật mượt." }
+      ]
+    }
+  ]
+}

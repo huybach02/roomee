@@ -1,0 +1,821 @@
+{
+  "version": "1.0",
+  "id": "setup-cron-cleanup",
+  "category": "setup",
+  "title": "Setup Cron Jobs, ImageCleanup Worker & API nền (General / Amenity)",
+  "subtitle": "Hệ thống dọn dẹp định kỳ node-cron (persist_redis, notifications, ảnh tạm), cơ chế 2 lớp xoá ảnh Cloudinary qua BullMQ ImageCleanupWorker, và nhóm API danh mục nền /general + /amenities",
+  "module": "cron-setup",
+  "cast": [
+    {
+      "id": "cron",
+      "name": "node-cron Scheduler",
+      "role": "3 cronjob định kỳ chạy rạng sáng (00:00, 00:30, 02:00) với noOverlap: true, khởi động ở bootstrap() và dừng gọn lúc shutdown",
+      "theme": "infra"
+    },
+    {
+      "id": "cleanup",
+      "name": "ImageCleanupQueue / Worker",
+      "role": "Hàng đợi BullMQ 'image-cleanup-queue' xoá tức thì ảnh tạm vừa tách (vd: thu hồi tin chat), lỗi quá retry sẽ được cleanTempImagesCron quét lại",
+      "theme": "accent"
+    },
+    {
+      "id": "general",
+      "name": "General & Amenity APIs",
+      "role": "Các API nền dùng chung toàn app: tỉnh/xã hành chính, catalog quyền i18n, upload ảnh tạm kiểm tra magic bytes và danh mục tiện nghi phòng",
+      "theme": "server"
+    }
+  ],
+  "lanes": [
+    {
+      "id": "bootstrap",
+      "title": "1. Khởi động & Dừng an toàn",
+      "subtitle": "index.ts, cron/index.ts & queues/index.ts",
+      "theme": "server"
+    },
+    {
+      "id": "crons",
+      "title": "2. Cron Jobs định kỳ",
+      "subtitle": "node-cron (noOverlap: true)",
+      "theme": "infra"
+    },
+    {
+      "id": "queue",
+      "title": "3. Hàng đợi dọn ảnh tức thì",
+      "subtitle": "ImageCleanupQueue & Worker (BullMQ)",
+      "theme": "accent"
+    },
+    {
+      "id": "storage",
+      "title": "4. Dọn DB & Cloudinary",
+      "subtitle": "Repositories & ImageService",
+      "theme": "infra"
+    },
+    {
+      "id": "foundation",
+      "title": "5. API nền (General & Amenity)",
+      "subtitle": "/general/* & /amenities",
+      "theme": "receiver"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "boot-cron-queue",
+      "lane": "bootstrap",
+      "col": 0,
+      "row": 0,
+      "title": "Kích hoạt & Dừng toàn bộ Cron Jobs",
+      "symbol": "startCronJobs / stopCronJobs",
+      "kind": "config",
+      "summary": "Được gọi trong src/index.ts ngay sau khi PostgreSQL và Redis kết nối thành công. Đăng ký đồng thời 3 cronjob nền; khi server nhận SIGINT/SIGTERM, App.listen() gọi stopCronJobs() dừng sạch mọi lịch chạy.",
+      "miniIO": { "in": "bootstrap()", "out": "3 ScheduledTasks" },
+      "codeRef": {
+        "file": "_backend/src/cron/index.ts",
+        "startLine": 17,
+        "endLine": 30,
+        "anchor": "export function startCronJobs(): void {"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Server khởi động xong DB + Redis",
+          "data": { "database": "connected", "redis": "ready" }
+        },
+        "steps": [
+          {
+            "title": "Khởi tạo 3 cronjob định kỳ",
+            "detail": "initCleanExpiredRedisCron (00:00), initCleanOldNotificationsCron (00:30), initCleanTempImagesCron (02:00).",
+            "lines": [17, 21],
+            "diff": [
+              { "op": "add", "path": "activeCrons", "value": ["clean-expired-redis", "clean-old-notifications", "clean-temp-images"] }
+            ]
+          },
+          {
+            "title": "Dừng gọn khi Graceful Shutdown",
+            "detail": "stopCronJobs() gọi task.stop() cho từng cron để tránh job mới bắn ra lúc đang tắt DB.",
+            "lines": [26, 30],
+            "diff": [
+              { "op": "remove", "path": "activeCrons", "value": "stopped on SIGINT/SIGTERM" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Hệ thống Cron sẵn sàng",
+          "data": { "cronCount": 3, "noOverlap": true }
+        }
+      }
+    },
+    {
+      "id": "boot-queue-workers",
+      "lane": "bootstrap",
+      "col": 2,
+      "row": 0,
+      "title": "Khởi chạy & Tắt BullMQ ImageCleanupWorker",
+      "symbol": "startQueueWorkers / stopQueueWorkers",
+      "kind": "queue",
+      "summary": "App.listen() resolve singleton ImageCleanupWorker từ tsyringe và gọi .start() cùng các worker khác; khi shutdown thì dừng worker trước khi đóng ImageCleanupQueue và ngắt kết nối Redis.",
+      "miniIO": { "in": "App.listen()", "out": "ImageCleanupWorker running" },
+      "codeRef": {
+        "file": "_backend/src/queues/index.ts",
+        "startLine": 16,
+        "endLine": 45,
+        "anchor": "container.resolve(ImageCleanupWorker)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Vòng đời BullMQ Workers",
+          "data": { "queueName": "image-cleanup-queue", "singleton": true }
+        },
+        "steps": [
+          {
+            "title": "Start singleton ImageCleanupWorker",
+            "detail": "Đảm bảo @singleton() để khi stopQueueWorkers() resolve lại lấy đúng instance đang chạy.",
+            "lines": [25, 26],
+            "diff": [
+              { "op": "add", "path": "workers.imageCleanup", "value": "active (concurrency=5)" }
+            ]
+          },
+          {
+            "title": "Stop worker trước khi close Queue & Redis",
+            "detail": "Đợi các job xoá ảnh đang chạy hoàn tất rồi mới đóng kết nối.",
+            "lines": [42, 43],
+            "diff": [
+              { "op": "change", "path": "workers.imageCleanup", "from": "active", "to": "stopped" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Worker chạy nền an toàn",
+          "data": { "gracefulShutdown": true }
+        }
+      }
+    },
+    {
+      "id": "cron-redis",
+      "lane": "crons",
+      "col": 0,
+      "row": 0,
+      "title": "Cron dọn bảng persist_redis hết hạn",
+      "symbol": "initCleanExpiredRedisCron",
+      "kind": "queue",
+      "summary": "Chạy mỗi ngày lúc 00:00 (noOverlap: true) để xoá các bản ghi cache dự phòng trong bảng persist_redis đã quá expiredAt, kết hợp với cơ chế lazy-delete khi đọc và CLI npm run clean:redis.",
+      "miniIO": { "in": "0 0 * * *", "out": "DELETE expired persist_redis" },
+      "configItems": [
+        { "key": "CLEAN_PERSIST_REDIS_CRON", "default": "\"0 0 * * *\"", "desc": "Lịch chạy mặc định 00:00 hàng ngày, ghi đè qua .env." },
+        { "key": "noOverlap", "default": "true", "desc": "Không chạy đè nếu lượt trước chưa hoàn thành." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/cron/cleanExpiredRedisCron.ts",
+        "startLine": 10,
+        "endLine": 44,
+        "anchor": "export function initCleanExpiredRedisCron()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Đúng 00:00 hàng ngày",
+          "data": { "schedule": "0 0 * * *", "table": "persist_redis" }
+        },
+        "steps": [
+          {
+            "title": "Resolve PersistRedisRepository & gọi cleanExpiredRecords()",
+            "detail": "Thực thi DELETE FROM persist_redis WHERE expiredAt IS NOT NULL AND expiredAt <= NOW() và log số dòng đã xoá.",
+            "lines": [17, 41],
+            "diff": [
+              { "op": "remove", "path": "persist_redis.expiredRows", "value": "deletedCount rows" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Bảng dự phòng Redis luôn gọn nhẹ",
+          "data": { "status": "completed", "noOverlap": true }
+        }
+      }
+    },
+    {
+      "id": "cron-notif",
+      "lane": "crons",
+      "col": 1,
+      "row": 0,
+      "title": "Cron dọn thông báo cũ hơn 90 ngày",
+      "symbol": "initCleanOldNotificationsCron",
+      "kind": "queue",
+      "summary": "Chạy mỗi ngày lúc 00:30, tính mốc cutoff = NOW - 90 ngày và gọi NotificationRepository.deleteOlderThan(cutoff, 5000) xoá theo từng lô 5.000 dòng để tránh khoá bảng lâu.",
+      "miniIO": { "in": "30 0 * * *", "out": "Batch DELETE notifications" },
+      "configItems": [
+        { "key": "CLEAN_NOTIFICATIONS_CRON", "default": "\"30 0 * * *\"", "desc": "Lịch chạy mặc định 00:30 hàng ngày." },
+        { "key": "NOTIFICATION_RETENTION_DAYS", "default": "90", "desc": "Giữ lại thông báo trong 90 ngày gần nhất." },
+        { "key": "BATCH_SIZE", "default": "5000", "desc": "Xoá theo lô 5.000 dòng/lần để không lock bảng notifications." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/cron/cleanOldNotificationsCron.ts",
+        "startLine": 10,
+        "endLine": 48,
+        "anchor": "export function initCleanOldNotificationsCron()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Đúng 00:30 hàng ngày",
+          "data": { "retentionDays": 90, "batchSize": 5000 }
+        },
+        "steps": [
+          {
+            "title": "Tính mốc cutoff 90 ngày và xoá theo lô",
+            "detail": "Lặp tới khi số dòng bị ảnh hưởng nhỏ hơn 5000 rồi ghi log tổng thời gian chạy.",
+            "lines": [18, 45],
+            "diff": [
+              { "op": "remove", "path": "notifications (< cutoff)", "value": "deletedCount rows" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Thông báo cũ đã được dọn sạch",
+          "data": { "retentionKept": "90 days" }
+        }
+      }
+    },
+    {
+      "id": "cron-temp-img",
+      "lane": "crons",
+      "col": 2,
+      "row": 0,
+      "title": "Cron dọn ảnh tạm quá 24 giờ (Lưới dự phòng)",
+      "symbol": "initCleanTempImagesCron",
+      "kind": "queue",
+      "summary": "Chạy mỗi ngày lúc 02:00, quét các ảnh trạng thái TEMP đã upload quá 24 giờ mà chưa gắn vào phòng/tin đăng/chat (bao gồm cả ảnh mà ImageCleanupWorker retry hết lượt vẫn chưa xoá được).",
+      "analogy": "Xe vệ sinh đi quét lúc 2 giờ sáng để dọn mọi ảnh nháp bị bỏ quên hoặc rơi rớt.",
+      "miniIO": { "in": "0 2 * * *", "out": "cleanExpiredTempImages(24h)" },
+      "configItems": [
+        { "key": "CLEAN_TEMP_IMAGES_CRON", "default": "\"0 2 * * *\"", "desc": "Lịch chạy mặc định 02:00 hàng ngày." },
+        { "key": "TEMP_IMAGE_TTL_HOURS", "default": "24", "desc": "Ảnh tạm quá 24 giờ không gắn entity sẽ bị xoá." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/cron/cleanTempImagesCron.ts",
+        "startLine": 11,
+        "endLine": 45,
+        "anchor": "export function initCleanTempImagesCron()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Đúng 02:00 hàng ngày",
+          "data": { "ttlHours": 24, "targetStatus": "temp" }
+        },
+        "steps": [
+          {
+            "title": "Gọi ImageService.cleanExpiredTempImages(24)",
+            "detail": "Tìm ảnh status='temp' cũ hơn 24h, xoá trên Cloudinary trước rồi mới xoá bản ghi DB.",
+            "lines": [18, 42],
+            "diff": [
+              { "op": "remove", "path": "expiredTempImages", "value": "deletedCount files" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Không bị phình dung lượng Cloudinary",
+          "data": { "status": "completed" }
+        }
+      }
+    },
+    {
+      "id": "queue-img-cleanup",
+      "lane": "queue",
+      "col": 1,
+      "row": 0,
+      "title": "Đẩy job xoá ảnh tức thì vào BullMQ",
+      "symbol": "ImageCleanupQueue.addCleanupJob",
+      "kind": "queue",
+      "summary": "Kế thừa BaseQueue (retry 3 lần exponential backoff 2s→4s→8s). Ví dụ khi thu hồi tin nhắn có ảnh, ChatMessageService tách ảnh về TEMP trong transaction rồi đẩy imageIds vào queue để xoá ngay ngoài luồng HTTP.",
+      "miniIO": { "in": "imageIds[]", "out": "BullMQ job 'cleanup'" },
+      "configItems": [
+        { "key": "IMAGE_CLEANUP_QUEUE_NAME", "default": "\"image-cleanup-queue\"", "desc": "Tên hàng đợi BullMQ riêng cho dọn file ảnh." },
+        { "key": "BaseQueue retry", "default": "3 attempts (2s/4s/8s)", "desc": "Thất bại hết 3 lần vẫn an toàn vì ảnh đang ở trạng thái TEMP — cron 02:00 sẽ dọn tiếp." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/queues/image/imageCleanupQueue.ts",
+        "startLine": 11,
+        "endLine": 20,
+        "anchor": "export class ImageCleanupQueue"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Tin chat chứa 2 ảnh vừa bị thu hồi",
+          "data": { "imageIds": ["img-chat-01", "img-chat-02"], "dbStatus": "temp" }
+        },
+        "steps": [
+          {
+            "title": "Thêm job 'cleanup' vào image-cleanup-queue",
+            "detail": "API thu hồi tin phản hồi ngay lập tức mà không phải chờ mạng gọi Cloudinary.",
+            "lines": [13, 19],
+            "diff": [
+              { "op": "add", "path": "bullmqJob", "value": "cleanup { imageIds: ['img-chat-01', 'img-chat-02'] }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Job đã vào Redis chờ Worker xử lý",
+          "data": { "queue": "image-cleanup-queue" }
+        }
+      }
+    },
+    {
+      "id": "worker-img-cleanup",
+      "lane": "queue",
+      "col": 2,
+      "row": 0,
+      "title": "ImageCleanupWorker tiêu thụ job xoá ảnh",
+      "symbol": "ImageCleanupWorker.handleJob",
+      "kind": "queue",
+      "summary": "Chạy với concurrency = 5, nhận danh sách imageIds từ job và gọi ImageService.deleteTempImages(). Nếu bất kỳ file nào trên Cloudinary xoá thất bại, hàm ném lỗi để BullMQ tự retry theo backoff.",
+      "miniIO": { "in": "Job<imageIds>", "out": "deleteTempImages()" },
+      "codeRef": {
+        "file": "_backend/src/queues/image/imageCleanupWorker.ts",
+        "startLine": 11,
+        "endLine": 23,
+        "anchor": "export class ImageCleanupWorker"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Worker nhận job từ image-cleanup-queue",
+          "data": { "jobName": "cleanup", "imageIds": ["img-chat-01", "img-chat-02"] }
+        },
+        "steps": [
+          {
+            "title": "Gọi ImageService.deleteTempImages(job.data.imageIds)",
+            "detail": "Chỉ xoá những bản ghi còn đang ở trạng thái TEMP; nếu còn ảnh lỗi sẽ throw Error kích hoạt retry.",
+            "lines": [16, 22],
+            "diff": [
+              { "op": "keep", "path": "concurrency", "value": 5 }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Job hoàn tất (hoặc tự retry nếu Cloudinary lỗi tạm thời)",
+          "data": { "processed": 2 }
+        }
+      }
+    },
+    {
+      "id": "db-cleanup-exec",
+      "lane": "storage",
+      "col": 0,
+      "row": 0,
+      "title": "Xoá Postgres theo lô chống khoá bảng",
+      "symbol": "NotificationRepository.deleteOlderThan & PersistRedisRepository.cleanExpiredRecords",
+      "kind": "db",
+      "summary": "Xoá thông báo cũ bằng subquery LIMIT 5000 trong vòng lặp để không giữ lock lâu trên bảng lớn; bảng persist_redis xoá trực tiếp các dòng có expiredAt <= NOW().",
+      "miniIO": { "in": "cutoff / NOW()", "out": "total deleted rows" },
+      "codeRef": {
+        "file": "_backend/src/repositories/notificationRepository.ts",
+        "startLine": 134,
+        "endLine": 156,
+        "anchor": "public async deleteOlderThan("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Dữ liệu hết hạn trong Postgres",
+          "data": { "cutoff": "NOW() - 90 days", "batchSize": 5000 }
+        },
+        "steps": [
+          {
+            "title": "Lặp DELETE ... WHERE id IN (SELECT ... LIMIT 5000)",
+            "detail": "Dừng ngay khi affected < batchSize, trả về tổng số dòng đã giải phóng.",
+            "lines": [138, 155],
+            "diff": [
+              { "op": "remove", "path": "oldRows", "value": "deleted in 5000-row chunks" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Giải phóng bộ nhớ DB không gây nghẽn traffic",
+          "data": { "lockSafe": true }
+        }
+      }
+    },
+    {
+      "id": "img-delete-files",
+      "lane": "storage",
+      "col": 2,
+      "row": 0,
+      "title": "Xoá Cloudinary trước, Xoá DB sau (Chống file mồ côi)",
+      "symbol": "ImageService.cleanExpiredTempImages / deleteTempImages / deleteFiles",
+      "kind": "service",
+      "summary": "Chạy Promise.allSettled gọi cloudinaryService.deleteOrThrow(publicId) cho từng ảnh, chỉ remove() khỏi DB những bản ghi có file cloud đã xoá thành công. File lỗi được giữ lại DB để retry hoặc cron sau dọn tiếp.",
+      "analogy": "Chỉ gạch tên rác khỏi danh sách sau khi đã vứt thật sự khỏi kho, tránh để lại rác không ai biết đường tìm.",
+      "miniIO": { "in": "Image[] (TEMP)", "out": "Cloud + DB synced" },
+      "codeRef": {
+        "file": "_backend/src/services/imageService.ts",
+        "startLine": 669,
+        "endLine": 713,
+        "anchor": "public async cleanExpiredTempImages("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "2 ảnh tạm cần xoá trên Cloudinary",
+          "data": { "images": ["chat/u1/a.jpg", "chat/u1/b.jpg"] }
+        },
+        "steps": [
+          {
+            "title": "Đầu vào từ Cron (cleanExpiredTempImages) hoặc Worker (deleteTempImages)",
+            "detail": "Worker sẽ ném lỗi nếu failedCount > 0 để BullMQ retry; Cron trả về số ảnh xoá thành công để log.",
+            "lines": [669, 690],
+            "diff": [
+              { "op": "keep", "path": "caller", "value": "Cron (24h) | ImageCleanupWorker" }
+            ]
+          },
+          {
+            "title": "deleteFiles: Promise.allSettled → chỉ xoá DB bản ghi thành công",
+            "detail": "Nếu ảnh b.jpg bị timeout Cloudinary thì chỉ xoá a.jpg khỏi DB, giữ lại b.jpg cho lần quét sau.",
+            "lines": [693, 713],
+            "diff": [
+              { "op": "remove", "path": "cloudinary & DB", "value": "fulfilled images only" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Không bao giờ rò rỉ file mồ côi trên Cloudinary",
+          "data": { "orphanFree": true }
+        }
+      }
+    },
+    {
+      "id": "api-general-routes",
+      "lane": "foundation",
+      "col": 0,
+      "row": 0,
+      "title": "Nhóm API nền /api/v1/general",
+      "symbol": "GeneralRoutes.initializeRoutes",
+      "kind": "api",
+      "summary": "Cung cấp 4 endpoint hạ tầng dùng chung cho mọi module: GET /provinces, GET /provinces/:provinceId/wards (public), GET /permissions/catalog (auth, dịch i18n) và POST /upload (auth + uploadRateLimiter + uploadImagesMiddleware).",
+      "miniIO": { "in": "HTTP /general/*", "out": "Provinces / Catalog / Upload" },
+      "configItems": [
+        { "key": "GET /general/provinces & /wards", "desc": "Public — không cần JWT, phục vụ form Đăng ký, Workspace và Bộ lọc." },
+        { "key": "GET /general/permissions/catalog", "desc": "Yêu cầu JWT — dịch PERMISSION_CATALOG theo locale hiện tại." },
+        { "key": "POST /general/upload", "desc": "authMiddleware + uploadRateLimiter + uploadImagesMiddleware (Multer memoryStorage)." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/general/generalRoutes.ts",
+        "startLine": 16,
+        "endLine": 35,
+        "anchor": "this.router.post("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Client gọi các API nền từ /api/v1/general",
+          "data": { "endpoints": ["/provinces", "/provinces/:id/wards", "/permissions/catalog", "/upload"] }
+        },
+        "steps": [
+          {
+            "title": "Định tuyến và áp middleware bảo vệ đúng từng endpoint",
+            "detail": "Tách rõ route địa giới công khai với route upload & catalog cần xác thực + giới hạn tần suất.",
+            "lines": [17, 34],
+            "diff": [
+              { "op": "add", "path": "routesRegistered", "value": 4 }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Chuyển tiếp xuống GeneralController",
+          "data": { "mountedAt": "/api/v1/general" }
+        }
+      }
+    },
+    {
+      "id": "svc-general-upload",
+      "lane": "foundation",
+      "col": 1,
+      "row": 0,
+      "title": "Upload ảnh tạm & Phân luồng thư mục theo Scope",
+      "symbol": "ImageService.uploadTempImages",
+      "kind": "service",
+      "summary": "Kiểm tra số lượng ≤ 10 ảnh và xác thực magic bytes (JPEG/PNG/WEBP/GIF) chống giả mạo MIME. Tách thư mục theo scope (listings/<wsId>, chat/<userId> không chứa email; còn lại theo workspace) rồi lưu DB ở trạng thái TEMP (rollback Cloudinary nếu lưu DB lỗi).",
+      "miniIO": { "in": "Multer files[] + scope", "out": "ImageDto[] (TEMP)" },
+      "configItems": [
+        { "key": "UPLOAD_MAX_FILES", "default": "10", "desc": "Tối đa 10 ảnh trong 1 lần gọi POST /general/upload." },
+        { "key": "UPLOAD_MAX_FILE_SIZE_BYTES", "default": "20MB", "desc": "Giới hạn dung lượng mỗi ảnh tại uploadImagesMiddleware." },
+        { "key": "Magic Bytes Check", "default": "JPEG / PNG / GIF / WEBP", "desc": "Đọc byte đầu của buffer thay vì chỉ tin đuôi file." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/services/imageService.ts",
+        "startLine": 187,
+        "endLine": 240,
+        "anchor": "public async uploadTempImages("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Client upload 2 ảnh phòng lên POST /general/upload",
+          "data": { "filesCount": 2, "workspaceId": "ws-nha-tro-a", "scope": "undefined (room)" }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra số file ≤ 10 & xác thực Magic Bytes",
+            "detail": "File giả mạo ảnh sẽ bị chặn ngay với 400 upload.invalidFileType trước khi chạm Cloudinary.",
+            "lines": [192, 206],
+            "diff": [
+              { "op": "keep", "path": "magicBytesValid", "value": true }
+            ]
+          },
+          {
+            "title": "Upload song song lên Cloudinary & lưu record TEMP (có rollback)",
+            "detail": "Nếu ghi DB lỗi sẽ lập tức deleteManyByPublicIds trên Cloudinary; ảnh TEMP không được gắn sau 24h sẽ do cleanTempImagesCron dọn.",
+            "lines": [208, 239],
+            "diff": [
+              { "op": "add", "path": "savedImages[*].status", "value": "temp" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Trả 201 danh sách { id, path, url, sortOrder }",
+          "data": { "status": "temp", "ttlHours": 24 }
+        }
+      }
+    },
+    {
+      "id": "api-amenity",
+      "lane": "foundation",
+      "col": 2,
+      "row": 0,
+      "title": "API danh mục tiện nghi phòng (/api/v1/amenities)",
+      "symbol": "AmenityService.getAmenities",
+      "kind": "service",
+      "summary": "Endpoint GET /api/v1/amenities trả danh sách tiện nghi hệ thống đang active (được seed từ DEFAULT_AMENITIES, phân nhóm in_room / building / surrounding kèm song ngữ name & nameEn và icon) để Flutter hiển thị trên form Phòng & Tin đăng.",
+      "miniIO": { "in": "GET /amenities", "out": "AmenityDto[]" },
+      "configItems": [
+        { "key": "AmenityCategory", "default": "in_room | building | surrounding", "desc": "Phân 3 nhóm tiện nghi để UI gom thẻ theo danh mục." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/amenity/amenityService.ts",
+        "startLine": 15,
+        "endLine": 36,
+        "anchor": "export class AmenityService {"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Flutter mở RoomAmenitySection tải danh mục tiện nghi",
+          "data": { "endpoint": "GET /api/v1/amenities" }
+        },
+        "steps": [
+          {
+            "title": "Truy vấn tiện nghi active và ánh xạ sang AmenityDto",
+            "detail": "Sắp xếp theo sortOrder chuẩn để giao diện tiếng Việt và tiếng Anh hiển thị đồng nhất.",
+            "lines": [31, 35],
+            "diff": [
+              { "op": "add", "path": "amenities[0]", "value": "{ code: 'wifi', name: 'WiFi miễn phí', nameEn: 'Free Wi-Fi', category: 'in_room' }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Danh mục tiện nghi sẵn sàng cho Phòng & Tin đăng",
+          "data": { "cachedOnClient": true }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-boot-redis",
+      "from": "boot-cron-queue",
+      "to": "cron-redis",
+      "label": "đăng ký 00:00",
+      "kind": "parallel",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": {
+          "file": "_backend/src/cron/index.ts",
+          "line": 18,
+          "anchor": "initCleanExpiredRedisCron()"
+        },
+        "target": {
+          "file": "_backend/src/cron/cleanExpiredRedisCron.ts",
+          "line": 14,
+          "symbol": "initCleanExpiredRedisCron",
+          "anchor": "export function initCleanExpiredRedisCron()"
+        }
+      }
+    },
+    {
+      "id": "e-boot-notif",
+      "from": "boot-cron-queue",
+      "to": "cron-notif",
+      "label": "đăng ký 00:30",
+      "kind": "parallel",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": {
+          "file": "_backend/src/cron/index.ts",
+          "line": 20,
+          "anchor": "initCleanOldNotificationsCron()"
+        },
+        "target": {
+          "file": "_backend/src/cron/cleanOldNotificationsCron.ts",
+          "line": 15,
+          "symbol": "initCleanOldNotificationsCron",
+          "anchor": "export function initCleanOldNotificationsCron()"
+        }
+      }
+    },
+    {
+      "id": "e-boot-temp-img",
+      "from": "boot-cron-queue",
+      "to": "cron-temp-img",
+      "label": "đăng ký 02:00",
+      "kind": "parallel",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": {
+          "file": "_backend/src/cron/index.ts",
+          "line": 19,
+          "anchor": "initCleanTempImagesCron()"
+        },
+        "target": {
+          "file": "_backend/src/cron/cleanTempImagesCron.ts",
+          "line": 15,
+          "symbol": "initCleanTempImagesCron",
+          "anchor": "export function initCleanTempImagesCron()"
+        }
+      }
+    },
+    {
+      "id": "e-boot-worker",
+      "from": "boot-queue-workers",
+      "to": "worker-img-cleanup",
+      "label": "worker.start()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": {
+          "file": "_backend/src/queues/index.ts",
+          "line": 25,
+          "anchor": "container.resolve(ImageCleanupWorker)"
+        },
+        "target": {
+          "file": "_backend/src/queues/image/imageCleanupWorker.ts",
+          "line": 11,
+          "symbol": "ImageCleanupWorker",
+          "anchor": "export class ImageCleanupWorker"
+        }
+      }
+    },
+    {
+      "id": "e-redis-db",
+      "from": "cron-redis",
+      "to": "db-cleanup-exec",
+      "label": "cleanExpiredRecords()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "sql",
+        "callSite": {
+          "file": "_backend/src/cron/cleanExpiredRedisCron.ts",
+          "line": 25,
+          "anchor": "repository.cleanExpiredRecords()"
+        },
+        "target": {
+          "file": "_backend/src/repositories/persistRedisRepository.ts",
+          "line": 79,
+          "symbol": "PersistRedisRepository.cleanExpiredRecords",
+          "anchor": "public async cleanExpiredRecords()"
+        }
+      }
+    },
+    {
+      "id": "e-notif-db",
+      "from": "cron-notif",
+      "to": "db-cleanup-exec",
+      "label": "deleteOlderThan(90d, 5000)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "sql",
+        "callSite": {
+          "file": "_backend/src/cron/cleanOldNotificationsCron.ts",
+          "line": 29,
+          "anchor": "repository.deleteOlderThan("
+        },
+        "target": {
+          "file": "_backend/src/repositories/notificationRepository.ts",
+          "line": 134,
+          "symbol": "NotificationRepository.deleteOlderThan",
+          "anchor": "public async deleteOlderThan("
+        }
+      }
+    },
+    {
+      "id": "e-cron-img-del",
+      "from": "cron-temp-img",
+      "to": "img-delete-files",
+      "label": "cleanExpiredTempImages(24h)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": {
+          "file": "_backend/src/cron/cleanTempImagesCron.ts",
+          "line": 26,
+          "anchor": "imageService.cleanExpiredTempImages("
+        },
+        "target": {
+          "file": "_backend/src/services/imageService.ts",
+          "line": 669,
+          "symbol": "ImageService.cleanExpiredTempImages",
+          "anchor": "public async cleanExpiredTempImages("
+        }
+      }
+    },
+    {
+      "id": "e-queue-worker",
+      "from": "queue-img-cleanup",
+      "to": "worker-img-cleanup",
+      "label": "BullMQ job 'cleanup'",
+      "kind": "async",
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "BullMQ Queue",
+        "callSite": {
+          "file": "_backend/src/queues/image/imageCleanupQueue.ts",
+          "line": 18,
+          "anchor": "this.addJob(\"cleanup\", { imageIds })"
+        },
+        "via": "Redis queue 'image-cleanup-queue'",
+        "target": {
+          "file": "_backend/src/queues/image/imageCleanupWorker.ts",
+          "line": 20,
+          "symbol": "ImageCleanupWorker.handleJob",
+          "anchor": "protected async handleJob("
+        }
+      }
+    },
+    {
+      "id": "e-worker-del",
+      "from": "worker-img-cleanup",
+      "to": "img-delete-files",
+      "label": "deleteTempImages(ids)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": {
+          "file": "_backend/src/queues/image/imageCleanupWorker.ts",
+          "line": 21,
+          "anchor": "this.imageService.deleteTempImages("
+        },
+        "target": {
+          "file": "_backend/src/services/imageService.ts",
+          "line": 683,
+          "symbol": "ImageService.deleteTempImages",
+          "anchor": "public async deleteTempImages("
+        }
+      }
+    },
+    {
+      "id": "e-general-upload",
+      "from": "api-general-routes",
+      "to": "svc-general-upload",
+      "label": "POST /general/upload",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": {
+          "file": "_backend/src/modules/general/generalController.ts",
+          "line": 96,
+          "anchor": "this.imageService.uploadTempImages("
+        },
+        "via": "GeneralController.uploadImages → ImageService.uploadTempImages",
+        "target": {
+          "file": "_backend/src/services/imageService.ts",
+          "line": 187,
+          "symbol": "ImageService.uploadTempImages",
+          "anchor": "public async uploadTempImages("
+        }
+      }
+    },
+    {
+      "id": "e-upload-cron-fallback",
+      "from": "svc-general-upload",
+      "to": "cron-temp-img",
+      "label": "ảnh TEMP bỏ quên > 24h",
+      "kind": "async"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "cron-and-image-cleanup",
+      "title": "Vòng đời Cron Jobs & 2 lớp phòng thủ xoá ảnh tạm",
+      "description": "Khởi động 3 cronjob rạng sáng cùng ImageCleanupWorker: xoá bảng persist_redis, dọn thông báo cũ theo lô 5.000 dòng, và xoá ảnh tạm bằng 2 lớp (BullMQ tức thì + Cron 02:00 dự phòng).",
+      "steps": [
+        { "nodeId": "boot-cron-queue", "narration": "index.ts gọi startCronJobs() sau khi DB và Redis sẵn sàng, đăng ký 3 lịch node-cron với noOverlap: true." },
+        { "nodeId": "cron-redis", "viaEdge": "e-boot-redis", "narration": "00:00 hàng ngày: cleanExpiredRedisCron quét xoá các bản ghi hết hạn trong persist_redis." },
+        { "nodeId": "cron-notif", "viaEdge": "e-boot-notif", "narration": "00:30 hàng ngày: cleanOldNotificationsCron xoá thông báo cũ hơn 90 ngày." },
+        { "nodeId": "db-cleanup-exec", "viaEdges": ["e-redis-db", "e-notif-db"], "narration": "NotificationRepository xoá lặp theo lô 5.000 dòng để không khoá bảng; PersistRedisRepository xoá các key quá expiredAt." },
+        { "nodeId": "boot-queue-workers", "narration": "Song song đó, App.listen() bật singleton ImageCleanupWorker nghe hàng đợi image-cleanup-queue." },
+        { "nodeId": "queue-img-cleanup", "narration": "Lớp 1 (tức thì): khi thu hồi tin nhắn có ảnh, ChatMessageService đẩy imageIds vào ImageCleanupQueue." },
+        { "nodeId": "worker-img-cleanup", "viaEdges": ["e-boot-worker", "e-queue-worker"], "narration": "ImageCleanupWorker (concurrency=5) gọi deleteTempImages(); nếu lỗi mạng sẽ tự retry 3 lần." },
+        { "nodeId": "cron-temp-img", "viaEdge": "e-boot-temp-img", "narration": "Lớp 2 (dự phòng 02:00): mọi ảnh TEMP quá 24h chưa gắn entity hoặc retry hết lượt sẽ bị cleanTempImagesCron quét lại." },
+        { "nodeId": "img-delete-files", "viaEdges": ["e-worker-del", "e-cron-img-del"], "narration": "ImageService.deleteFiles xoá Cloudinary trước rồi mới xoá dòng DB, đảm bảo không bao giờ rò rỉ file mồ côi." }
+      ]
+    },
+    {
+      "id": "foundation-general-amenity",
+      "title": "API nền General (Địa giới, Catalog, Upload) & Amenity",
+      "description": "Các điểm phục vụ dữ liệu nền dùng chung cho toàn ứng dụng Mobile: tỉnh/xã, bảng quyền i18n, danh mục tiện nghi phòng và luồng upload ảnh tạm có kiểm tra magic bytes.",
+      "steps": [
+        { "nodeId": "api-general-routes", "narration": "GeneralRoutes mở public /provinces & /wards, đồng thời bảo vệ /permissions/catalog và /upload bằng JWT + rate limit." },
+        { "nodeId": "svc-general-upload", "viaEdge": "e-general-upload", "narration": "uploadTempImages kiểm tra ≤ 10 ảnh, soi magic bytes, lưu Cloudinary theo đúng scope và tạo record TEMP trong DB." },
+        { "nodeId": "cron-temp-img", "viaEdge": "e-upload-cron-fallback", "narration": "Nếu người dùng upload ảnh rồi đóng form không lưu, ảnh TEMP sẽ tự động được cleanTempImagesCron dọn sau 24 giờ." },
+        { "nodeId": "api-amenity", "narration": "Song song, GET /api/v1/amenities trả danh mục tiện nghi song ngữ (in_room / building / surrounding) cho form Phòng & Tin đăng." }
+      ]
+    }
+  ]
+}

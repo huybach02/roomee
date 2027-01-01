@@ -1,0 +1,1026 @@
+{
+  "version": "1.0",
+  "id": "listing-manage",
+  "category": "feature",
+  "title": "Listing: Tạo/Sửa tin, Kiểm duyệt xuất bản & Vòng đời Realtime",
+  "subtitle": "Từ chọn phòng tự điền dữ liệu trên Flutter qua ListingBloc, kiểm tra ensurePublishable, cô lập ảnh công khai trên Cloudinary đến đổi trạng thái (nháp/công khai/ẩn), đẩy tin, xoá mềm và đồng bộ Realtime",
+  "module": "listing",
+  "cast": [
+    { "id": "hung", "name": "Hùng (Chủ trọ)", "role": "Chủ Nhà trọ A — tạo, sửa, xuất bản, đẩy tin và xoá tin cho phòng P.101", "theme": "sender" },
+    { "id": "lan", "name": "Lan (Staff)", "role": "Nhân sự Nhà trọ A có quyền listing.view / listing.edit — đang mở danh sách tin đăng nhận đồng bộ Realtime", "theme": "receiver" }
+  ],
+  "lanes": [
+    { "id": "mobile-ui", "title": "1. Mobile UI", "subtitle": "ListingFormScreen & ListListingScreen", "theme": "sender" },
+    { "id": "mobile-bloc", "title": "2. Mobile BLoC", "subtitle": "ListingBloc & RealtimeListSync", "theme": "sender" },
+    { "id": "backend-entry", "title": "3. Backend Entry", "subtitle": "ListingRoutes & ListingController", "theme": "server" },
+    { "id": "backend-core", "title": "4. Backend Core", "subtitle": "ListingService & ensurePublishable", "theme": "server" },
+    { "id": "sync", "title": "5. Media & Realtime", "subtitle": "ImageService & RealtimeListSync", "theme": "infra" }
+  ],
+  "nodes": [
+    {
+      "id": "ui-pick-room",
+      "lane": "mobile-ui",
+      "col": 0,
+      "row": 0,
+      "title": "Chọn phòng & tự điền nguồn dữ liệu",
+      "symbol": "ListingFormScreen._onRoomSelected / _loadSource",
+      "kind": "ui",
+      "summary": "Khi Hùng chọn phòng P.101, form gọi GET /listings/room-source/:roomId để tự điền tiêu đề gợi ý, giá thuê, tiền cọc và bộ ảnh sẵn có của phòng; đồng thời hiển thị dạng chỉ đọc (khoá) phần tiện ích phòng, phí dịch vụ và thông tin khu trọ.",
+      "analogy": "Chọn sẵn một căn phòng trong sổ → hệ thống tự chép hộ giá, ảnh và tiện ích sang tờ rơi quảng cáo, Hùng chỉ cần chỉnh lời rao.",
+      "miniIO": { "in": "roomId = P.101", "out": "Prefilled Form + Read-only sections" },
+      "codeRef": {
+        "file": "lib/features/listing/presentation/screens/listing_form_screen.dart",
+        "startLine": 130,
+        "endLine": 202,
+        "anchor": "Future<void> _onRoomSelected("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng chọn P.101 trong danh sách phòng chưa có tin",
+          "data": { "workspaceId": "ws-nha-tro-a", "selectedRoomId": "room-p101", "status": "draft" }
+        },
+        "steps": [
+          {
+            "title": "Xác nhận nếu đổi phòng đang nhập dở & tải nguồn dữ liệu",
+            "detail": "Gọi _fetchSource() → tạo mới gọi getRoomSource(wsId, roomId); chỉnh sửa gọi getListingById(wsId, listingId).",
+            "lines": [133, 158],
+            "diff": [
+              { "op": "add", "path": "_selectedRoomId", "value": "room-p101" },
+              { "op": "add", "path": "_source", "value": "ListingRoomSourceModel(P.101)" }
+            ]
+          },
+          {
+            "title": "Tự điền các ô nhập liệu và nạp lại ảnh vào AppImagePicker",
+            "detail": "Điền title gợi ý, rentPrice, deposit, _resetImages(detail.images) với _imagePickerVersion++ để đồng bộ ảnh bìa.",
+            "lines": [185, 201],
+            "diff": [
+              { "op": "add", "path": "_titleController.text", "value": "Phòng trọ 25m² - Phường Linh Trung" },
+              { "op": "add", "path": "_rentPriceController.text", "value": "3.500.000" },
+              { "op": "add", "path": "_images", "value": "[room_p101_1.jpg, room_p101_2.jpg]" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Form sẵn sàng chỉnh sửa & xem trước",
+          "data": {
+            "roomCode": "P.101",
+            "title": "Phòng trọ 25m² - Phường Linh Trung",
+            "rentPrice": 3500000,
+            "deposit": 3500000,
+            "imagesCount": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "ui-form-submit",
+      "lane": "mobile-ui",
+      "col": 1,
+      "row": 0,
+      "title": "Validate Form & Gửi Tạo / Sửa tin",
+      "symbol": "ListingFormScreen._submit",
+      "kind": "ui",
+      "summary": "Chặn bấm khi ảnh đang upload lên Cloudinary, kiểm tra điều kiện form và bắt buộc có ít nhất 1 ảnh khi xuất bản (lưu nháp được bỏ qua), rồi đóng gói payload bắn ListingCreateEvent hoặc ListingUpdateEvent sang ListingBloc.",
+      "miniIO": { "in": "Form + ListingStatus", "out": "Create / UpdateEvent" },
+      "configItems": [
+        { "key": "AppImagePicker(maxImages: 10, scope: 'listing')", "desc": "Ảnh mới chụp/chọn được upload ngay với scope='listing' (tối đa 10 ảnh, có đặt ảnh bìa)." },
+        { "key": "_validateAvailableFrom", "desc": "Nếu phòng đang OCCUPIED hoặc MAINTENANCE và bấm Xuất bản → bắt buộc chọn ngày dự kiến trống >= hôm nay." }
+      ],
+      "codeRef": {
+        "file": "lib/features/listing/presentation/screens/listing_form_screen.dart",
+        "startLine": 307,
+        "endLine": 346,
+        "anchor": "void _submit(ListingStatus status)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng hoàn thiện nội dung và bấm 'Đăng tin'",
+          "data": {
+            "targetStatus": "published",
+            "title": "Phòng trọ 25m² có ban công - P.101",
+            "description": "Phòng mới sơn, giờ giấc tự do, gần đại học...",
+            "rentPrice": 3500000,
+            "images": ["room/p101_1.jpg", "listings/ws-nha-tro-a/new_2.jpg"]
+          }
+        },
+        "steps": [
+          {
+            "title": "Chặn upload dở & kiểm tra rule theo chế độ Nháp / Xuất bản",
+            "detail": "Đặt _isPublishing = (status == published). Nếu thiếu trường bắt buộc hoặc _images.isEmpty khi xuất bản → bật AutovalidateMode và cảnh báo.",
+            "lines": [308, 318],
+            "diff": [
+              { "op": "change", "path": "_isPublishing", "from": false, "to": true }
+            ]
+          },
+          {
+            "title": "Chuẩn hóa payload & phát Event sang ListingBloc",
+            "detail": "Format availableFrom dạng yyyy-MM-dd, chỉ gửi mảng path của ảnh, chỉ đính kèm status nếu tin đang ở trạng thái DRAFT.",
+            "lines": [320, 345],
+            "diff": [
+              { "op": "add", "path": "payload.images", "value": "['room/p101_1.jpg', 'listings/ws-nha-tro-a/new_2.jpg']" },
+              { "op": "add", "path": "blocEvent", "value": "ListingCreateEvent / ListingUpdateEvent" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Event đã gửi vào ListingBloc",
+          "data": { "workspaceId": "ws-nha-tro-a", "roomId": "room-p101", "status": "published" }
+        }
+      },
+      "scenarioOverrides": {
+        "draft-to-publish": {
+          "summary": "Hùng mở sửa tin nháp P.101 (isEditing = true, isDraft = true), bổ sung mô tả và ảnh rồi bấm 'Đăng tin' → bắn ListingUpdateEvent kèm status: 'published'.",
+          "dataFlow": {
+            "before": {
+              "label": "Hùng sửa tin nháp lst-p101 và bấm Xuất bản",
+              "data": { "listingId": "lst-p101", "isEditing": true, "isDraft": true, "targetStatus": "published", "availableFrom": "2027-02-01" }
+            },
+            "steps": [
+              {
+                "title": "Validate đủ tiêu đề, mô tả, giá, ảnh và ngày trống (nếu phòng chưa trống)",
+                "detail": "Vì _isPublishing = true nên mọi validator bắt buộc đều kích hoạt trước khi gọi API.",
+                "lines": [308, 318],
+                "diff": [{ "op": "change", "path": "_isPublishing", "from": false, "to": true }]
+              },
+              {
+                "title": "Bắn ListingUpdateEvent kèm status = 'published'",
+                "detail": "Vì _isDraft = true, payload có thêm 'status': 'published' để Backend chuyển trạng thái từ nháp sang công khai.",
+                "lines": [320, 345],
+                "diff": [{ "op": "add", "path": "payload.status", "value": "published" }]
+              }
+            ],
+            "after": {
+              "label": "ListingUpdateEvent đã vào ListingBloc",
+              "data": { "workspaceId": "ws-nha-tro-a", "id": "lst-p101", "status": "published" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ui-list-actions",
+      "lane": "mobile-ui",
+      "col": 2,
+      "row": 0,
+      "title": "Ẩn/Hiện, Đẩy tin & Xoá từ Danh sách",
+      "symbol": "ListListingScreen._toggleStatus / _pushListing / _confirmDelete",
+      "kind": "ui",
+      "summary": "Trên mỗi thẻ tin đăng (ListingCard), Hùng có thể ẩn hoặc đăng lại tin (published ↔ hidden), bấm đẩy tin lên đầu feed hoặc xác nhận xoá mềm qua hộp thoại nguy hiểm.",
+      "miniIO": { "in": "Menu / Button tap", "out": "Status / Push / DeleteEvent" },
+      "codeRef": {
+        "file": "lib/features/listing/presentation/screens/list_listing_screen.dart",
+        "startLine": 122,
+        "endLine": 154,
+        "anchor": "void _toggleStatus(ListingModel listing)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Thẻ tin P.101 trên danh sách Nhà trọ A",
+          "data": { "id": "lst-p101", "status": "published", "displayState": "visible" }
+        },
+        "steps": [
+          {
+            "title": "Đảo trạng thái công khai ↔ ẩn hoặc bấm Đẩy tin",
+            "detail": "_toggleStatus đảo published → hidden (hoặc ngược lại) và bắn ListingStatusEvent; _pushListing bắn ListingPushEvent.",
+            "lines": [122, 138],
+            "diff": [
+              { "op": "change", "path": "targetStatus", "from": "published", "to": "hidden" }
+            ]
+          },
+          {
+            "title": "Xác nhận trước khi xoá tin đăng",
+            "detail": "Hiện AppConfirmDialog (isDanger: true) ghi rõ mã phòng P.101; chỉ khi xác nhận mới bắn ListingDeleteEvent.",
+            "lines": [140, 153],
+            "diff": [
+              { "op": "add", "path": "blocEvent", "value": "ListingStatusEvent / ListingDeleteEvent" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Event vòng đời tin đã vào ListingBloc",
+          "data": { "workspaceId": "ws-nha-tro-a", "id": "lst-p101" }
+        }
+      }
+    },
+    {
+      "id": "bloc-crud",
+      "lane": "mobile-bloc",
+      "col": 0,
+      "row": 0,
+      "title": "ListingBloc gọi API Tạo / Sửa tin",
+      "symbol": "ListingBloc._onListingCreateRequested / _onListingUpdateRequested",
+      "kind": "bloc",
+      "summary": "Thực thi qua helper _runAction: đẩy ListingLoading, gọi POST /listings hoặc PUT /listings/:id, trả về ListingCreateSuccess / ListingUpdateSuccess để màn form hiện thông báo và đóng lại.",
+      "miniIO": { "in": "Create / UpdateEvent", "out": "HTTP POST / PUT" },
+      "codeRef": {
+        "file": "lib/features/listing/presentation/bloc/listing_bloc.dart",
+        "startLine": 145,
+        "endLine": 176,
+        "anchor": "Future<void> _onListingCreateRequested("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Event tạo/sửa tin từ ListingFormScreen",
+          "data": { "workspaceId": "ws-nha-tro-a", "roomId": "room-p101", "status": "published" }
+        },
+        "steps": [
+          {
+            "title": "Gọi Repository tạo mới hoặc cập nhật tin",
+            "detail": "createListing thiết lập receiveTimeout 60s để chờ Cloudinary nhân bản ảnh phòng sang thư mục tin đăng.",
+            "lines": [149, 175],
+            "diff": [
+              { "op": "add", "path": "state", "value": "ListingCreateSuccess / ListingUpdateSuccess" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "ListingModel mới trả về từ Backend",
+          "data": { "id": "lst-p101", "status": "published", "displayState": "visible" }
+        }
+      }
+    },
+    {
+      "id": "bloc-lifecycle",
+      "lane": "mobile-bloc",
+      "col": 2,
+      "row": 0,
+      "title": "ListingBloc Đổi trạng thái, Đẩy tin & Xoá",
+      "symbol": "ListingBloc._onListingStatusRequested / _onListingPushRequested / _onListingDeleteRequested",
+      "kind": "bloc",
+      "summary": "Gọi PATCH /:id/status, POST /:id/push hoặc DELETE /:id qua _runAction. Nếu gặp lỗi (như 429 đẩy tin quá sớm hay 400 thiếu điều kiện xuất bản), BLoC phát ListingFailure để hiện toast rồi lập tức khôi phục lại danh sách ListingLoaded trước đó.",
+      "analogy": "Thao tác hỏng thì chỉ báo lỗi nhẹ chứ không làm trắng cả bảng tin đang xem.",
+      "miniIO": { "in": "Status/Push/DeleteEvent", "out": "PATCH / POST / DELETE" },
+      "codeRef": {
+        "file": "lib/features/listing/presentation/bloc/listing_bloc.dart",
+        "startLine": 178,
+        "endLine": 234,
+        "anchor": "Future<void> _onListingStatusRequested("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng thao tác Ẩn / Đẩy tin / Xoá trên lst-p101",
+          "data": { "workspaceId": "ws-nha-tro-a", "id": "lst-p101", "action": "status=hidden | push | delete" }
+        },
+        "steps": [
+          {
+            "title": "Gọi endpoint tương ứng theo hành động",
+            "detail": "updateListingStatus (PATCH), pushListing (POST /push), hoặc deleteListing (DELETE).",
+            "lines": [182, 218],
+            "diff": [
+              { "op": "add", "path": "state", "value": "ListingUpdateSuccess | ListingPushSuccess | ListingDeleteSuccess" }
+            ]
+          },
+          {
+            "title": "Bảo vệ danh sách bằng _runAction khi có ApiException",
+            "detail": "Lưu state ListingLoaded cũ vào previous; nếu catch lỗi → emit ListingFailure(message) rồi emit(previous).",
+            "lines": [222, 234],
+            "diff": [
+              { "op": "keep", "path": "previousState", "value": "ListingLoaded (không mất danh sách)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Trạng thái hoàn tất thao tác",
+          "data": { "id": "lst-p101", "result": "Success hoặc phục hồi ListingLoaded khi lỗi" }
+        }
+      }
+    },
+    {
+      "id": "be-routes",
+      "lane": "backend-entry",
+      "col": 0,
+      "row": 0,
+      "title": "Phân quyền RBAC & Validate Zod Schema",
+      "symbol": "ListingRoutes.initializeRoutes",
+      "kind": "middleware",
+      "summary": "Gắn dưới /api/v1/workspaces/:workspaceId/listings. Mỗi endpoint đi qua requirePermission('listing.view' | 'listing.create' | 'listing.edit' | 'listing.delete') và validate Zod schema chuẩn hóa giá, giới hạn độ dài, tối đa 10 ảnh.",
+      "miniIO": { "in": "HTTP + JWT", "out": "Validated Listing DTO" },
+      "configItems": [
+        { "key": "LISTING_TITLE_MAX_LENGTH", "default": "150", "desc": "Độ dài tối đa tiêu đề tin đăng." },
+        { "key": "LISTING_DESCRIPTION_MAX_LENGTH", "default": "2000", "desc": "Độ dài tối đa mô tả công khai." },
+        { "key": "LISTING_PRICE_MAX", "default": "1_000_000_000", "desc": "Giá thuê / tiền cọc tối đa (số nguyên không âm)." },
+        { "key": "LISTING_MIN_LEASE_MONTHS_MAX", "default": "60", "desc": "Thời hạn thuê tối thiểu từ 1 đến 60 tháng." },
+        { "key": "UPLOAD_MAX_FILES", "default": "10", "desc": "Số ảnh tối đa đính kèm trên mỗi tin đăng." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/listing/listingRoutes.ts",
+        "startLine": 21,
+        "endLine": 70,
+        "anchor": "private initializeRoutes(): void"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request từ Flutter lên /workspaces/:wsId/listings",
+          "data": { "roomId": "room-p101", "rentPrice": 3500000, "images": ["..."], "status": "published" }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra quyền module listing theo từng hành động",
+            "detail": "Tạo tin cần listing.create; sửa/đổi trạng thái/đẩy tin cần listing.edit; xoá cần listing.delete.",
+            "lines": [22, 69],
+            "diff": [
+              { "op": "add", "path": "dto.deposit", "value": "default(0) nếu bỏ trống" },
+              { "op": "add", "path": "dto.genderPreference", "value": "default('any')" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "DTO sạch qua cổng validate",
+          "data": { "roomId": "room-p101", "rentPrice": 3500000, "deposit": 3500000, "status": "published" }
+        }
+      }
+    },
+    {
+      "id": "be-controller",
+      "lane": "backend-entry",
+      "col": 1,
+      "row": 0,
+      "title": "Controller tách UUID params & gọi Service",
+      "symbol": "ListingController.createListing / updateListing / updateListingStatus / deleteListing",
+      "kind": "controller",
+      "summary": "Parse UUID params (workspaceId, id, roomId) qua Zod, trích userId từ req.user.sub rồi uỷ quyền toàn bộ nghiệp vụ cho ListingService và đóng gói CustomResponse (201 khi tạo, 200 khi cập nhật/xoá).",
+      "miniIO": { "in": "req.params + req.body", "out": "200 / 201 JSON" },
+      "codeRef": {
+        "file": "_backend/src/modules/listing/listingController.ts",
+        "startLine": 87,
+        "endLine": 173,
+        "anchor": "public createListing = async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request đã qua middleware phân quyền & validate",
+          "data": { "workspaceId": "ws-nha-tro-a", "userId": "hung-id", "body": "CreateListingDto | UpdateListingDto" }
+        },
+        "steps": [
+          {
+            "title": "Định tuyến tới đúng method trong ListingService",
+            "detail": "createListing (201), updateListing (200), updateListingStatus (200), pushListing (200), deleteListing (200).",
+            "lines": [92, 171],
+            "diff": [
+              { "op": "add", "path": "httpStatus", "value": "201 (create) / 200 (update, status, push, delete)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Phản hồi JSON chuẩn về Mobile",
+          "data": { "status": "success", "data": "ListingItemDto | null" }
+        }
+      }
+    },
+    {
+      "id": "svc-room-source",
+      "lane": "backend-core",
+      "col": 0,
+      "row": 0,
+      "title": "Nạp nguồn Phòng, Tiện ích, Phí & Gợi ý tiêu đề",
+      "symbol": "ListingService.getRoomSource",
+      "kind": "service",
+      "summary": "Tải song song chi tiết phòng (diện tích, tầng, tiện nghi, ảnh phòng) và khu trọ (địa chỉ, phường/tỉnh, phí dịch vụ đang bật), sinh tiêu đề gợi ý 'Phòng trọ 25m² - Phường Linh Trung' qua buildListingDetailDto.",
+      "miniIO": { "in": "workspaceId + roomId", "out": "ListingRoomSourceDto" },
+      "codeRef": {
+        "file": "_backend/src/modules/listing/listingService.ts",
+        "startLine": 404,
+        "endLine": 435,
+        "anchor": "public async getRoomSource("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng chọn phòng P.101 khi mở form tạo tin",
+          "data": { "workspaceId": "ws-nha-tro-a", "roomId": "room-p101" }
+        },
+        "steps": [
+          {
+            "title": "Tải song song RoomDetail & Workspace kèm quan hệ địa giới",
+            "detail": "Promise.all gọi roomService.getRoomById và workspaceRepository.findByIdWithRelations.",
+            "lines": [410, 416],
+            "diff": [
+              { "op": "add", "path": "room", "value": "P.101 (25m², 3.5tr, 2 ảnh, 4 tiện ích)" },
+              { "op": "add", "path": "workspace", "value": "Nhà trọ A (Phường Linh Trung)" }
+            ]
+          },
+          {
+            "title": "Sinh tiêu đề gợi ý & lắp ráp ListingDetailDto",
+            "detail": "suggestTitle ghép loại hình + diện tích + tên phường; buildDetailDto gắn kèm phí dịch vụ isActive = true.",
+            "lines": [418, 434],
+            "diff": [
+              { "op": "add", "path": "detail.title", "value": "Phòng trọ 25m² - Phường Linh Trung" },
+              { "op": "add", "path": "detail.serviceFees", "value": "[Điện 3.800đ/kWh, Nước 15.000đ/m³, Wifi 100k]" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Nguồn dữ liệu pre-fill trả về Flutter",
+          "data": { "room": "P.101", "suggestedTitle": "Phòng trọ 25m² - Phường Linh Trung", "imagesCount": 2 }
+        }
+      }
+    },
+    {
+      "id": "svc-ensure-pub",
+      "lane": "backend-core",
+      "col": 1,
+      "row": 0,
+      "title": "Cổng kiểm tra đủ điều kiện xuất bản",
+      "symbol": "ListingService.ensurePublishable",
+      "kind": "decision",
+      "summary": "Kiểm tra đủ 6 điều kiện bắt buộc trước khi tin được chuyển sang PUBLISHED (bỏ qua nếu lưu DRAFT): phòng không INACTIVE, có tiêu đề, có mô tả, giá thuê > 0, ít nhất 1 ảnh, và nếu phòng đang OCCUPIED/MAINTENANCE thì phải có ngày dự kiến trống >= hôm nay (giờ VN).",
+      "analogy": "Trạm kiểm duyệt trước khi dán tờ rơi lên bảng tin công khai: lưu nháp bỏ túi thì thiếu gì cũng được, nhưng dán lên bảng thì bắt buộc đủ ảnh, giá, mô tả và ngày trống hợp lệ.",
+      "miniIO": { "in": "content + imageCount + room", "out": "Pass / 400 errors[]" },
+      "codeRef": {
+        "file": "_backend/src/modules/listing/listingService.ts",
+        "startLine": 482,
+        "endLine": 513,
+        "anchor": "private ensurePublishable("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Dữ liệu tin chuẩn bị xuất bản",
+          "data": {
+            "roomStatus": "available",
+            "title": "Phòng trọ 25m² có ban công - P.101",
+            "description": "Phòng mới sơn...",
+            "rentPrice": 3500000,
+            "imageCount": 2,
+            "availableFrom": null
+          }
+        },
+        "steps": [
+          {
+            "title": "Gom lỗi phòng ngưng dùng, tiêu đề, mô tả, giá và số ảnh",
+            "detail": "Không dừng ở lỗi đầu tiên mà gom đủ mọi trường thiếu vào mảng errors[] để client biết rõ cần bổ sung gì.",
+            "lines": [490, 498],
+            "diff": [
+              { "op": "keep", "path": "room.status", "value": "available (!= inactive)" },
+              { "op": "keep", "path": "imageCount", "value": "2 (> 0)" }
+            ]
+          },
+          {
+            "title": "Kiểm tra ngày trống khi phòng đang có người ở / bảo trì",
+            "detail": "Nếu room.status thuộc [OCCUPIED, MAINTENANCE] mà availableFrom rỗng hoặc < todayInVietnam() → thêm lỗi availableFromRequired.",
+            "lines": [500, 512],
+            "diff": [
+              { "op": "add", "path": "validationResult", "value": "PASSED (0 lỗi) hoặc ném 400 Bad Request" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Tin đủ chuẩn xuất bản công khai",
+          "data": { "publishable": true, "errors": [] }
+        }
+      },
+      "scenarioOverrides": {
+        "draft-to-publish": {
+          "summary": "Khi Hùng chuyển tin nháp sang PUBLISHED cho phòng đang có người ở (OCCUPIED), ensurePublishable kiểm tra thêm availableFrom >= todayInVietnam() — nếu thiếu hoặc quá khứ sẽ chặn ngay bằng 400 Bad Request.",
+          "dataFlow": {
+            "before": {
+              "label": "Tin nháp phòng đang OCCUPIED chuẩn bị xuất bản",
+              "data": { "roomStatus": "occupied", "title": "Phòng P.101 sắp trống", "rentPrice": 3500000, "imageCount": 2, "availableFrom": "2027-02-01" }
+            },
+            "steps": [
+              {
+                "title": "Kiểm tra các trường cơ bản + ngày dự kiến trống theo giờ Việt Nam",
+                "detail": "So sánh availableFrom ('2027-02-01') >= todayInVietnam() để bảo đảm tin sắp trống hiển thị hợp lệ trên feed.",
+                "lines": [500, 512],
+                "diff": [
+                  { "op": "keep", "path": "availableFrom", "value": "2027-02-01 >= todayInVietnam()" }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Qua cổng kiểm duyệt xuất bản",
+              "data": { "publishable": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "svc-create-update",
+      "lane": "backend-core",
+      "col": 2,
+      "row": 0,
+      "title": "Lưu Tạo / Sửa tin & Chống 1 phòng 2 tin",
+      "symbol": "ListingService.createListing / updateListing",
+      "kind": "service",
+      "summary": "Bảo vệ quy tắc mỗi phòng chỉ có tối đa 1 tin chưa xoá mềm (existsBy + bắt mã lỗi Postgres 23505 UQ_listings_room_active → 409). Gọi ensurePublishable nếu xuất bản, cô lập & đồng bộ ảnh (rollback xoá tin nếu sync ảnh lỗi), gán publishedAt/pushedAt và phát Realtime.",
+      "miniIO": { "in": "Create / UpdateDto", "out": "ListingItemDto + WS" },
+      "configItems": [
+        { "key": "UQ_listings_room_active", "desc": "Partial unique index Postgres (roomId WHERE deletedAt IS NULL) chặn race-condition tạo trùng 2 tin cho cùng 1 phòng (409)." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/listing/listingService.ts",
+        "startLine": 515,
+        "endLine": 658,
+        "anchor": "public async createListing("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "DTO tạo mới / cập nhật tin P.101",
+          "data": { "roomId": "room-p101", "status": "published", "rentPrice": 3500000, "imagesCount": 2 }
+        },
+        "steps": [
+          {
+            "title": "Chống trùng phòng & gọi ensurePublishable khi xuất bản",
+            "detail": "Tạo mới kiểm tra isRoomListed (409); sửa tin chỉ cho phép đổi status theo chiều DRAFT → PUBLISHED (khác sẽ báo 400 invalidStatusTransition).",
+            "lines": [520, 555],
+            "diff": [
+              { "op": "add", "path": "listing.publishedAt", "value": "2027-01-01T10:00:00Z" },
+              { "op": "add", "path": "listing.pushedAt", "value": "2027-01-01T10:00:00Z" }
+            ]
+          },
+          {
+            "title": "Cô lập ảnh, lưu DB & rollback nếu syncImages lỗi",
+            "detail": "Gọi prepareListingImages() trước khi save, sau đó syncImages() gắn entityId = listing.id. Nếu syncImages ném lỗi khi tạo mới → remove(listing) để không để lại tin mồ côi.",
+            "lines": [556, 582],
+            "diff": [
+              { "op": "add", "path": "listings.id", "value": "lst-p101" },
+              { "op": "add", "path": "images.status", "value": "active (entityType='listing')" }
+            ]
+          },
+          {
+            "title": "Phát thin event Realtime tới phòng ws:{workspaceId}",
+            "detail": "Tạo mới phát CREATED; sửa nội dung phát UPDATED; chuyển từ nháp sang xuất bản phát BULK_CHANGED (vì thứ tự pushedAt thay đổi).",
+            "lines": [584, 593],
+            "diff": [
+              { "op": "add", "path": "socketEmit", "value": "ws:ws-nha-tro-a ← listing / created | updated | bulk_changed" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Tin đăng đã lưu & đồng bộ",
+          "data": { "id": "lst-p101", "status": "published", "displayState": "visible", "nextPushAt": "2027-01-02T10:00:00Z" },
+          "sideEffects": [
+            "DB: INSERT / UPDATE listings",
+            "DB: UPDATE images SET entityType='listing', status='active'",
+            "Socket: emit RealtimeEntity.LISTING tới ws:ws-nha-tro-a"
+          ]
+        }
+      },
+      "scenarioOverrides": {
+        "draft-to-publish": {
+          "summary": "ListingService.updateListing phát hiện chuyển trạng thái DRAFT → PUBLISHED: merge nội dung mới, chạy ensurePublishable, gán publishedAt = pushedAt = now, đồng bộ ảnh và phát BULK_CHANGED để danh sách tự xếp lại thứ tự.",
+          "dataFlow": {
+            "before": {
+              "label": "Tin lst-p101 hiện tại ở trạng thái DRAFT",
+              "data": { "id": "lst-p101", "currentStatus": "draft", "nextStatus": "published", "publishedAt": null }
+            },
+            "steps": [
+              {
+                "title": "Kiểm tra chiều chuyển trạng thái & chạy ensurePublishable",
+                "detail": "isPublishing = true (DRAFT → PUBLISHED), gọi ensurePublishable với tổng số ảnh mới/cũ rồi gán publishedAt = pushedAt = now.",
+                "lines": [611, 630],
+                "diff": [
+                  { "op": "change", "path": "listing.status", "from": "draft", "to": "published" },
+                  { "op": "change", "path": "listing.publishedAt", "from": null, "to": "2027-01-01T10:00:00Z" }
+                ]
+              },
+              {
+                "title": "Đồng bộ ảnh mới (nếu có), lưu DB & phát BULK_CHANGED",
+                "detail": "Khi xuất bản từ nháp, pushedAt chuyển từ NULL sang timestamp nên vị trí trên danh sách đổi → emit BULK_CHANGED.",
+                "lines": [632, 657],
+                "diff": [
+                  { "op": "add", "path": "socketEmit", "value": "ws:ws-nha-tro-a ← listing / bulk_changed" }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Tin nháp đã xuất bản thành công",
+              "data": { "id": "lst-p101", "status": "published", "displayState": "visible" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "svc-status-delete",
+      "lane": "backend-core",
+      "col": 3,
+      "row": 0,
+      "title": "Đổi trạng thái (Ẩn/Hiện), Đẩy tin & Xoá mềm",
+      "symbol": "ListingService.updateListingStatus / pushListing / deleteListing",
+      "kind": "service",
+      "summary": "Quản lý vòng đời sau khi xuất bản: updateListingStatus đảo PUBLISHED ↔ HIDDEN (cấm gọi trên DRAFT, đăng lại phải kiểm tra lại ensurePublishable); pushListing kiểm tra displayState = VISIBLE và cooldown 24h bằng SQL atomic pushIfDue; deleteListing xoá mềm tin lẫn ảnh rồi phát DELETED.",
+      "miniIO": { "in": "id + action", "out": "Updated / Deleted + WS" },
+      "configItems": [
+        { "key": "LISTING_PUSH_COOLDOWN_HOURS", "default": "24", "desc": "Khoảng cách tối thiểu giữa 2 lần đẩy tin; nếu chưa đủ 24h → trả 429 Too Many Requests kèm số giờ cần chờ." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/listing/listingService.ts",
+        "startLine": 660,
+        "endLine": 749,
+        "anchor": "public async updateListingStatus("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Tin lst-p101 đang PUBLISHED (hoặc HIDDEN)",
+          "data": { "id": "lst-p101", "status": "published", "pushedAt": "2026-12-30T08:00:00Z" }
+        },
+        "steps": [
+          {
+            "title": "Đổi trạng thái PUBLISHED ↔ HIDDEN (cấm DRAFT)",
+            "detail": "Đăng lại (HIDDEN → PUBLISHED) gọi lại ensurePublishable; nếu đã qua cooldown 24h thì tự làm mới luôn pushedAt = now.",
+            "lines": [674, 693],
+            "diff": [
+              { "op": "change", "path": "listing.status", "from": "published", "to": "hidden" },
+              { "op": "add", "path": "socketEmit", "value": "BULK_CHANGED" }
+            ]
+          },
+          {
+            "title": "Đẩy tin (pushListing) với khoá cooldown 24h ở tầng SQL",
+            "detail": "Phải có displayState === VISIBLE (ngược lại 409). Gọi pushIfDue() cập nhật atomic WHERE pushedAt <= now - 24h; nếu affected = 0 → ném 429.",
+            "lines": [710, 734],
+            "diff": [
+              { "op": "change", "path": "listing.pushedAt", "from": "2026-12-30T08:00:00Z", "to": "2027-01-01T10:00:00Z" }
+            ]
+          },
+          {
+            "title": "Xoá mềm tin đăng + xoá mềm ảnh & phát DELETED",
+            "detail": "softRemove(listing) giải phóng partial unique index UQ_listings_room_active để phòng P.101 có thể tạo tin mới sau này; ảnh tin đăng cũng được soft-delete.",
+            "lines": [737, 749],
+            "diff": [
+              { "op": "remove", "path": "listings[lst-p101]", "value": "deletedAt = NOW()" },
+              { "op": "remove", "path": "images[listing:lst-p101]", "value": "deletedAt = NOW()" },
+              { "op": "add", "path": "socketEmit", "value": "ws:ws-nha-tro-a ← listing / deleted" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Trạng thái tin sau thao tác vòng đời",
+          "data": { "id": "lst-p101", "realtimeNotified": true },
+          "sideEffects": [
+            "Ẩn/Xoá → tin lập tức biến mất khỏi feed công khai Trang chủ",
+            "Phòng P.101 sau khi xoá tin được phép tạo tin mới"
+          ]
+        }
+      }
+    },
+    {
+      "id": "img-prepare",
+      "lane": "sync",
+      "col": 1,
+      "row": 0,
+      "title": "Cô lập ảnh công khai vào thư mục listings",
+      "symbol": "ImageService.prepareListingImages",
+      "kind": "service",
+      "summary": "Xác thực quyền sở hữu từng path (ảnh temp của actor, ảnh phòng đang gắn, hoặc ảnh hiện tại của tin khi sửa). Bất kỳ ảnh nào nằm ngoài thư mục công khai listings/<workspaceId> (ví dụ ảnh phòng có chứa email chủ trọ) đều được nhân bản sang Cloudinary folder riêng để tuyệt đối không lộ email ra ngoài.",
+      "analogy": "Phôtô ảnh phòng sang một tập hồ sơ công khai riêng đã che thông tin cá nhân của chủ trọ trước khi đăng lên mạng.",
+      "miniIO": { "in": "raw paths[]", "out": "public listings/ paths[]" },
+      "codeRef": {
+        "file": "_backend/src/services/imageService.ts",
+        "startLine": 505,
+        "endLine": 590,
+        "anchor": "public async prepareListingImages("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Danh sách ảnh Hùng chọn (gồm 1 ảnh có sẵn của phòng + 1 ảnh mới upload)",
+          "data": {
+            "paths": [
+              "hung@mail.com/NTA_ws/landlord/p101_1.jpg",
+              "listings/ws-nha-tro-a/new_2.jpg"
+            ]
+          }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra quyền hợp lệ của từng path ảnh",
+            "detail": "Chấp nhận ảnh TEMP do userId tải lên, ảnh ACTIVE của đúng roomId, hoặc ảnh ACTIVE của đúng listingId khi sửa.",
+            "lines": [518, 542],
+            "diff": [
+              { "op": "keep", "path": "validatedImages", "value": "2 ảnh hợp lệ" }
+            ]
+          },
+          {
+            "title": "Nhân bản ảnh ngoài thư mục listings/<wsId> sang Cloudinary",
+            "detail": "Ảnh p101_1.jpg nằm trong thư mục chứa email → duplicateImage sang listings/ws-nha-tro-a/ và tạo bản ghi TEMP; nếu lỗi DB thì xoá dọn bản copy trên Cloudinary.",
+            "lines": [544, 589],
+            "diff": [
+              { "op": "change", "path": "paths[0]", "from": "hung@mail.com/NTA_ws/landlord/p101_1.jpg", "to": "listings/ws-nha-tro-a/copy_p101_1.jpg" },
+              { "op": "keep", "path": "paths[1]", "value": "listings/ws-nha-tro-a/new_2.jpg" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Danh sách path công khai giữ nguyên thứ tự ảnh bìa",
+          "data": {
+            "paths": [
+              "listings/ws-nha-tro-a/copy_p101_1.jpg",
+              "listings/ws-nha-tro-a/new_2.jpg"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "rt-sync",
+      "lane": "sync",
+      "col": 2,
+      "row": 0,
+      "title": "Đồng bộ danh sách tin đăng Realtime trên máy Lan",
+      "symbol": "ListingBloc._onListingRealtimePatched",
+      "kind": "realtime",
+      "summary": "RealtimeListSync lắng nghe thin event RealtimeEntity.LISTING từ phòng ws:{workspaceId} (gom xung đột trong cửa sổ 500ms). UPDATED tự fetch đúng 1 tin theo ID để vá; CREATED/BULK_CHANGED tải lại trang hiện tại; DELETED gỡ thẳng khỏi ListingLoaded.",
+      "miniIO": { "in": "RealtimePatch", "out": "ListingLoaded synced" },
+      "configItems": [
+        { "key": "coalescerWindow", "default": "500ms", "desc": "Gom nhiều sự kiện liên tiếp trong 500ms thành 1 lượt đồng bộ tránh spam API." }
+      ],
+      "codeRef": {
+        "file": "lib/features/listing/presentation/bloc/listing_bloc.dart",
+        "startLine": 236,
+        "endLine": 260,
+        "anchor": "void _onListingRealtimePatched("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Thin event nhận qua Socket.io trên máy Lan",
+          "data": { "entity": "listing", "action": "created | updated | bulk_changed | deleted", "id": "lst-p101", "workspaceId": "ws-nha-tro-a" }
+        },
+        "steps": [
+          {
+            "title": "Áp patch vào snapshot ListingLoaded đang mở",
+            "detail": "applyPatch cập nhật items, total, page, totalPages theo đúng loại patch mà không làm giật màn hình hay mất bộ lọc của Lan.",
+            "lines": [240, 259],
+            "diff": [
+              { "op": "change", "path": "state.listings", "from": "danh sách cũ", "to": "danh sách đã vá realtime" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Danh sách tin trên máy Hùng & Lan luôn khớp nhau",
+          "data": { "synced": true, "workspaceId": "ws-nha-tro-a" }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-pick-source",
+      "from": "ui-pick-room",
+      "to": "svc-room-source",
+      "label": "GET /room-source/:roomId",
+      "kind": "sync",
+      "description": "Chọn phòng gọi thẳng API lấy dữ liệu nguồn của phòng, phí và tiêu đề gợi ý.",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP GET Room Source",
+        "callSite": { "file": "lib/features/listing/presentation/screens/listing_form_screen.dart", "line": 154, "anchor": "_listingRepository.getRoomSource(" },
+        "via": "GET /api/v1/workspaces/:workspaceId/listings/room-source/:roomId → listingRoutes.ts:32",
+        "target": { "file": "_backend/src/modules/listing/listingService.ts", "line": 404, "anchor": "public async getRoomSource(" },
+        "bindings": [
+          { "arg": "widget.workspaceId", "param": "workspaceId", "sample": "\"ws-nha-tro-a\"" },
+          { "arg": "_selectedRoomId!", "param": "roomId", "sample": "\"room-p101\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-source-form",
+      "from": "svc-room-source",
+      "to": "ui-form-submit",
+      "label": "Pre-fill Form -> Submit",
+      "kind": "return",
+      "description": "Sau khi nạp xong _source, người dùng chỉnh tiêu đề/giá/ảnh rồi bấm Lưu nháp hoặc Đăng tin."
+    },
+    {
+      "id": "e-form-bloc",
+      "from": "ui-form-submit",
+      "to": "bloc-crud",
+      "label": "add(Create / UpdateEvent)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": { "file": "lib/features/listing/presentation/screens/listing_form_screen.dart", "line": 338, "anchor": "context.read<ListingBloc>().add(" },
+        "target": { "file": "lib/features/listing/presentation/bloc/listing_bloc.dart", "line": 145, "anchor": "Future<void> _onListingCreateRequested(" },
+        "bindings": [
+          { "arg": "widget.workspaceId", "param": "event.workspaceId", "sample": "\"ws-nha-tro-a\"" },
+          { "arg": "data", "param": "event.data", "sample": "{ roomId, title, rentPrice, images, status }" }
+        ]
+      }
+    },
+    {
+      "id": "e-list-bloc",
+      "from": "ui-list-actions",
+      "to": "bloc-lifecycle",
+      "label": "add(Status / Push / DeleteEvent)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": { "file": "lib/features/listing/presentation/screens/list_listing_screen.dart", "line": 123, "anchor": "context.read<ListingBloc>().add(" },
+        "target": { "file": "lib/features/listing/presentation/bloc/listing_bloc.dart", "line": 178, "anchor": "Future<void> _onListingStatusRequested(" },
+        "bindings": [
+          { "arg": "listing.id", "param": "event.id", "sample": "\"lst-p101\"" },
+          { "arg": "ListingStatus.hidden", "param": "event.status", "sample": "\"hidden\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-bloc-routes",
+      "from": "bloc-crud",
+      "to": "be-routes",
+      "label": "POST / PUT /listings",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP POST / PUT",
+        "callSite": { "file": "lib/features/listing/presentation/bloc/listing_bloc.dart", "line": 150, "anchor": "_listingRepository.createListing(" },
+        "via": "POST /workspaces/:wsId/listings hoặc PUT /workspaces/:wsId/listings/:id",
+        "target": { "file": "_backend/src/modules/listing/listingRoutes.ts", "line": 42, "anchor": "this.router.post(" },
+        "bindings": [
+          { "arg": "event.workspaceId", "param": "req.params.workspaceId", "sample": "\"ws-nha-tro-a\"" },
+          { "arg": "event.data", "param": "req.body", "sample": "CreateListingDto | UpdateListingDto" }
+        ]
+      }
+    },
+    {
+      "id": "e-lifecycle-routes",
+      "from": "bloc-lifecycle",
+      "to": "be-routes",
+      "label": "PATCH /status, POST /push, DELETE",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP PATCH / POST / DELETE",
+        "callSite": { "file": "lib/features/listing/presentation/bloc/listing_bloc.dart", "line": 183, "anchor": "_listingRepository.updateListingStatus(" },
+        "via": "PATCH /:id/status | POST /:id/push | DELETE /:id",
+        "target": { "file": "_backend/src/modules/listing/listingRoutes.ts", "line": 54, "anchor": "this.router.patch(" },
+        "bindings": [
+          { "arg": "event.id", "param": "req.params.id", "sample": "\"lst-p101\"" },
+          { "arg": "event.status.value", "param": "req.body.status", "sample": "\"hidden\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-routes-ctrl",
+      "from": "be-routes",
+      "to": "be-controller",
+      "label": "sau RBAC + Zod validate",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Express Route Handler",
+        "callSite": { "file": "_backend/src/modules/listing/listingRoutes.ts", "line": 46, "anchor": "this.listingController.createListing" },
+        "target": { "file": "_backend/src/modules/listing/listingController.ts", "line": 87, "anchor": "public createListing = async" }
+      }
+    },
+    {
+      "id": "e-ctrl-create",
+      "from": "be-controller",
+      "to": "svc-create-update",
+      "label": "createListing / updateListing",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "DI Service Call",
+        "callSite": { "file": "_backend/src/modules/listing/listingController.ts", "line": 94, "anchor": "this.listingService.createListing(" },
+        "target": { "file": "_backend/src/modules/listing/listingService.ts", "line": 515, "anchor": "public async createListing(" },
+        "bindings": [
+          { "arg": "workspaceId", "param": "workspaceId", "sample": "\"ws-nha-tro-a\"" },
+          { "arg": "req.user?.sub", "param": "userId", "sample": "\"hung-id\"" },
+          { "arg": "req.body", "param": "dto", "sample": "CreateListingDto" }
+        ]
+      }
+    },
+    {
+      "id": "e-ctrl-lifecycle",
+      "from": "be-controller",
+      "to": "svc-status-delete",
+      "label": "updateStatus / push / delete",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "DI Service Call",
+        "callSite": { "file": "_backend/src/modules/listing/listingController.ts", "line": 132, "anchor": "this.listingService.updateListingStatus(" },
+        "target": { "file": "_backend/src/modules/listing/listingService.ts", "line": 660, "anchor": "public async updateListingStatus(" },
+        "bindings": [
+          { "arg": "workspaceId", "param": "workspaceId", "sample": "\"ws-nha-tro-a\"" },
+          { "arg": "id", "param": "id", "sample": "\"lst-p101\"" },
+          { "arg": "status", "param": "status", "sample": "\"hidden\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-create-ensure",
+      "from": "svc-create-update",
+      "to": "svc-ensure-pub",
+      "label": "nếu PUBLISHED → kiểm tra đủ chuẩn",
+      "kind": "branch",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Publish Guard",
+        "callSite": { "file": "_backend/src/modules/listing/listingService.ts", "line": 553, "anchor": "this.ensurePublishable(" },
+        "target": { "file": "_backend/src/modules/listing/listingService.ts", "line": 482, "anchor": "private ensurePublishable(" },
+        "bindings": [
+          { "arg": "listing", "param": "content", "sample": "{ title, description, rentPrice, availableFrom }" },
+          { "arg": "dto.images.length", "param": "imageCount", "sample": "2" },
+          { "arg": "room", "param": "room", "sample": "Room(P.101)" }
+        ]
+      }
+    },
+    {
+      "id": "e-status-ensure",
+      "from": "svc-status-delete",
+      "to": "svc-ensure-pub",
+      "label": "HIDDEN → PUBLISHED kiểm tra lại",
+      "kind": "branch",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Republish Guard",
+        "callSite": { "file": "_backend/src/modules/listing/listingService.ts", "line": 678, "anchor": "this.ensurePublishable(" },
+        "target": { "file": "_backend/src/modules/listing/listingService.ts", "line": 482, "anchor": "private ensurePublishable(" }
+      }
+    },
+    {
+      "id": "e-create-img",
+      "from": "svc-create-update",
+      "to": "img-prepare",
+      "label": "prepareListingImages()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "Image Isolation",
+        "callSite": { "file": "_backend/src/modules/listing/listingService.ts", "line": 556, "anchor": "this.imageService.prepareListingImages(" },
+        "target": { "file": "_backend/src/services/imageService.ts", "line": 505, "anchor": "public async prepareListingImages(" },
+        "bindings": [
+          { "arg": "dto.images", "param": "paths", "sample": "['.../p101_1.jpg', 'listings/.../new_2.jpg']" },
+          { "arg": "room.id", "param": "roomId", "sample": "\"room-p101\"" },
+          { "arg": "workspaceId", "param": "workspaceId", "sample": "\"ws-nha-tro-a\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-create-rt",
+      "from": "svc-create-update",
+      "to": "rt-sync",
+      "label": "Socket LISTING CREATED / UPDATED",
+      "kind": "async",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io Room Broadcast",
+        "callSite": { "file": "_backend/src/modules/listing/listingService.ts", "line": 584, "anchor": "this.realtimeService.emit(Rooms.workspace(workspaceId)" },
+        "via": "Room ws:{workspaceId} → RealtimeListSync(entity: listing)",
+        "target": { "file": "lib/features/listing/presentation/bloc/listing_bloc.dart", "line": 236, "anchor": "void _onListingRealtimePatched(" }
+      }
+    },
+    {
+      "id": "e-lifecycle-rt",
+      "from": "svc-status-delete",
+      "to": "rt-sync",
+      "label": "Socket BULK_CHANGED / DELETED",
+      "kind": "async",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io Room Broadcast",
+        "callSite": { "file": "_backend/src/modules/listing/listingService.ts", "line": 743, "anchor": "this.realtimeService.emit(Rooms.workspace(workspaceId)" },
+        "via": "Room ws:{workspaceId} → RealtimeListSync(entity: listing)",
+        "target": { "file": "lib/features/listing/presentation/bloc/listing_bloc.dart", "line": 236, "anchor": "void _onListingRealtimePatched(" }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "create-publish",
+      "title": "1. Tạo tin & xuất bản ngay (Liên kết phòng + Cô lập ảnh)",
+      "description": "Hùng chọn phòng P.101, hệ thống tự điền giá/tiện ích/ảnh phòng, kiểm tra ensurePublishable, nhân bản ảnh phòng sang thư mục listings công khai và đồng bộ realtime sang máy Lan.",
+      "steps": [
+        { "nodeId": "ui-pick-room", "note": "Hùng chọn phòng P.101 trong danh sách phòng chưa có tin." },
+        { "nodeId": "svc-room-source", "viaEdge": "e-pick-source", "note": "Backend nạp RoomDetail + Workspace + phí dịch vụ và sinh tiêu đề gợi ý 'Phòng trọ 25m² - Phường Linh Trung'." },
+        { "nodeId": "ui-form-submit", "viaEdge": "e-source-form", "note": "Hùng chỉnh mô tả, thêm 1 ảnh mới rồi bấm 'Đăng tin' → bắn ListingCreateEvent." },
+        { "nodeId": "bloc-crud", "viaEdge": "e-form-bloc", "note": "ListingBloc gửi POST /workspaces/ws-nha-tro-a/listings (receiveTimeout 60s)." },
+        { "nodeId": "be-routes", "viaEdge": "e-bloc-routes", "note": "requirePermission('listing.create') và validate(createListingSchema) kiểm tra dữ liệu đầu vào." },
+        { "nodeId": "be-controller", "viaEdge": "e-routes-ctrl", "note": "ListingController tách workspaceId, userId và gọi ListingService.createListing." },
+        { "nodeId": "svc-create-update", "viaEdge": "e-ctrl-create", "note": "Kiểm tra phòng P.101 chưa có tin (409 nếu trùng), khởi tạo Listing với publishedAt = pushedAt = now." },
+        { "nodeId": "svc-ensure-pub", "viaEdge": "e-create-ensure", "note": "ensurePublishable xác nhận đủ 6 điều kiện xuất bản (phòng active, có tiêu đề/mô tả, giá > 0, ≥ 1 ảnh)." },
+        { "nodeId": "img-prepare", "viaEdge": "e-create-img", "note": "ImageService nhân bản ảnh phòng sang folder listings/ws-nha-tro-a để URL công khai không chứa email chủ trọ, rồi syncImages gắn ACTIVE." },
+        { "nodeId": "rt-sync", "viaEdge": "e-create-rt", "note": "Socket phát LISTING CREATED tới ws:ws-nha-tro-a → máy Lan tự cập nhật danh sách tin." }
+      ]
+    },
+    {
+      "id": "draft-to-publish",
+      "title": "2. Sửa tin nháp & kiểm duyệt xuất bản (ensurePublishable)",
+      "description": "Hùng mở lại tin nháp P.101 (đang có người thuê nhưng sắp trống ngày 01/02), bổ sung nội dung & chuyển từ DRAFT sang PUBLISHED.",
+      "steps": [
+        { "nodeId": "ui-form-submit", "note": "Hùng mở sửa tin nháp lst-p101, chọn availableFrom = 2027-02-01 và bấm 'Đăng tin' → bắn ListingUpdateEvent kèm status: 'published'." },
+        { "nodeId": "bloc-crud", "viaEdge": "e-form-bloc", "note": "ListingBloc gọi PUT /workspaces/ws-nha-tro-a/listings/lst-p101." },
+        { "nodeId": "be-routes", "viaEdge": "e-bloc-routes", "note": "Kiểm tra quyền listing.edit và validate updateListingSchema." },
+        { "nodeId": "be-controller", "viaEdge": "e-routes-ctrl", "note": "Controller chuyển UpdateListingDto vào ListingService.updateListing." },
+        { "nodeId": "svc-create-update", "viaEdge": "e-ctrl-create", "note": "Xác nhận chiều chuyển hợp lệ DRAFT → PUBLISHED, merge nội dung và gán publishedAt = pushedAt = now." },
+        { "nodeId": "svc-ensure-pub", "viaEdge": "e-create-ensure", "note": "Kiểm tra đủ điều kiện xuất bản — đặc biệt xác minh availableFrom >= todayInVietnam() vì phòng đang OCCUPIED." },
+        { "nodeId": "rt-sync", "viaEdge": "e-create-rt", "note": "Phát LISTING BULK_CHANGED vì thứ tự pushedAt thay đổi → danh sách trên máy Lan tự đồng bộ." }
+      ]
+    },
+    {
+      "id": "status-push-delete",
+      "title": "3. Ẩn/Đăng lại, Đẩy tin (24h) & Xoá mềm + Realtime",
+      "description": "Hùng ẩn tin khi tạm ngưng tìm khách, đăng lại / đẩy tin có bảo vệ cooldown 24h, hoặc xoá mềm tin cùng toàn bộ ảnh để giải phóng phòng P.101.",
+      "steps": [
+        { "nodeId": "ui-list-actions", "note": "Từ menu ListingCard, Hùng bấm Ẩn tin / Đăng lại, Đẩy tin, hoặc xác nhận Xoá mềm." },
+        { "nodeId": "bloc-lifecycle", "viaEdge": "e-list-bloc", "note": "ListingBloc chạy qua _runAction: gửi PATCH /:id/status, POST /:id/push hoặc DELETE /:id (lỗi sẽ tự giữ lại danh sách cũ)." },
+        { "nodeId": "be-routes", "viaEdge": "e-lifecycle-routes", "note": "Chốt quyền listing.edit (ẩn/đẩy) hoặc listing.delete (xoá) và validate status schema." },
+        { "nodeId": "be-controller", "viaEdge": "e-routes-ctrl", "note": "Controller uỷ quyền tới updateListingStatus, pushListing hoặc deleteListing." },
+        { "nodeId": "svc-status-delete", "viaEdge": "e-ctrl-lifecycle", "note": "Ẩn/Hiện chặn DRAFT; Đẩy tin check VISIBLE + SQL pushIfDue (cooldown 24h); Xoá gọi softRemove(listing) + soft-delete ảnh." },
+        { "nodeId": "svc-ensure-pub", "viaEdge": "e-status-ensure", "note": "Riêng khi Đăng lại (HIDDEN → PUBLISHED), kiểm tra lại ensurePublishable để đảm bảo phòng/ảnh/ngày trống vẫn hợp lệ." },
+        { "nodeId": "rt-sync", "viaEdge": "e-lifecycle-rt", "note": "Phát BULK_CHANGED hoặc DELETED tới phòng ws:ws-nha-tro-a → máy Lan tự cập nhật hoặc gỡ ngay thẻ tin đã xoá." }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1365 @@
+{
+  "version": "1.0",
+  "id": "auth-session",
+  "category": "feature",
+  "title": "Auth: Đăng nhập chống Brute-Force, Xoay Refresh Token & Đăng xuất",
+  "subtitle": "Khóa tạm theo cặp email+IP, xoay vòng Refresh Token nguyên tử (RTR + Grace Period 15s + Token Reuse Detection) đồng bộ với Flutter AuthInterceptor (Completer + FIFO Queue) và thu hồi phiên tức thời",
+  "module": "auth",
+  "cast": [
+    {
+      "id": "toan",
+      "name": "Toàn (Khách thuê)",
+      "role": "Đăng nhập vantoan@roomee.vn trên iPhone (phiên sess-01), dùng app khi Access Token hết hạn sau 15 phút và chủ động đăng xuất",
+      "theme": "sender"
+    },
+    {
+      "id": "attacker",
+      "name": "Thiết bị lạ / Kẻ xấu",
+      "role": "Thử sai mật khẩu 5 lần từ IP lạ (bị khóa đúng IP đó) hoặc dùng lại Refresh Token đã xoay quá 15 giây (kích hoạt thu hồi toàn bộ phiên)",
+      "theme": "error"
+    },
+    {
+      "id": "guard",
+      "name": "Hệ thống Phiên",
+      "role": "Redis CacheService (lockout, blacklist:session), Postgres refresh_tokens và Socket.io RealtimeService",
+      "theme": "server"
+    }
+  ],
+  "lanes": [
+    {
+      "id": "mobile-ui",
+      "title": "1. Mobile UI & BLoC",
+      "subtitle": "LoginScreen, MenuScreen & AuthBloc",
+      "theme": "sender"
+    },
+    {
+      "id": "mobile-net",
+      "title": "2. Flutter Network & Storage",
+      "subtitle": "AuthInterceptor (Dio) & AuthRepository",
+      "theme": "sender"
+    },
+    {
+      "id": "backend-entry",
+      "title": "3. Backend Entry",
+      "subtitle": "AuthRoutes, authMiddleware & AuthController",
+      "theme": "server"
+    },
+    {
+      "id": "backend-core",
+      "title": "4. Backend Core",
+      "subtitle": "AuthService (Login / Refresh / Logout)",
+      "theme": "server"
+    },
+    {
+      "id": "storage-rt",
+      "title": "5. Storage, Blacklist & Realtime",
+      "subtitle": "RefreshTokenRepository, CacheService & Cleanup",
+      "theme": "infra"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ui-login",
+      "lane": "mobile-ui",
+      "col": 0,
+      "row": 0,
+      "title": "Form Đăng nhập",
+      "symbol": "LoginScreen._submitLogin",
+      "kind": "ui",
+      "summary": "Validate email & mật khẩu trên form rồi phát AuthLoginEvent; lắng nghe kết quả để vào WrapperScreen, chuyển màn OTP (nếu chưa verify email) hoặc đặt mật khẩu lần đầu (nhân sự mới).",
+      "miniIO": { "in": "email + password", "out": "AuthLoginEvent" },
+      "codeRef": {
+        "file": "lib/features/auth/presentation/screens/login_screen.dart",
+        "startLine": 38,
+        "endLine": 52,
+        "anchor": "void _submitLogin()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn nhập email & mật khẩu",
+          "data": { "email": "vantoan@roomee.vn", "password": "********" }
+        },
+        "steps": [
+          {
+            "title": "Validate form và phát AuthLoginEvent",
+            "detail": "Trim email và gửi LoginRequest vào AuthBloc (bọc LoadingOverlay chặn bấm đúp).",
+            "lines": [39, 47],
+            "diff": [{ "op": "add", "path": "blocEvent", "value": "AuthLoginEvent(email, password)" }]
+          }
+        ],
+        "after": {
+          "label": "Đang chờ xác thực từ Backend",
+          "data": { "event": "AuthLoginEvent" }
+        }
+      }
+    },
+    {
+      "id": "bloc-login",
+      "lane": "mobile-ui",
+      "col": 1,
+      "row": 0,
+      "title": "AuthBloc điều phối kết quả đăng nhập",
+      "symbol": "AuthBloc._onAuthLogin",
+      "kind": "bloc",
+      "summary": "Gọi AuthRepository.login() rồi rẽ 3 nhánh theo mã trả về: NEED_SET_PASSWORD (nhân sự dùng pass tạm), NEED_VERIFY_EMAIL (tài khoản chưa xác thực OTP) hoặc Authenticated.",
+      "miniIO": { "in": "AuthLoginEvent", "out": "Authenticated / OTP / SetPassword" },
+      "codeRef": {
+        "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+        "startLine": 78,
+        "endLine": 120,
+        "anchor": "Future<void> _onAuthLogin("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "LoginRequest của Toàn",
+          "data": { "email": "vantoan@roomee.vn" }
+        },
+        "steps": [
+          {
+            "title": "Phân nhánh code trả về hoặc phát Authenticated",
+            "detail": "Nếu server trả 401/423 (sai mật khẩu / tạm khóa 15p) → bắt ApiException và phát AuthFailure kèm số lượt còn lại.",
+            "lines": [85, 118],
+            "diff": [{ "op": "add", "path": "state", "value": "Authenticated(user: Toàn, accessToken, refreshToken)" }]
+          }
+        ],
+        "after": {
+          "label": "UI chuyển sang WrapperScreen & bật Socket/FCM",
+          "data": { "authenticated": true }
+        }
+      }
+    },
+    {
+      "id": "ui-logout",
+      "lane": "mobile-ui",
+      "col": 3,
+      "row": 0,
+      "title": "Xác nhận Đăng xuất trên Menu",
+      "symbol": "MenuScreen._confirmLogout",
+      "kind": "ui",
+      "summary": "Hiển thị hộp thoại xác nhận AppConfirmDialog (isDanger: true); khi Toàn đồng ý mới bắn AuthLogoutEvent sang AuthBloc.",
+      "miniIO": { "in": "Tap Logout", "out": "AuthLogoutEvent" },
+      "codeRef": {
+        "file": "lib/features/menu/presentation/screens/menu_screen.dart",
+        "startLine": 80,
+        "endLine": 93,
+        "anchor": "Future<void> _confirmLogout("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn bấm nút Đăng xuất ở màn Menu",
+          "data": { "confirmed": true }
+        },
+        "steps": [
+          {
+            "title": "Xác nhận & phát AuthLogoutEvent",
+            "detail": "Chỉ phát event khi người dùng bấm đồng ý trong dialog.",
+            "lines": [81, 92],
+            "diff": [{ "op": "add", "path": "blocEvent", "value": "AuthLogoutEvent()" }]
+          }
+        ],
+        "after": {
+          "label": "Kích hoạt quy trình đăng xuất",
+          "data": { "event": "AuthLogoutEvent" }
+        }
+      }
+    },
+    {
+      "id": "bloc-logout",
+      "lane": "mobile-ui",
+      "col": 4,
+      "row": 0,
+      "title": "AuthBloc đảm bảo luôn chuyển Unauthenticated",
+      "symbol": "AuthBloc._onAuthLogout",
+      "kind": "bloc",
+      "summary": "Gọi AuthRepository.logout() và đặt emit(Unauthenticated) trong khối finally để kể cả mất mạng người dùng vẫn đăng xuất sạch cục bộ.",
+      "miniIO": { "in": "AuthLogoutEvent", "out": "Unauthenticated" },
+      "codeRef": {
+        "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+        "startLine": 153,
+        "endLine": 163,
+        "anchor": "Future<void> _onAuthLogout("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "AuthLogoutEvent từ Menu hoặc 401 onUnauthorized",
+          "data": { "currentState": "Authenticated" }
+        },
+        "steps": [
+          {
+            "title": "Gọi logout và luôn phát Unauthenticated trong finally",
+            "detail": "Kích hoạt listener trong MyApp để ngắt Socket, xóa FCM token và clear mọi Cubit.",
+            "lines": [157, 162],
+            "diff": [{ "op": "change", "path": "state", "from": "Authenticated", "to": "Unauthenticated" }]
+          }
+        ],
+        "after": {
+          "label": "App quay về WelcomeScreen",
+          "data": { "state": "Unauthenticated" }
+        }
+      }
+    },
+    {
+      "id": "repo-login-save",
+      "lane": "mobile-net",
+      "col": 0,
+      "row": 0,
+      "title": "Lưu cặp Token & User vào Secure Storage",
+      "symbol": "AuthRepository.login / _saveAuthSession",
+      "kind": "api",
+      "summary": "Gửi POST /auth/login qua AuthRemoteDataSource; khi có dữ liệu hợp lệ thì ghi đồng bộ access_token, refresh_token và cached_user vào FlutterSecureStorage (hỗ trợ mở app offline tức thì).",
+      "miniIO": { "in": "LoginRequest", "out": "AuthData + SecureStorage" },
+      "codeRef": {
+        "file": "lib/features/auth/data/auth_repository.dart",
+        "startLine": 44,
+        "endLine": 67,
+        "anchor": "Future<void> _saveAuthSession("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Phản hồi đăng nhập từ Backend",
+          "data": { "accessToken": "eyJ-v1...", "refreshToken": "rt-hex-v1...", "user": { "id": "toan-id" } }
+        },
+        "steps": [
+          {
+            "title": "Ghi token & cached_user vào FlutterSecureStorage",
+            "detail": "Chỉ ghi các trường không rỗng để tránh ghi đè khi server trả NEED_VERIFY_EMAIL (token rỗng).",
+            "lines": [44, 54],
+            "diff": [
+              { "op": "add", "path": "storage.access_token", "value": "eyJ-v1..." },
+              { "op": "add", "path": "storage.refresh_token", "value": "rt-hex-v1..." },
+              { "op": "add", "path": "storage.cached_user", "value": "UserModel(Toàn)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Phiên đã lưu an toàn trên thiết bị",
+          "data": { "saved": true }
+        }
+      }
+    },
+    {
+      "id": "interceptor-401",
+      "lane": "mobile-net",
+      "col": 1,
+      "row": 0,
+      "title": "AuthInterceptor: Chốt 401, Khóa Completer & Hàng đợi",
+      "symbol": "AuthInterceptor.onError (Lock & Staleness Check)",
+      "kind": "middleware",
+      "summary": "Chặn vòng lặp vô hạn bằng extra['retried'], khóa đồng bộ 0ms bằng Completer khi nhiều request cùng gặp 401, và kiểm tra Token Staleness (so sánh token vừa gửi với storage) để không gọi refresh thừa.",
+      "analogy": "Khi 3 nhân viên cùng tới cửa thấy thẻ từ hết hạn: chỉ 1 người đi đổi thẻ mới, 2 người kia đứng xếp hàng đợi lấy thẻ mới rồi cùng mở cửa, không chạy đi đổi 3 lần.",
+      "miniIO": { "in": "3x 401 DioException", "out": "1 Refresh + 2 Waiters" },
+      "configItems": [
+        { "key": "extra['retried']", "default": "true sau lần retry 1", "desc": "Circuit breaker: mỗi request chỉ được retry tối đa 1 lần." },
+        { "key": "_refreshCompleter", "desc": "Khóa đồng bộ 0ms triệt tiêu async gap khi nhiều request 401 cùng lúc." },
+        { "key": "inactivityTimeout", "default": "10 phút", "desc": "Tự giải phóng bộ nhớ hàng đợi nếu mất mạng quá 10 phút." }
+      ],
+      "codeRef": {
+        "file": "lib/core/network/interceptors/auth_interceptor.dart",
+        "startLine": 95,
+        "endLine": 190,
+        "anchor": "void onError(DioException err"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "3 API gọi song song (/me, /rooms, /notifications) cùng nhận 401",
+          "data": { "req1": "401 (eyJ-v1)", "req2": "401 (eyJ-v1)", "req3": "401 (eyJ-v1)" }
+        },
+        "steps": [
+          {
+            "title": "Chốt chặn retried, lọc 401 hợp lệ & kiểm tra /auth/refresh-token",
+            "detail": "Bỏ qua 401 không mang Bearer (ví dụ login sai pass); nếu chính /auth/refresh-token lỗi 401 thì gọi onUnauthorized ngay.",
+            "lines": [96, 127],
+            "diff": [{ "op": "keep", "path": "extra.retried", "value": false }]
+          },
+          {
+            "title": "Request 2 & 3 đợi _refreshCompleter; Request 1 khóa đồng bộ 0ms",
+            "detail": "Request 1 tạo Completer, đặt _isRefreshing=true ngay lập tức trước mọi lệnh await, đưa mình vào _retryQueue; Request 2 & 3 await _refreshCompleter.future.",
+            "lines": [131, 177],
+            "diff": [
+              { "op": "change", "path": "_isRefreshing", "from": false, "to": true },
+              { "op": "add", "path": "_retryQueue", "value": "[req1]" }
+            ]
+          },
+          {
+            "title": "Fast-path Staleness Check: so sánh token đã gửi với storage",
+            "detail": "Nếu storage đã có token mới hơn (current != sent) do tiến trình trước vừa đổi xong thì dùng ngay mà bỏ qua gọi API refresh.",
+            "lines": [180, 187],
+            "diff": [{ "op": "keep", "path": "needsRefreshApi", "value": true }]
+          }
+        ],
+        "after": {
+          "label": "Chỉ duy nhất 1 lệnh gọi /auth/refresh-token được phép chạy",
+          "data": { "inFlightRefresh": 1, "waitingRequests": 2 }
+        }
+      }
+    },
+    {
+      "id": "interceptor-replay",
+      "lane": "mobile-net",
+      "col": 2,
+      "row": 0,
+      "title": "AuthInterceptor: Gọi _refreshDio & Replay FIFO",
+      "symbol": "AuthInterceptor.onError (Refresh & Replay)",
+      "kind": "api",
+      "summary": "Dùng _refreshDio độc lập (không gắn AuthInterceptor để tránh đệ quy) gọi POST /auth/refresh-token, lưu cặp token mới (chỉ ghi đè refreshToken nếu không rỗng), hoàn tất Completer rồi replay toàn bộ hàng đợi theo thứ tự FIFO.",
+      "miniIO": { "in": "rt-hex-v1", "out": "Replay 3 requests with eyJ-v2" },
+      "configItems": [
+        { "key": "_refreshDio", "desc": "Instance Dio tách biệt, không đính AuthInterceptor để chống đệ quy vô hạn." },
+        { "key": "Transient error handling", "desc": "Lỗi mạng / 5xx giữ nguyên _retryQueue + gọi onNetworkError, KHÔNG tự logout." }
+      ],
+      "codeRef": {
+        "file": "lib/core/network/interceptors/auth_interceptor.dart",
+        "startLine": 191,
+        "endLine": 306,
+        "anchor": "final response = await _refreshDio.post("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Đọc refresh_token từ SecureStorage",
+          "data": { "refreshToken": "rt-hex-v1...", "locale": "vi" }
+        },
+        "steps": [
+          {
+            "title": "Gọi POST /auth/refresh-token qua _refreshDio & lưu token mới",
+            "detail": "Lưu accessToken mới (eyJ-v2); chỉ ghi refreshToken mới nếu server trả chuỗi khác rỗng (an toàn cho nhánh Grace Period 15s).",
+            "lines": [195, 229],
+            "diff": [
+              { "op": "change", "path": "storage.access_token", "from": "eyJ-v1", "to": "eyJ-v2" },
+              { "op": "change", "path": "storage.refresh_token", "from": "rt-hex-v1", "to": "rt-hex-v2" }
+            ]
+          },
+          {
+            "title": "Mở khóa Completer & replay FIFO với extra['retried'] = true",
+            "detail": "Gắn Authorization: Bearer eyJ-v2, fetch lại qua clientDio và resolve thẳng kết quả về UI/BLoC gọi ban đầu.",
+            "lines": [232, 265],
+            "diff": [{ "op": "add", "path": "replayedCount", "value": "3 requests resolved transparently" }]
+          },
+          {
+            "title": "Phân loại lỗi: 401/403 → logout; Mất mạng/5xx → giữ queue",
+            "detail": "Nếu refresh trả 401/403 thì reject queue & gọi onUnauthorized(); lỗi mạng chỉ gọi onNetworkError() hiện màn NoInternetScreen.",
+            "lines": [269, 305],
+            "diff": [{ "op": "keep", "path": "onNetworkRestored", "value": "called on success" }]
+          }
+        ],
+        "after": {
+          "label": "Người dùng không hề biết token vừa hết hạn",
+          "data": { "resolvedTransparently": true, "newAccessToken": "eyJ-v2..." }
+        }
+      }
+    },
+    {
+      "id": "repo-logout",
+      "lane": "mobile-net",
+      "col": 4,
+      "row": 0,
+      "title": "Repository gọi API Logout & xóa Storage cục bộ",
+      "symbol": "AuthRepository.logout",
+      "kind": "api",
+      "summary": "Gọi POST /auth/logout lên server để thu hồi phiên, bỏ qua lỗi mạng nếu đang offline và LUÔN gọi clearSession() (xóa access_token, refresh_token, cached_user) trong khối finally.",
+      "miniIO": { "in": "Bearer JWT", "out": "POST /logout + Storage cleared" },
+      "codeRef": {
+        "file": "lib/features/auth/data/auth_repository.dart",
+        "startLine": 211,
+        "endLine": 220,
+        "anchor": "Future<void> logout() async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "SecureStorage đang chứa phiên Toàn",
+          "data": { "access_token": "eyJ-v2...", "refresh_token": "rt-hex-v2..." }
+        },
+        "steps": [
+          {
+            "title": "Gọi POST /auth/logout & luôn xóa storage trong finally",
+            "detail": "Đảm bảo không bị kẹt phiên cục bộ ngay cả khi máy mất mạng lúc bấm Đăng xuất.",
+            "lines": [213, 219],
+            "diff": [
+              { "op": "remove", "path": "storage.access_token", "value": "deleted" },
+              { "op": "remove", "path": "storage.refresh_token", "value": "deleted" },
+              { "op": "remove", "path": "storage.cached_user", "value": "deleted" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Phiên cục bộ đã xóa sạch",
+          "data": { "localSessionCleared": true }
+        }
+      }
+    },
+    {
+      "id": "auth-routes-session",
+      "lane": "backend-entry",
+      "col": 0,
+      "row": 0,
+      "title": "Routes Phiên & Rate Limiter",
+      "symbol": "AuthRoutes.initializeRoutes (/login, /refresh-token, /logout)",
+      "kind": "middleware",
+      "summary": "Gắn loginRateLimiter (10 req/phút/IP) + Zod validate cho /login và /refresh-token; gắn authMiddleware cho /logout.",
+      "miniIO": { "in": "HTTP POST", "out": "Validated Request" },
+      "configItems": [
+        { "key": "loginRateLimiter", "default": "10 req / phút / IP", "desc": "Chặn spam request đăng nhập và refresh token ở tầng HTTP." },
+        { "key": "TRUST_PROXY", "default": "1", "desc": "Express đọc đúng IP client qua req.ip khi đứng sau Reverse Proxy." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authRoutes.ts",
+        "startLine": 33,
+        "endLine": 86,
+        "anchor": "\"/login\","
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request từ Flutter / Client",
+          "data": { "routes": ["POST /login", "POST /refresh-token", "POST /logout"] }
+        },
+        "steps": [
+          {
+            "title": "Áp loginRateLimiter & Zod schema cho /login và /refresh-token",
+            "detail": "Vượt 10 lần/phút cùng IP trả ngay 429 Too Many Requests.",
+            "lines": [34, 80],
+            "diff": [{ "op": "keep", "path": "rateLimit", "value": "10/min/IP" }]
+          },
+          {
+            "title": "Bảo vệ /logout bằng authMiddleware",
+            "detail": "Đảm bảo chỉ người mang Access Token hợp lệ chưa bị blacklist mới thu hồi được phiên.",
+            "lines": [81, 85],
+            "diff": [{ "op": "add", "path": "middleware", "value": "authMiddleware" }]
+          }
+        ],
+        "after": {
+          "label": "Đi vào Controller tương ứng",
+          "data": { "passed": true }
+        }
+      }
+    },
+    {
+      "id": "ctrl-login",
+      "lane": "backend-entry",
+      "col": 1,
+      "row": 0,
+      "title": "Controller Đăng nhập (cắt IP & DeviceInfo)",
+      "symbol": "AuthController.loginUser",
+      "kind": "controller",
+      "summary": "Lấy email, password và cắt ngắn user-agent (≤ 255) + req.ip (≤ 45) trước khi gọi AuthService.login để chống tràn cột DB và truyền chính xác IP cho cơ chế lockout.",
+      "miniIO": { "in": "LoginDto + IP + UA", "out": "200 AuthResult" },
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authController.ts",
+        "startLine": 40,
+        "endLine": 60,
+        "anchor": "public loginUser = async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request POST /api/v1/auth/login",
+          "data": { "email": "vantoan@roomee.vn", "ip": "113.161.72.10" }
+        },
+        "steps": [
+          {
+            "title": "Cắt giới hạn deviceInfo (255) & ipAddress (45) và gọi AuthService.login",
+            "detail": "Ngăn lỗi 500 DB overflow khi User-Agent quá dài.",
+            "lines": [46, 56],
+            "diff": [{ "op": "add", "path": "meta", "value": "{ ipAddress: '113.161.72.10', deviceInfo: 'Dart/3.13...' }" }]
+          }
+        ],
+        "after": {
+          "label": "Trả 200 CustomResponse kèm cặp token",
+          "data": { "success": true, "data": "{ user, accessToken, refreshToken }" }
+        }
+      }
+    },
+    {
+      "id": "ctrl-refresh",
+      "lane": "backend-entry",
+      "col": 2,
+      "row": 0,
+      "title": "Controller Refresh Token",
+      "symbol": "AuthController.refreshToken",
+      "kind": "controller",
+      "summary": "Nhận refreshToken từ body kèm deviceInfo/ipAddress đã cắt ngắn, gọi AuthService.refreshToken và trả cặp accessToken/refreshToken mới.",
+      "miniIO": { "in": "refreshToken", "out": "200 New Token Pair" },
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authController.ts",
+        "startLine": 250,
+        "endLine": 276,
+        "anchor": "public refreshToken = async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Body POST /api/v1/auth/refresh-token",
+          "data": { "refreshToken": "rt-hex-v1..." }
+        },
+        "steps": [
+          {
+            "title": "Chuyển refreshToken + thiết bị/IP sang AuthService.refreshToken",
+            "detail": "Trả 200 auth.refreshTokenSuccess với cặp token xoay vòng.",
+            "lines": [262, 272],
+            "diff": [{ "op": "add", "path": "response", "value": "{ accessToken: 'eyJ-v2', refreshToken: 'rt-hex-v2' }" }]
+          }
+        ],
+        "after": {
+          "label": "Cặp token mới gửi về AuthInterceptor",
+          "data": { "accessToken": "eyJ-v2...", "refreshToken": "rt-hex-v2..." }
+        }
+      }
+    },
+    {
+      "id": "be-auth-mw",
+      "lane": "backend-entry",
+      "col": 3,
+      "row": 0,
+      "title": "Xác thực JWT HS256 & Kiểm tra Blacklist Phiên",
+      "symbol": "verifyAccessToken / authMiddleware",
+      "kind": "middleware",
+      "summary": "Xác minh chữ ký JWT bắt buộc thuật toán HS256 (triệt tiêu None/Algorithm Confusion), tra nhanh Redis blacklist:session:<sid> để chặn phiên đã logout/thu hồi tức thì, rồi nạp userId/role vào RequestContext.",
+      "miniIO": { "in": "Bearer JWT", "out": "req.user + RequestContext | 401" },
+      "configItems": [
+        { "key": "JWT_ALLOWED_ALGORITHMS", "default": "[\"HS256\"]", "desc": "Chống lỗ hổng Algorithm Confusion và None Algorithm Attack." },
+        { "key": "blacklist:session:<sid>", "default": "TTL ≤ 900s", "desc": "Chỉ ghi khi logout, đổi/reset mật khẩu hoặc phát hiện Token Reuse — KHÔNG ghi khi refresh bình thường." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/middlewares/authMiddleware.ts",
+        "startLine": 20,
+        "endLine": 97,
+        "anchor": "export async function verifyAccessToken("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Header Authorization từ Mobile",
+          "data": { "Authorization": "Bearer eyJ...(sid: sess-01)" }
+        },
+        "steps": [
+          {
+            "title": "jwt.verify với algorithms: ['HS256']",
+            "detail": "Token hết hạn (sau 15 phút) hoặc sai chữ ký lập tức ném 401 Unauthorized (kích hoạt AuthInterceptor trên Flutter).",
+            "lines": [32, 39],
+            "diff": [{ "op": "add", "path": "decoded", "value": "{ sub: 'toan-id', role: 'tenant', sid: 'sess-01' }" }]
+          },
+          {
+            "title": "Kiểm tra blacklist:session:<sid> qua CacheService",
+            "detail": "Nếu phiên đã bị thu hồi/đăng xuất → ném 401 ngay lập tức dù Access Token chưa hết hạn 15 phút.",
+            "lines": [45, 53],
+            "diff": [{ "op": "keep", "path": "isSessionBlacklisted", "value": false }]
+          },
+          {
+            "title": "Gắn req.user & nạp RequestContext",
+            "detail": "Lưu userId, role, socketId vào AsyncLocalStorage để tầng Service và RealtimeService dùng chung.",
+            "lines": [78, 92],
+            "diff": [{ "op": "add", "path": "RequestContext", "value": "{ userId: 'toan-id', role: 'tenant' }" }]
+          }
+        ],
+        "after": {
+          "label": "Request hợp lệ đi tiếp vào Controller",
+          "data": { "sub": "toan-id", "sid": "sess-01" }
+        }
+      }
+    },
+    {
+      "id": "ctrl-logout",
+      "lane": "backend-entry",
+      "col": 4,
+      "row": 0,
+      "title": "Controller Đăng xuất",
+      "symbol": "AuthController.logoutUser",
+      "kind": "controller",
+      "summary": "Lấy Access Token từ req.token (do authMiddleware gán) và gọi AuthService.logout để thu hồi phiên trên DB, Redis và Socket.",
+      "miniIO": { "in": "req.token", "out": "200 logoutSuccess" },
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authController.ts",
+        "startLine": 157,
+        "endLine": 173,
+        "anchor": "public logoutUser = async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Token hợp lệ của phiên sess-01",
+          "data": { "token": "eyJ-v2..." }
+        },
+        "steps": [
+          {
+            "title": "Gọi AuthService.logout(token)",
+            "detail": "Trả 200 auth.logoutSuccess sau khi hoàn tất thu hồi phiên.",
+            "lines": [163, 170],
+            "diff": [{ "op": "add", "path": "response", "value": "200 auth.logoutSuccess" }]
+          }
+        ],
+        "after": {
+          "label": "Đăng xuất hoàn tất phía Backend",
+          "data": { "success": true }
+        }
+      }
+    },
+    {
+      "id": "svc-login",
+      "lane": "backend-core",
+      "col": 0,
+      "row": 0,
+      "title": "Đăng nhập & Khóa tạm chống Brute-Force (Email + IP)",
+      "symbol": "AuthService.login",
+      "kind": "service",
+      "summary": "Kiểm tra login:lockout:<email>:<ip> (khóa 15p chỉ đúng IP tấn công để chống DoS chủ tài khoản), xác thực Argon2 TRƯỚC khi kiểm tra isActive (chống User Enumeration), xử lý nhánh chưa xác thực email hoặc nhân sự đặt mật khẩu lần đầu.",
+      "analogy": "Khóa cửa riêng vị khách bấm sai mã 5 lần theo địa chỉ nhà của họ — chủ nhà từ nơi khác vẫn mở cửa vào bình thường.",
+      "miniIO": { "in": "email + password + IP", "out": "423 Locked | 401 | Session" },
+      "configItems": [
+        { "key": "MAX_LOGIN_ATTEMPTS", "default": "5 lần", "desc": "Sai 5 lần liên tiếp từ cùng email+IP → khóa tạm 423 Locked." },
+        { "key": "LOGIN_LOCKOUT_SECONDS", "default": "900s (15 phút)", "desc": "Thời gian khóa key login:lockout:<email>:<ip>." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authService.ts",
+        "startLine": 242,
+        "endLine": 361,
+        "anchor": "public async login("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn đăng nhập từ IP 113.161.72.10",
+          "data": { "email": "vantoan@roomee.vn", "clientIp": "113.161.72.10" }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra khóa tạm theo cặp email + IP",
+            "detail": "Nếu có key login:lockout:<email>:<ip> → trả 423 Locked kèm số phút còn lại; sai ≥ 5 lần tự tạo lockout 15 phút.",
+            "lines": [254, 291],
+            "diff": [{ "op": "keep", "path": "isLocked", "value": false }]
+          },
+          {
+            "title": "Verify Argon2 TRƯỚC khi kiểm tra isActive (chống User Enumeration)",
+            "detail": "Nếu không tìm thấy user hoặc sai mật khẩu → tăng bộ đếm attempts và trả cùng lỗi 401 chung; chỉ khi đúng mật khẩu mới kiểm tra user.isActive (403) và xóa attemptsKey.",
+            "lines": [293, 311],
+            "diff": [
+              { "op": "keep", "path": "argon2.verify", "value": true },
+              { "op": "remove", "path": "login:attempts:vantoan@roomee.vn:113.161.72.10", "value": "deleted" }
+            ]
+          },
+          {
+            "title": "Rẽ nhánh tài khoản chưa xác thực hoặc cấp phiên mới",
+            "detail": "Nhân sự chưa verify → cấp resetToken (NEED_SET_PASSWORD); user thường chưa verify → gửi OTP qua MailQueue (NEED_VERIFY_EMAIL); đã verify → gọi createSessionAndTokens.",
+            "lines": [315, 357],
+            "diff": [{ "op": "add", "path": "nextStep", "value": "createSessionAndTokens()" }]
+          }
+        ],
+        "after": {
+          "label": "Xác thực hợp lệ, chuyển sang sinh cặp Token",
+          "data": { "userId": "toan-id", "verified": true }
+        }
+      }
+    },
+    {
+      "id": "svc-create-session",
+      "lane": "backend-core",
+      "col": 1,
+      "row": 0,
+      "title": "Sinh Phiên thiết bị & Cặp Access/Refresh Token",
+      "symbol": "AuthService.createSessionAndTokens",
+      "kind": "service",
+      "summary": "Sinh Refresh Token ngẫu nhiên 64 hex, chỉ lưu bản băm SHA-256 (tokenHash) vào bảng refresh_tokens (1 dòng = 1 phiên thiết bị có sid duy nhất), rồi ký Access Token HS256 hạn 15 phút mang sid.",
+      "miniIO": { "in": "User + IP/UA", "out": "accessToken (15m) + refreshToken (7d)" },
+      "configItems": [
+        { "key": "ACCESS_TOKEN_EXPIRES_IN", "default": "15m", "desc": "Access Token ngắn hạn chứa { sub, email, role, sid }." },
+        { "key": "REFRESH_TOKEN_EXPIRES_IN_DAYS", "default": "7 ngày", "desc": "Sliding session lưu dưới dạng SHA-256 tokenHash." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authService.ts",
+        "startLine": 185,
+        "endLine": 240,
+        "anchor": "private async createSessionAndTokens("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "User Toàn đã qua xác thực mật khẩu",
+          "data": { "userId": "toan-id", "role": "tenant" }
+        },
+        "steps": [
+          {
+            "title": "Sinh 32 bytes hex → băm SHA-256 & lưu bảng refresh_tokens",
+            "detail": "DB chỉ giữ tokenHash (không bao giờ lưu raw refreshToken) để lộ DB cũng không bị chiếm phiên.",
+            "lines": [196, 214],
+            "diff": [
+              { "op": "add", "path": "refresh_tokens.id", "value": "sess-01" },
+              { "op": "add", "path": "refresh_tokens.tokenHash", "value": "sha256(rt-hex-v1)" }
+            ]
+          },
+          {
+            "title": "Cập nhật lastLoginAt & ký Access Token HS256 mang sid",
+            "detail": "Trả cặp { user, accessToken, refreshToken } theo chuẩn RFC 6749.",
+            "lines": [216, 235],
+            "diff": [
+              { "op": "add", "path": "accessToken.payload.sid", "value": "sess-01" },
+              { "op": "add", "path": "accessToken.exp", "value": "+15m" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Cặp token khởi tạo phiên sess-01",
+          "data": { "sid": "sess-01", "accessToken": "eyJ-v1...", "refreshToken": "rt-hex-v1..." }
+        }
+      }
+    },
+    {
+      "id": "svc-refresh",
+      "lane": "backend-core",
+      "col": 2,
+      "row": 0,
+      "title": "Xoay vòng Refresh Token (RTR + Grace 15s + Reuse Detection)",
+      "symbol": "AuthService.refreshToken",
+      "kind": "service",
+      "summary": "Giữ nguyên sid (không blacklist sid để request đang bay dở không bị gãy), xoay tokenHash nguyên tử trên DB. Khớp previousTokenHash trong ≤ 15s (mạng lag mobile) → cấp lại Access Token an toàn; quá 15s → phát hiện đánh cắp token, lập tức thu hồi TOÀN BỘ phiên của user!",
+      "analogy": "Vé xoay vòng tự hủy: đổi vé mới giữ nguyên số ghế (sid). Nếu khách lỡ đưa vé cũ trong 15 giây đầu do mạng chập chờn thì châm chước; đưa vé cũ sau 15 giây thì báo động kẻ trộm và hủy toàn bộ vé của chủ tài khoản.",
+      "miniIO": { "in": "rt-hex-v1", "out": "eyJ-v2 + rt-hex-v2 | 401 Revoke All" },
+      "configItems": [
+        { "key": "REFRESH_TOKEN_GRACE_PERIOD_MS", "default": "15000ms (15 giây)", "desc": "Khoảng khoan hồng khi mạng mobile rớt gói gửi lại token vừa xoay." },
+        { "key": "Atomic UPDATE", "desc": "WHERE id = :id AND tokenHash = :old AND isRevoked = false chống race condition." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authService.ts",
+        "startLine": 725,
+        "endLine": 901,
+        "anchor": "public async refreshToken("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Flutter gửi rt-hex-v1 khi Access Token hết hạn sau 15 phút",
+          "data": { "incomingHash": "sha256(rt-hex-v1)" }
+        },
+        "steps": [
+          {
+            "title": "Tra phiên theo tokenHash HOẶC previousTokenHash",
+            "detail": "Nếu session đã bị isRevoked → thu hồi toàn bộ phiên để phòng vệ; kiểm tra hết hạn 7 ngày và user.isActive.",
+            "lines": [737, 765],
+            "diff": [{ "op": "add", "path": "session.id", "value": "sess-01" }]
+          },
+          {
+            "title": "Nhánh Reuse Detection (incomingHash === previousTokenHash)",
+            "detail": "Trong ≤ 15s kể từ rotatedAt → cấp lại Access Token mới với refreshToken: '' (chống client ghi đè ngược). Quá 15s → gọi revokeAllSessionsAndDisconnect() + ném 401.",
+            "lines": [767, 800],
+            "diff": [{ "op": "keep", "path": "isReuseAttack", "value": false }]
+          },
+          {
+            "title": "Nhánh hợp lệ: Atomic UPDATE xoay token & giữ nguyên sid",
+            "detail": "Dịch tokenHash cũ sang previousTokenHash, ghi tokenHash mới, cập nhật rotatedAt=NOW(), gia hạn expiresAt +7 ngày, rồi ký Access Token mới mang CÙNG sid = sess-01.",
+            "lines": [802, 899],
+            "diff": [
+              { "op": "change", "path": "session.previousTokenHash", "from": null, "to": "sha256(rt-hex-v1)" },
+              { "op": "change", "path": "session.tokenHash", "from": "sha256(rt-hex-v1)", "to": "sha256(rt-hex-v2)" },
+              { "op": "keep", "path": "session.id (sid)", "value": "sess-01 (không đổi, không blacklist)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Cặp token mới (eyJ-v2, rt-hex-v2) giữ nguyên phiên sess-01",
+          "data": { "accessToken": "eyJ-v2...", "refreshToken": "rt-hex-v2...", "sid": "sess-01" },
+          "sideEffects": ["DB: UPDATE refresh_tokens SET previousTokenHash=old, tokenHash=new, rotatedAt=NOW()"]
+        }
+      }
+    },
+    {
+      "id": "svc-logout",
+      "lane": "backend-core",
+      "col": 4,
+      "row": 0,
+      "title": "Thu hồi phiên tức thời (DB + Redis Blacklist + Socket)",
+      "symbol": "AuthService.logout",
+      "kind": "service",
+      "summary": "Giải mã JWT lấy sid và thời gian sống còn lại (exp - now), đánh dấu isRevoked=true trong Postgres, đẩy blacklist:session:<sid> vào CacheService đúng bằng remainingTtl và ngắt kết nối Socket.io của đúng phiên đó.",
+      "miniIO": { "in": "accessToken", "out": "Revoked + Blacklisted + Disconnected" },
+      "configItems": [
+        { "key": "remainingTtl", "default": "exp - now (≤ 900s)", "desc": "Blacklist chỉ tồn tại đúng phần tuổi thọ còn lại của Access Token." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authService.ts",
+        "startLine": 690,
+        "endLine": 723,
+        "anchor": "public async logout("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Access Token của phiên sess-01 còn 420 giây hiệu lực",
+          "data": { "sid": "sess-01", "sub": "toan-id", "remainingTtl": 420 }
+        },
+        "steps": [
+          {
+            "title": "Tính remainingTtl từ exp của JWT",
+            "detail": "Tránh lưu key blacklist lâu hơn tuổi thọ thật của Access Token.",
+            "lines": [694, 711],
+            "diff": [{ "op": "add", "path": "remainingTtl", "value": "420s" }]
+          },
+          {
+            "title": "Revoke DB, ghi Redis blacklist & ngắt Socket đúng phiên",
+            "detail": "Gọi revokeBySessionId('sess-01'), cacheService.set('blacklist:session:sess-01', '1', 420) và realtimeService.disconnectSession(sub, 'sess-01').",
+            "lines": [713, 722],
+            "diff": [
+              { "op": "change", "path": "refresh_tokens[sess-01].isRevoked", "from": false, "to": true },
+              { "op": "add", "path": "redis[blacklist:session:sess-01]", "value": "\"1\" (TTL 420s)" },
+              { "op": "remove", "path": "socket[sess-01]", "value": "disconnected" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Access Token & Refresh Token của sess-01 vô hiệu hóa ngay lập tức",
+          "data": { "revoked": true, "blacklisted": true, "socketDisconnected": true }
+        }
+      }
+    },
+    {
+      "id": "repo-rt-db",
+      "lane": "storage-rt",
+      "col": 1,
+      "row": 0,
+      "title": "Bảng refresh_tokens (Tra cứu & Thu hồi)",
+      "symbol": "RefreshTokenRepository.findByCurrentOrPreviousTokenHash / revokeBySessionId",
+      "kind": "db",
+      "summary": "Quản lý vòng đời phiên theo thiết bị trên Postgres: tra cứu đồng thời theo tokenHash hoặc previousTokenHash để phục vụ RTR + phát hiện dùng lại token, và thu hồi 1 hoặc tất cả phiên.",
+      "miniIO": { "in": "tokenHash / sessionId", "out": "RefreshToken row / revoked ids" },
+      "codeRef": {
+        "file": "_backend/src/repositories/refreshTokenRepository.ts",
+        "startLine": 25,
+        "endLine": 59,
+        "anchor": "findByCurrentOrPreviousTokenHash("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Truy vấn bảng refresh_tokens",
+          "data": { "where": "tokenHash = incoming OR previousTokenHash = incoming" }
+        },
+        "steps": [
+          {
+            "title": "Tra cứu 2 cột hash & hỗ trợ revoke 1 hoặc toàn bộ phiên",
+            "detail": "revokeAllUserSessions dùng RETURNING id để trả về đúng danh sách sid cần ghi vào Redis blacklist.",
+            "lines": [25, 58],
+            "diff": [{ "op": "add", "path": "queryResult", "value": "RefreshToken(id: 'sess-01', user: Toàn)" }]
+          }
+        ],
+        "after": {
+          "label": "Bản ghi phiên Postgres đồng bộ với Redis",
+          "data": { "sessionId": "sess-01", "isRevoked": false }
+        }
+      }
+    },
+    {
+      "id": "svc-revoke-all",
+      "lane": "storage-rt",
+      "col": 2,
+      "row": 0,
+      "title": "Phòng vệ Token Reuse: Thu hồi toàn bộ phiên",
+      "symbol": "AuthService.revokeAllSessionsAndDisconnect",
+      "kind": "error",
+      "summary": "Khi phát hiện kẻ gian gửi lại Refresh Token cũ quá Grace Period 15 giây (hoặc phiên đã revoke): thu hồi toàn bộ phiên của user trên Postgres, blacklist mọi sid trong Redis và ngắt toàn bộ Socket.io.",
+      "miniIO": { "in": "userId + sid", "out": "All sessions killed" },
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authService.ts",
+        "startLine": 658,
+        "endLine": 680,
+        "anchor": "private async revokeAllSessionsAndDisconnect("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Phát hiện kẻ gian tái sử dụng rt-hex-v1 sau 45 giây (> 15s)",
+          "data": { "userId": "toan-id", "compromisedSid": "sess-01" }
+        },
+        "steps": [
+          {
+            "title": "Thu hồi mọi phiên, blacklist toàn bộ sid & disconnectUser",
+            "detail": "Buộc chủ tài khoản đăng nhập lại trên tất cả thiết bị để loại bỏ hoàn toàn kẻ chiếm phiên.",
+            "lines": [662, 679],
+            "diff": [
+              { "op": "remove", "path": "allSessions[toan-id]", "value": "isRevoked = true + blacklisted" },
+              { "op": "remove", "path": "sockets[toan-id]", "value": "disconnected all" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Tài khoản đã được cô lập an toàn khỏi token bị lộ",
+          "data": { "allRevoked": true }
+        }
+      }
+    },
+    {
+      "id": "mobile-unauth-cleanup",
+      "lane": "storage-rt",
+      "col": 4,
+      "row": 0,
+      "title": "MyApp dọn sạch trạng thái khi Unauthenticated",
+      "symbol": "MyApp BlocListener<AuthBloc>",
+      "kind": "realtime",
+      "summary": "Nghe state chuyển sang Unauthenticated (từ nút Đăng xuất hoặc 401 onUnauthorized): ngắt Socket.io, hủy FCM token (unregister) và reset sạch ActiveWorkspaceCubit, PermissionCubit, NotificationBadgeCubit, ChatBadgeCubit.",
+      "miniIO": { "in": "Unauthenticated", "out": "Socket/FCM/Cubits cleared" },
+      "codeRef": {
+        "file": "lib/main.dart",
+        "startLine": 283,
+        "endLine": 310,
+        "anchor": "else if (state is Unauthenticated)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "AuthBloc vừa phát Unauthenticated",
+          "data": { "previous": "Authenticated", "current": "Unauthenticated" }
+        },
+        "steps": [
+          {
+            "title": "Ngắt Socket, gỡ FCM & xóa sạch bộ nhớ tạm mọi Cubit",
+            "detail": "Đảm bảo tài khoản đăng nhập kế tiếp trên cùng điện thoại không thấy dữ liệu hay nhận push của tài khoản cũ.",
+            "lines": [301, 309],
+            "diff": [
+              { "op": "remove", "path": "realtimeClient", "value": "disconnect()" },
+              { "op": "remove", "path": "pushService", "value": "unregister()" },
+              { "op": "remove", "path": "globalCubits", "value": "workspace/permission/badges cleared" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Thiết bị sạch hoàn toàn, sẵn sàng cho phiên mới",
+          "data": { "clean": true }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-login-bloc",
+      "from": "ui-login",
+      "to": "bloc-login",
+      "label": "AuthLoginEvent",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": {
+          "file": "lib/features/auth/presentation/screens/login_screen.dart",
+          "line": 40,
+          "anchor": "AuthLoginEvent("
+        },
+        "target": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 78,
+          "anchor": "Future<void> _onAuthLogin("
+        }
+      }
+    },
+    {
+      "id": "e-bloc-repo-login",
+      "from": "bloc-login",
+      "to": "repo-login-save",
+      "label": "login(request)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Repository Call",
+        "callSite": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 86,
+          "anchor": "_authRepository.login("
+        },
+        "target": {
+          "file": "lib/features/auth/data/auth_repository.dart",
+          "line": 56,
+          "anchor": "Future<AuthData> login("
+        }
+      }
+    },
+    {
+      "id": "e-repo-login-http",
+      "from": "repo-login-save",
+      "to": "auth-routes-session",
+      "label": "POST /auth/login",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP POST",
+        "callSite": {
+          "file": "lib/features/auth/data/auth_repository.dart",
+          "line": 58,
+          "anchor": "_remoteDataSource.login("
+        },
+        "via": "POST /api/v1/auth/login → AuthRoutes",
+        "target": {
+          "file": "_backend/src/modules/auth/authRoutes.ts",
+          "line": 34,
+          "anchor": "\"/login\","
+        }
+      }
+    },
+    {
+      "id": "e-routes-ctrl-login",
+      "from": "auth-routes-session",
+      "to": "ctrl-login",
+      "label": "sau loginRateLimiter + Zod",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Express Handler",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authRoutes.ts",
+          "line": 38,
+          "anchor": "this.authController.loginUser"
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authController.ts",
+          "line": 40,
+          "anchor": "public loginUser = async"
+        }
+      }
+    },
+    {
+      "id": "e-ctrl-svc-login",
+      "from": "ctrl-login",
+      "to": "svc-login",
+      "label": "login(email, pass, device, ip)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authController.ts",
+          "line": 52,
+          "anchor": "this.authService.login("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 238,
+          "anchor": "public async login("
+        }
+      }
+    },
+    {
+      "id": "e-login-create-session",
+      "from": "svc-login",
+      "to": "svc-create-session",
+      "label": "createSessionAndTokens()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Internal Method",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 360,
+          "anchor": "this.createSessionAndTokens("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 185,
+          "anchor": "private async createSessionAndTokens("
+        }
+      }
+    },
+    {
+      "id": "e-401-interceptor",
+      "from": "be-auth-mw",
+      "to": "interceptor-401",
+      "label": "401 Token Expired",
+      "kind": "error",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP 401 Response",
+        "callSite": {
+          "file": "_backend/src/middlewares/authMiddleware.ts",
+          "line": 94,
+          "anchor": "CustomResponse.error(res, t(\"common.unauthorized\"), null, 401)"
+        },
+        "target": {
+          "file": "lib/core/network/interceptors/auth_interceptor.dart",
+          "line": 95,
+          "anchor": "void onError(DioException err"
+        }
+      }
+    },
+    {
+      "id": "e-lock-to-replay",
+      "from": "interceptor-401",
+      "to": "interceptor-replay",
+      "label": "1st request triggers _refreshDio",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Single-Flight Refresh",
+        "callSite": {
+          "file": "lib/core/network/interceptors/auth_interceptor.dart",
+          "line": 188,
+          "anchor": "final refreshToken = await _storage.read("
+        },
+        "target": {
+          "file": "lib/core/network/interceptors/auth_interceptor.dart",
+          "line": 194,
+          "anchor": "final response = await _refreshDio.post("
+        }
+      }
+    },
+    {
+      "id": "e-replay-http-refresh",
+      "from": "interceptor-replay",
+      "to": "ctrl-refresh",
+      "label": "POST /auth/refresh-token",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP POST (_refreshDio)",
+        "callSite": {
+          "file": "lib/core/network/interceptors/auth_interceptor.dart",
+          "line": 194,
+          "anchor": "_refreshDio.post("
+        },
+        "via": "POST /api/v1/auth/refresh-token → AuthRoutes:76",
+        "target": {
+          "file": "_backend/src/modules/auth/authController.ts",
+          "line": 250,
+          "anchor": "public refreshToken = async"
+        }
+      }
+    },
+    {
+      "id": "e-ctrl-svc-refresh",
+      "from": "ctrl-refresh",
+      "to": "svc-refresh",
+      "label": "refreshToken()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authController.ts",
+          "line": 262,
+          "anchor": "this.authService.refreshToken("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 725,
+          "anchor": "public async refreshToken("
+        }
+      }
+    },
+    {
+      "id": "e-refresh-db",
+      "from": "svc-refresh",
+      "to": "repo-rt-db",
+      "label": "findByCurrentOrPreviousTokenHash()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "sql",
+        "mechanismLabel": "TypeORM Query",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 743,
+          "anchor": "findByCurrentOrPreviousTokenHash("
+        },
+        "target": {
+          "file": "_backend/src/repositories/refreshTokenRepository.ts",
+          "line": 26,
+          "anchor": "findByCurrentOrPreviousTokenHash("
+        }
+      }
+    },
+    {
+      "id": "e-refresh-reuse",
+      "from": "svc-refresh",
+      "to": "svc-revoke-all",
+      "label": "Reuse > 15s → Revoke All",
+      "kind": "error",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Token Reuse Defense",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 798,
+          "anchor": "this.revokeAllSessionsAndDisconnect("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 658,
+          "anchor": "private async revokeAllSessionsAndDisconnect("
+        }
+      }
+    },
+    {
+      "id": "e-logout-bloc",
+      "from": "ui-logout",
+      "to": "bloc-logout",
+      "label": "AuthLogoutEvent",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": {
+          "file": "lib/features/menu/presentation/screens/menu_screen.dart",
+          "line": 91,
+          "anchor": "AuthLogoutEvent()"
+        },
+        "target": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 153,
+          "anchor": "Future<void> _onAuthLogout("
+        }
+      }
+    },
+    {
+      "id": "e-bloc-repo-logout",
+      "from": "bloc-logout",
+      "to": "repo-logout",
+      "label": "logout()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Repository Call",
+        "callSite": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 159,
+          "anchor": "_authRepository.logout()"
+        },
+        "target": {
+          "file": "lib/features/auth/data/auth_repository.dart",
+          "line": 212,
+          "anchor": "Future<void> logout() async"
+        }
+      }
+    },
+    {
+      "id": "e-repo-logout-http",
+      "from": "repo-logout",
+      "to": "be-auth-mw",
+      "label": "POST /auth/logout (Bearer)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP POST",
+        "callSite": {
+          "file": "lib/features/auth/data/auth_repository.dart",
+          "line": 214,
+          "anchor": "_remoteDataSource.logout()"
+        },
+        "via": "POST /api/v1/auth/logout → authMiddleware → AuthRoutes:82",
+        "target": {
+          "file": "_backend/src/middlewares/authMiddleware.ts",
+          "line": 58,
+          "anchor": "export const authMiddleware = async"
+        }
+      }
+    },
+    {
+      "id": "e-mw-ctrl-logout",
+      "from": "be-auth-mw",
+      "to": "ctrl-logout",
+      "label": "req.token + req.user",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Express Middleware → Handler",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authRoutes.ts",
+          "line": 84,
+          "anchor": "this.authController.logoutUser"
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authController.ts",
+          "line": 158,
+          "anchor": "public logoutUser = async"
+        }
+      }
+    },
+    {
+      "id": "e-ctrl-svc-logout",
+      "from": "ctrl-logout",
+      "to": "svc-logout",
+      "label": "logout(token)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authController.ts",
+          "line": 167,
+          "anchor": "this.authService.logout("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 690,
+          "anchor": "public async logout("
+        }
+      }
+    },
+    {
+      "id": "e-logout-db",
+      "from": "svc-logout",
+      "to": "repo-rt-db",
+      "label": "revokeBySessionId(sid)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "sql",
+        "mechanismLabel": "TypeORM Update",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 714,
+          "anchor": "revokeBySessionId("
+        },
+        "target": {
+          "file": "_backend/src/repositories/refreshTokenRepository.ts",
+          "line": 37,
+          "anchor": "public async revokeBySessionId("
+        }
+      }
+    },
+    {
+      "id": "e-bloc-unauth-cleanup",
+      "from": "bloc-logout",
+      "to": "mobile-unauth-cleanup",
+      "label": "Unauthenticated state",
+      "kind": "async",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BlocListener<AuthBloc>",
+        "callSite": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 161,
+          "anchor": "emit(const Unauthenticated());"
+        },
+        "target": {
+          "file": "lib/main.dart",
+          "line": 300,
+          "anchor": "else if (state is Unauthenticated)"
+        }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "login-brute-force",
+      "title": "1. Đăng nhập & Chống Brute-Force theo cặp Email + IP",
+      "description": "Toàn đăng nhập từ iPhone; hệ thống bảo vệ bằng loginRateLimiter + khóa tạm 15 phút theo cặp email:ip (kẻ xấu spam từ IP khác không khóa được Toàn), verify Argon2 trước isActive rồi cấp phiên sess-01.",
+      "steps": [
+        { "nodeId": "ui-login", "note": "Toàn nhập email & mật khẩu trên LoginScreen và bấm Đăng nhập." },
+        { "nodeId": "bloc-login", "viaEdge": "e-login-bloc", "note": "AuthBloc bật LoadingOverlay và gọi AuthRepository.login." },
+        { "nodeId": "repo-login-save", "viaEdge": "e-bloc-repo-login", "note": "Gửi POST /api/v1/auth/login lên Backend." },
+        { "nodeId": "auth-routes-session", "viaEdge": "e-repo-login-http", "note": "Qua loginRateLimiter (10 req/phút/IP) và validate(loginSchema)." },
+        { "nodeId": "ctrl-login", "viaEdge": "e-routes-ctrl-login", "note": "Cắt deviceInfo ≤ 255 & ipAddress ≤ 45 ký tự rồi gọi AuthService.login." },
+        { "nodeId": "svc-login", "viaEdge": "e-ctrl-svc-login", "note": "Kiểm tra login:lockout:<email>:<ip> (sai ≥ 5 lần → 423 khóa 15p riêng IP đó), xác thực Argon2 trước isActive, xóa bộ đếm sai." },
+        { "nodeId": "svc-create-session", "viaEdge": "e-login-create-session", "note": "Lưu SHA-256 tokenHash vào refresh_tokens (sess-01), ký Access Token HS256 hạn 15 phút mang sid." },
+        { "nodeId": "repo-login-save", "note": "Lưu access_token, refresh_token và cached_user vào FlutterSecureStorage để dùng app." }
+      ]
+    },
+    {
+      "id": "refresh-token-rotation",
+      "title": "2. Xoay vòng Refresh Token (Flutter Interceptor ↔ Backend RTR)",
+      "description": "Sau 15 phút Access Token hết hạn, 3 API cùng gặp 401: AuthInterceptor khóa 0ms bằng Completer chỉ gọi 1 lần /refresh-token qua _refreshDio, Backend xoay token nguyên tử giữ nguyên sid (có Grace 15s & Reuse Detection), rồi replay FIFO trong suốt.",
+      "steps": [
+        { "nodeId": "be-auth-mw", "note": "3 API gọi song song mang Access Token eyJ-v1 đã hết hạn → authMiddleware trả 401." },
+        { "nodeId": "interceptor-401", "viaEdge": "e-401-interceptor", "note": "Request 1 khóa đồng bộ 0ms bằng Completer; Request 2 & 3 chờ Completer; kiểm tra Staleness tránh gọi thừa." },
+        { "nodeId": "interceptor-replay", "viaEdge": "e-lock-to-replay", "note": "Gửi POST /api/v1/auth/refresh-token bằng _refreshDio độc lập (không đệ quy)." },
+        { "nodeId": "ctrl-refresh", "viaEdge": "e-replay-http-refresh", "note": "AuthController.refreshToken chuyển refreshToken + IP/device vào Service." },
+        { "nodeId": "svc-refresh", "viaEdge": "e-ctrl-svc-refresh", "note": "Băm SHA-256 tìm phiên; xoay tokenHash nguyên tử giữ nguyên sid = sess-01 (không blacklist sid)." },
+        { "nodeId": "repo-rt-db", "viaEdge": "e-refresh-db", "note": "Tra cứu cả tokenHash lẫn previousTokenHash để hỗ trợ Grace Period 15s và phát hiện dùng lại token." },
+        { "nodeId": "svc-revoke-all", "viaEdge": "e-refresh-reuse", "note": "(Nhánh tấn công) Nếu kẻ xấu gửi lại rt-hex-v1 sau 15 giây → thu hồi toàn bộ phiên, blacklist Redis & ngắt mọi socket." },
+        { "nodeId": "interceptor-replay", "note": "(Nhánh hợp lệ) Lưu cặp eyJ-v2/rt-hex-v2 vào SecureStorage, đánh dấu extra['retried']=true và replay FIFO cả 3 request." }
+      ]
+    },
+    {
+      "id": "logout-instant-revoke",
+      "title": "3. Đăng xuất & Thu hồi phiên tức thời",
+      "description": "Toàn xác nhận đăng xuất: Backend đánh dấu isRevoked trong Postgres, blacklist sid đúng bằng TTL còn lại trên Redis và ngắt Socket; Flutter dọn sạch storage, FCM và mọi global Cubit.",
+      "steps": [
+        { "nodeId": "ui-logout", "note": "Toàn bấm Đăng xuất và xác nhận trong AppConfirmDialog → bắn AuthLogoutEvent." },
+        { "nodeId": "bloc-logout", "viaEdge": "e-logout-bloc", "note": "AuthBloc gọi AuthRepository.logout và đảm bảo phát Unauthenticated trong finally." },
+        { "nodeId": "repo-logout", "viaEdge": "e-bloc-repo-logout", "note": "Gửi POST /api/v1/auth/logout; kể cả offline vẫn luôn clearSession() trong finally." },
+        { "nodeId": "be-auth-mw", "viaEdge": "e-repo-logout-http", "note": "authMiddleware xác thực JWT HS256 và kiểm tra chưa có trong blacklist." },
+        { "nodeId": "ctrl-logout", "viaEdge": "e-mw-ctrl-logout", "note": "Lấy req.token và gọi AuthService.logout." },
+        { "nodeId": "svc-logout", "viaEdge": "e-ctrl-svc-logout", "note": "Tính remainingTtl = exp - now, ghi blacklist:session:sess-01 và ngắt socket phiên sess-01." },
+        { "nodeId": "repo-rt-db", "viaEdge": "e-logout-db", "note": "Đánh dấu isRevoked = true cho sess-01 trong bảng refresh_tokens." },
+        { "nodeId": "mobile-unauth-cleanup", "viaEdge": "e-bloc-unauth-cleanup", "note": "MyApp bắt Unauthenticated: ngắt Socket, hủy FCM token và clear toàn bộ Workspace/Permission/Badge Cubit." }
+      ]
+    }
+  ]
+}

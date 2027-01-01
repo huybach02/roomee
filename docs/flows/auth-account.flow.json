@@ -1,0 +1,1564 @@
+{
+  "version": "1.0",
+  "id": "auth-account",
+  "category": "feature",
+  "title": "Auth: Đăng ký, OTP qua BullMQ, Quên & Đổi mật khẩu",
+  "subtitle": "Vòng đời tài khoản từ đăng ký mới, gửi/xác thực OTP bất đồng bộ bằng BullMQ MailWorker + Lua atomic, khôi phục mật khẩu bằng resetToken dùng 1 lần, đến đổi mật khẩu thu hồi các thiết bị khác",
+  "module": "auth",
+  "cast": [
+    {
+      "id": "toan",
+      "name": "Toàn (Khách thuê)",
+      "role": "Đăng ký mới vantoan@roomee.vn, xác thực OTP, quên mật khẩu và đổi mật khẩu trên iPhone",
+      "theme": "sender"
+    },
+    {
+      "id": "mail-worker",
+      "name": "MailWorker (BullMQ)",
+      "role": "Worker nền xử lý hàng đợi mail-queue (concurrency 5, retry 3 lần) gửi email OTP qua SMTP",
+      "theme": "infra"
+    },
+    {
+      "id": "ipad",
+      "name": "iPad cũ của Toàn",
+      "role": "Thiết bị khác đang đăng nhập sẵn — bị thu hồi phiên & ngắt socket khi đặt lại hoặc đổi mật khẩu",
+      "theme": "receiver"
+    }
+  ],
+  "lanes": [
+    {
+      "id": "mobile-ui",
+      "title": "1. Mobile UI",
+      "subtitle": "Register / OTP / Forgot / Reset / ChangePassword Screen",
+      "theme": "sender"
+    },
+    {
+      "id": "mobile-bloc",
+      "title": "2. Mobile BLoC & Repo",
+      "subtitle": "AuthBloc & AuthRepository",
+      "theme": "sender"
+    },
+    {
+      "id": "backend-entry",
+      "title": "3. Backend Entry",
+      "subtitle": "AuthRoutes (RateLimit + Zod) & AuthController",
+      "theme": "server"
+    },
+    {
+      "id": "backend-core",
+      "title": "4. Backend Core",
+      "subtitle": "AuthService & OtpService",
+      "theme": "server"
+    },
+    {
+      "id": "async-infra",
+      "title": "5. Queue, Mail & Session",
+      "subtitle": "MailQueue → MailWorker → MailService & Revoke",
+      "theme": "infra"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ui-register",
+      "lane": "mobile-ui",
+      "col": 0,
+      "row": 0,
+      "title": "Form đăng ký tài khoản",
+      "symbol": "RegisterScreen._submitForm",
+      "kind": "ui",
+      "summary": "Validate toàn bộ trường đăng ký (họ tên, email, SĐT, mật khẩu, tỉnh/xã, ngày sinh, vai trò) rồi bắn AuthRegisterEvent sang AuthBloc; khi nhận AuthOtpRequired thì chuyển sang màn OTP.",
+      "miniIO": { "in": "Form fields", "out": "AuthRegisterEvent" },
+      "codeRef": {
+        "file": "lib/features/auth/presentation/screens/register_screen.dart",
+        "startLine": 67,
+        "endLine": 93,
+        "anchor": "void _submitForm()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Thông tin Toàn điền trên màn Đăng ký",
+          "data": {
+            "fullName": "Nguyễn Văn Toàn",
+            "email": "vantoan@roomee.vn",
+            "phoneNumber": "0901234567",
+            "role": "tenant",
+            "gender": "male"
+          }
+        },
+        "steps": [
+          {
+            "title": "Validate form và chuẩn hóa chuỗi đầu vào",
+            "detail": "Gọi _formKey.currentState.validate(), trim họ tên/email/SĐT và format ngày sinh yyyy-MM-dd.",
+            "lines": [68, 86],
+            "diff": [
+              { "op": "add", "path": "request.birthday", "value": "2000-05-12" },
+              { "op": "add", "path": "blocEvent", "value": "AuthRegisterEvent(RegisterRequest)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Event đẩy vào AuthBloc (bọc LoadingOverlay chặn bấm đúp)",
+          "data": { "event": "AuthRegisterEvent", "email": "vantoan@roomee.vn" }
+        }
+      }
+    },
+    {
+      "id": "ui-otp",
+      "lane": "mobile-ui",
+      "col": 1,
+      "row": 0,
+      "title": "Nhập 6 số OTP & Đếm ngược gửi lại",
+      "symbol": "OtpScreen._submitOtp",
+      "kind": "ui",
+      "summary": "Gom 6 ô mã PIN (hỗ trợ dán chuỗi 6 số), kiểm tra đủ 6 ký tự rồi rẽ nhánh theo purpose: 'forgot_password' bắn AuthVerifyResetOtpEvent, còn đăng ký bắn AuthVerifyOtpEvent.",
+      "miniIO": { "in": "6 digits + purpose", "out": "VerifyOtp / VerifyResetOtpEvent" },
+      "codeRef": {
+        "file": "lib/features/auth/presentation/screens/otp_screen.dart",
+        "startLine": 155,
+        "endLine": 198,
+        "anchor": "Future<void> _submitOtp() async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn nhập mã OTP từ email vào 6 ô",
+          "data": { "destination": "vantoan@roomee.vn", "purpose": "register", "digits": "482915" }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra đủ 6 chữ số",
+            "detail": "Nếu thiếu ký tự thì báo lỗi inline _errorMessage, chưa gọi API.",
+            "lines": [156, 162],
+            "diff": [{ "op": "keep", "path": "otp.length", "value": 6 }]
+          },
+          {
+            "title": "Phát event tương ứng với mục đích (register vs forgot_password)",
+            "detail": "purpose == 'forgot_password' gửi AuthVerifyResetOtpEvent để lấy resetToken; ngược lại gửi AuthVerifyOtpEvent để kích hoạt tài khoản.",
+            "lines": [188, 197],
+            "diff": [{ "op": "add", "path": "blocEvent", "value": "AuthVerifyOtpEvent(email, otp)" }]
+          }
+        ],
+        "after": {
+          "label": "Event xác thực OTP đã gửi sang AuthBloc",
+          "data": { "email": "vantoan@roomee.vn", "otp": "482915" }
+        }
+      },
+      "scenarioOverrides": {
+        "forgot-and-reset-password": {
+          "summary": "Màn OTP mở với purpose = 'forgot_password': khi Toàn bấm Xác nhận, bắn AuthVerifyResetOtpEvent để đổi OTP lấy resetToken.",
+          "dataFlow": {
+            "before": {
+              "label": "Toàn nhập OTP quên mật khẩu",
+              "data": { "destination": "vantoan@roomee.vn", "purpose": "forgot_password", "digits": "739204" }
+            },
+            "steps": [
+              {
+                "title": "Nhánh purpose == 'forgot_password'",
+                "detail": "Bắn AuthVerifyResetOtpEvent; khi nhận AuthResetOtpVerified thì pushReplacement sang ResetPasswordScreen kèm resetToken.",
+                "lines": [191, 193],
+                "diff": [{ "op": "add", "path": "blocEvent", "value": "AuthVerifyResetOtpEvent(email, '739204')" }]
+              }
+            ],
+            "after": {
+              "label": "Chờ resetToken từ server",
+              "data": { "email": "vantoan@roomee.vn", "otp": "739204" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ui-forgot",
+      "lane": "mobile-ui",
+      "col": 2,
+      "row": 0,
+      "title": "Nhập email Quên mật khẩu",
+      "symbol": "ForgotPasswordScreen._submit",
+      "kind": "ui",
+      "summary": "Validate định dạng email rồi bắn AuthForgotPasswordEvent; khi nhận AuthForgotPasswordSent lập tức chuyển sang OtpScreen với purpose='forgot_password'.",
+      "miniIO": { "in": "email", "out": "AuthForgotPasswordEvent" },
+      "codeRef": {
+        "file": "lib/features/auth/presentation/screens/forgot_password_screen.dart",
+        "startLine": 32,
+        "endLine": 44,
+        "anchor": "void _submit()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn bấm 'Quên mật khẩu' và nhập email",
+          "data": { "email": "vantoan@roomee.vn" }
+        },
+        "steps": [
+          {
+            "title": "Validate email và phát AuthForgotPasswordEvent",
+            "detail": "Trim khoảng trắng email trước khi gửi sang AuthBloc.",
+            "lines": [33, 37],
+            "diff": [{ "op": "add", "path": "blocEvent", "value": "AuthForgotPasswordEvent('vantoan@roomee.vn')" }]
+          }
+        ],
+        "after": {
+          "label": "Chờ phản hồi để sang màn nhập OTP",
+          "data": { "email": "vantoan@roomee.vn" }
+        }
+      }
+    },
+    {
+      "id": "ui-reset",
+      "lane": "mobile-ui",
+      "col": 3,
+      "row": 0,
+      "title": "Nhập mật khẩu mới (Reset Token)",
+      "symbol": "ResetPasswordScreen._submit",
+      "kind": "ui",
+      "summary": "Nhận resetToken từ bước xác thực OTP, validate mật khẩu mới + xác nhận khớp nhau rồi bắn AuthResetPasswordEvent; hoàn tất thì tự đăng nhập luôn vào WrapperScreen.",
+      "miniIO": { "in": "resetToken + newPassword", "out": "AuthResetPasswordEvent" },
+      "codeRef": {
+        "file": "lib/features/auth/presentation/screens/reset_password_screen.dart",
+        "startLine": 44,
+        "endLine": 58,
+        "anchor": "void _submit()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn đặt mật khẩu mới sau khi qua bước OTP",
+          "data": { "resetToken": "rt-uuid-9f3a...", "newPassword": "********" }
+        },
+        "steps": [
+          {
+            "title": "Validate mật khẩu mới & phát AuthResetPasswordEvent",
+            "detail": "Truyền kèm widget.resetToken một lần và mật khẩu mới sang AuthBloc.",
+            "lines": [45, 52],
+            "diff": [{ "op": "add", "path": "blocEvent", "value": "AuthResetPasswordEvent(resetToken, newPassword)" }]
+          }
+        ],
+        "after": {
+          "label": "Đang gửi yêu cầu đặt lại mật khẩu",
+          "data": { "resetToken": "rt-uuid-9f3a..." }
+        }
+      }
+    },
+    {
+      "id": "ui-change-pw",
+      "lane": "mobile-ui",
+      "col": 4,
+      "row": 0,
+      "title": "Đổi mật khẩu trong Menu tài khoản",
+      "symbol": "ChangePasswordScreen._submit",
+      "kind": "ui",
+      "summary": "Kiểm tra mật khẩu mới khác mật khẩu hiện tại ngay trên client, gọi trực tiếp AuthRepository.changePassword (kèm LoadingOverlay) và báo banner sẽ đăng xuất các thiết bị khác.",
+      "miniIO": { "in": "current + newPassword", "out": "HTTP POST /change-password" },
+      "codeRef": {
+        "file": "lib/features/menu/presentation/screens/change_password_screen.dart",
+        "startLine": 61,
+        "endLine": 95,
+        "anchor": "Future<void> _submit() async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn đang đăng nhập trên iPhone và muốn đổi mật khẩu",
+          "data": { "currentPassword": "OldPassword1!", "newPassword": "NewPassword2@" }
+        },
+        "steps": [
+          {
+            "title": "Validate form và chặn trùng mật khẩu hiện tại",
+            "detail": "_validateNewPassword kiểm tra mật khẩu mới không được giống _currentPasswordController.text.",
+            "lines": [62, 68],
+            "diff": [{ "op": "keep", "path": "isValid", "value": true }]
+          },
+          {
+            "title": "Gọi _authRepository.changePassword trực tiếp",
+            "detail": "Hiển thị LoadingOverlay; thành công hiện thông báo và pop màn hình, vẫn giữ nguyên phiên iPhone hiện tại.",
+            "lines": [70, 82],
+            "diff": [{ "op": "add", "path": "apiCall", "value": "POST /api/v1/auth/change-password" }]
+          }
+        ],
+        "after": {
+          "label": "Đổi mật khẩu thành công, quay lại Menu",
+          "data": { "popResult": true, "currentSessionKept": true }
+        }
+      }
+    },
+    {
+      "id": "bloc-register",
+      "lane": "mobile-bloc",
+      "col": 0,
+      "row": 0,
+      "title": "AuthBloc xử lý Đăng ký",
+      "symbol": "AuthBloc._onAuthRegister",
+      "kind": "bloc",
+      "summary": "Emit AuthLoading, gọi AuthRepository.register(); khi server trả code NEED_VERIFY_EMAIL thì phát AuthOtpRequired để UI mở màn nhập OTP.",
+      "miniIO": { "in": "AuthRegisterEvent", "out": "AuthOtpRequired" },
+      "codeRef": {
+        "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+        "startLine": 122,
+        "endLine": 151,
+        "anchor": "Future<void> _onAuthRegister("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "RegisterRequest từ RegisterScreen",
+          "data": { "email": "vantoan@roomee.vn", "role": "tenant" }
+        },
+        "steps": [
+          {
+            "title": "Gọi POST /auth/register và kiểm tra code phản hồi",
+            "detail": "Nếu authData.code == 'NEED_VERIFY_EMAIL' → emit AuthOtpRequired(destination, purpose: 'register').",
+            "lines": [127, 141],
+            "diff": [{ "op": "add", "path": "state", "value": "AuthOtpRequired(purpose: 'register')" }]
+          }
+        ],
+        "after": {
+          "label": "Điều hướng sang màn nhập OTP",
+          "data": { "destination": "vantoan@roomee.vn", "purpose": "register" }
+        }
+      }
+    },
+    {
+      "id": "bloc-verify-otp",
+      "lane": "mobile-bloc",
+      "col": 1,
+      "row": 0,
+      "title": "AuthBloc xác thực OTP & lưu phiên",
+      "symbol": "AuthBloc._onAuthVerifyOtp",
+      "kind": "bloc",
+      "summary": "Gọi AuthRepository.verifyOtp (tự lưu accessToken, refreshToken, cachedUser vào FlutterSecureStorage) rồi phát Authenticated để vào thẳng app.",
+      "miniIO": { "in": "email + otp", "out": "Authenticated" },
+      "codeRef": {
+        "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+        "startLine": 165,
+        "endLine": 196,
+        "anchor": "Future<void> _onAuthVerifyOtp("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Mã OTP 6 số Toàn vừa nhập",
+          "data": { "email": "vantoan@roomee.vn", "otp": "482915" }
+        },
+        "steps": [
+          {
+            "title": "Gọi POST /auth/verify-otp và phát Authenticated",
+            "detail": "Repository lưu cặp token + user vào SecureStorage; BLoC emit Authenticated khiến OtpScreen chuyển sang WrapperScreen.",
+            "lines": [170, 182],
+            "diff": [
+              { "op": "add", "path": "state", "value": "Authenticated(user: Toàn)" },
+              { "op": "add", "path": "secureStorage", "value": "access_token + refresh_token + cached_user" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Toàn đã kích hoạt email và đăng nhập thành công",
+          "data": { "isEmailVerified": true, "authenticated": true }
+        }
+      }
+    },
+    {
+      "id": "bloc-forgot-reset",
+      "lane": "mobile-bloc",
+      "col": 2,
+      "row": 0,
+      "title": "AuthBloc chuỗi Quên mật khẩu → OTP → Reset",
+      "symbol": "AuthBloc._onAuthForgotPassword / _onAuthVerifyResetOtp / _onAuthResetPassword",
+      "kind": "bloc",
+      "summary": "Điều phối trọn bộ 3 bước khôi phục mật khẩu: gửi OTP (AuthForgotPasswordSent) → đổi OTP lấy resetToken (AuthResetOtpVerified) → đặt mật khẩu mới và tự đăng nhập (Authenticated).",
+      "miniIO": { "in": "Forgot/Verify/ResetEvent", "out": "Sent → ResetToken → Authenticated" },
+      "codeRef": {
+        "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+        "startLine": 216,
+        "endLine": 289,
+        "anchor": "Future<void> _onAuthForgotPassword("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Chuỗi 3 event khôi phục mật khẩu",
+          "data": { "email": "vantoan@roomee.vn", "otp": "739204" }
+        },
+        "steps": [
+          {
+            "title": "Bước 1: Gọi POST /auth/forgot-password",
+            "detail": "Phát AuthForgotPasswordSent để điều hướng sang OtpScreen (purpose='forgot_password').",
+            "lines": [220, 224],
+            "diff": [{ "op": "add", "path": "state1", "value": "AuthForgotPasswordSent" }]
+          },
+          {
+            "title": "Bước 2: Gọi POST /auth/verify-reset-otp lấy resetToken",
+            "detail": "Phát AuthResetOtpVerified mang theo resetToken UUID (TTL 15 phút) sang ResetPasswordScreen.",
+            "lines": [242, 248],
+            "diff": [{ "op": "add", "path": "state2.resetToken", "value": "rt-uuid-9f3a..." }]
+          },
+          {
+            "title": "Bước 3: Gọi POST /auth/reset-password & lưu phiên mới",
+            "detail": "Server đổi mật khẩu, thu hồi phiên cũ và trả cặp token mới → phát Authenticated.",
+            "lines": [266, 277],
+            "diff": [{ "op": "add", "path": "state3", "value": "Authenticated(newTokens)" }]
+          }
+        ],
+        "after": {
+          "label": "Toàn vào thẳng app với mật khẩu và phiên mới",
+          "data": { "authenticated": true, "oldSessionsRevoked": true }
+        }
+      }
+    },
+    {
+      "id": "repo-change-pw",
+      "lane": "mobile-bloc",
+      "col": 4,
+      "row": 0,
+      "title": "Repository gửi yêu cầu Đổi mật khẩu",
+      "symbol": "AuthRepository.changePassword",
+      "kind": "api",
+      "summary": "Chuyển tiếp ChangePasswordRequest tới AuthRemoteDataSource (POST /auth/change-password kèm Bearer Access Token tự động từ AuthInterceptor).",
+      "miniIO": { "in": "ChangePasswordRequest", "out": "POST /auth/change-password" },
+      "codeRef": {
+        "file": "lib/features/auth/data/auth_repository.dart",
+        "startLine": 172,
+        "endLine": 175,
+        "anchor": "Future<void> changePassword("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "DTO đổi mật khẩu từ ChangePasswordScreen",
+          "data": { "currentPassword": "OldPassword1!", "newPassword": "NewPassword2@" }
+        },
+        "steps": [
+          {
+            "title": "Gọi POST /api/v1/auth/change-password",
+            "detail": "AuthInterceptor tự đính kèm Authorization: Bearer <accessToken> mang sid phiên iPhone hiện tại.",
+            "lines": [173, 175],
+            "diff": [{ "op": "add", "path": "header.Authorization", "value": "Bearer eyJ...(sid: sess-iphone)" }]
+          }
+        ],
+        "after": {
+          "label": "Server xác nhận đổi mật khẩu thành công (200 OK)",
+          "data": { "success": true }
+        }
+      }
+    },
+    {
+      "id": "auth-routes",
+      "lane": "backend-entry",
+      "col": 0,
+      "row": 0,
+      "title": "Chốt Rate-Limit, Auth & Validate Zod",
+      "symbol": "AuthRoutes.initializeRoutes",
+      "kind": "middleware",
+      "summary": "Gắn rate limiter riêng từng endpoint chống spam đăng ký/OTP và validate chặt body bằng Zod schema; riêng /change-password yêu cầu thêm authMiddleware để biết userId + currentSessionId.",
+      "miniIO": { "in": "HTTP Request", "out": "Validated DTO" },
+      "configItems": [
+        { "key": "registerRateLimiter", "default": "10 req / 15 phút / IP", "desc": "Chống tạo tài khoản hàng loạt từ 1 IP." },
+        { "key": "resendOtpRateLimiter", "default": "3 req / phút / IP", "desc": "Áp cho cả /resend-otp và /forgot-password." },
+        { "key": "verifyOtpRateLimiter", "default": "10 req / phút / IP", "desc": "Chống dò mã OTP 6 số cho /verify-otp và /verify-reset-otp." },
+        { "key": "loginRateLimiter", "default": "10 req / phút / IP", "desc": "Bảo vệ /reset-password và /change-password." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authRoutes.ts",
+        "startLine": 39,
+        "endLine": 106,
+        "anchor": "\"/register\","
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request thô từ Mobile",
+          "data": { "path": "/api/v1/auth/register | /verify-otp | /forgot-password | /change-password" }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra giới hạn tần suất theo IP & kiểm tra schema Zod",
+            "detail": "Vượt ngưỡng trả 429 Too Many Requests; sai định dạng email/password/OTP trả 400 Bad Request.",
+            "lines": [40, 77],
+            "diff": [{ "op": "keep", "path": "rateLimitPassed", "value": true }]
+          },
+          {
+            "title": "Xác thực JWT cho endpoint /change-password",
+            "detail": "authMiddleware giải mã Access Token HS256, kiểm tra blacklist Redis và gắn req.user.{sub, sid}.",
+            "lines": [99, 105],
+            "diff": [{ "op": "add", "path": "req.user", "value": "{ sub: 'toan-id', sid: 'sess-iphone' }" }]
+          }
+        ],
+        "after": {
+          "label": "DTO sạch đi vào AuthController",
+          "data": { "validated": true }
+        }
+      }
+    },
+    {
+      "id": "ctrl-account",
+      "lane": "backend-entry",
+      "col": 2,
+      "row": 0,
+      "title": "Controller đăng ký, OTP & đặt lại mật khẩu",
+      "symbol": "AuthController.registerUser / verifyOtp / forgotPassword / resetPassword",
+      "kind": "controller",
+      "summary": "Tách DTO, cắt ngắn User-Agent (255) và IP (45) để lưu bảng refresh_tokens an toàn, ủy quyền AuthService và trả về CustomResponse chuẩn hóa đa ngôn ngữ.",
+      "miniIO": { "in": "req.body + IP/UA", "out": "200 CustomResponse" },
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authController.ts",
+        "startLine": 24,
+        "endLine": 156,
+        "anchor": "public registerUser = async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request đã qua rate-limit & Zod",
+          "data": { "email": "vantoan@roomee.vn", "ip": "113.161.72.10" }
+        },
+        "steps": [
+          {
+            "title": "registerUser / resendOtp / verifyOtp",
+            "detail": "verifyOtp cắt deviceInfo ≤ 255 & ipAddress ≤ 45 ký tự để tránh lỗi tràn cột DB khi tạo phiên.",
+            "lines": [24, 99],
+            "diff": [{ "op": "add", "path": "deviceMeta", "value": "{ deviceInfo: 'Dart/3.13...', ipAddress: '113.161.72.10' }" }]
+          },
+          {
+            "title": "forgotPassword / verifyResetOtp / resetPassword",
+            "detail": "forgotPassword luôn trả 200 auth.forgotPasswordSent (không tiết lộ email có tồn tại hay không).",
+            "lines": [101, 155],
+            "diff": [{ "op": "add", "path": "responseMessage", "value": "t('auth.forgotPasswordSent')" }]
+          }
+        ],
+        "after": {
+          "label": "Phản hồi JSON trả về Flutter",
+          "data": { "success": true, "data": "AuthResult | { resetToken } | null" }
+        }
+      }
+    },
+    {
+      "id": "ctrl-change-pw",
+      "lane": "backend-entry",
+      "col": 4,
+      "row": 0,
+      "title": "Controller đổi mật khẩu (giữ sid hiện tại)",
+      "symbol": "AuthController.changePassword",
+      "kind": "controller",
+      "summary": "Lấy userId (req.user.sub) và sid phiên hiện tại (req.user.sid) từ authMiddleware để truyền vào AuthService.changePassword nhằm giữ lại phiên trên thiết bị đang thao tác.",
+      "miniIO": { "in": "req.user + DTO", "out": "200 changePasswordSuccess" },
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authController.ts",
+        "startLine": 210,
+        "endLine": 231,
+        "anchor": "public changePassword = async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Yêu cầu đổi mật khẩu đã xác thực JWT",
+          "data": { "userId": "toan-id", "sid": "sess-iphone" }
+        },
+        "steps": [
+          {
+            "title": "Truyền currentSessionId = req.user?.sid xuống Service",
+            "detail": "Giúp tầng Service loại trừ phiên iPhone hiện tại khi thu hồi toàn bộ phiên trên các thiết bị khác.",
+            "lines": [220, 227],
+            "diff": [{ "op": "add", "path": "args.currentSessionId", "value": "sess-iphone" }]
+          }
+        ],
+        "after": {
+          "label": "Trả 200 auth.changePasswordSuccess",
+          "data": { "success": true, "message": "Đổi mật khẩu thành công" }
+        }
+      }
+    },
+    {
+      "id": "svc-register",
+      "lane": "backend-core",
+      "col": 0,
+      "row": 0,
+      "title": "Tạo User (Argon2) & xếp hàng gửi OTP",
+      "symbol": "AuthService.register",
+      "kind": "service",
+      "summary": "Chống trùng email (409), băm mật khẩu bằng Argon2, lưu user với isEmailVerified=false, sinh mã OTP 6 số (10p), đẩy job sang MailQueue để trả API tức thì và đặt cooldown resend 60s.",
+      "analogy": "Lễ tân ghi sổ đăng ký, in phiếu mã xác nhận bỏ vào khay gửi thư để trả lời khách ngay lập tức thay vì đứng đợi bưu tá giao xong thư mới trả lời.",
+      "miniIO": { "in": "RegisterDto", "out": "User + NEED_VERIFY_EMAIL" },
+      "configItems": [
+        { "key": "TTL_OTP_SECONDS", "default": "600s (10 phút)", "desc": "Thời hạn hiệu lực của mã OTP 6 số." },
+        { "key": "otp:cooldown:<email>", "default": "60s", "desc": "Chặn bấm gửi lại OTP liên tục phía server." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authService.ts",
+        "startLine": 58,
+        "endLine": 115,
+        "anchor": "public async register("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "RegisterDto sạch",
+          "data": { "email": "vantoan@roomee.vn", "password": "Password1!", "role": "tenant" }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra trùng email & băm Argon2",
+            "detail": "Email đã tồn tại ném 409 Conflict; ngược lại băm mật khẩu bằng argon2.hash và lưu bảng users với isEmailVerified: false.",
+            "lines": [61, 85],
+            "diff": [
+              { "op": "change", "path": "user.password", "from": "Password1!", "to": "$argon2id$v=19$..." },
+              { "op": "add", "path": "user.isEmailVerified", "value": false }
+            ]
+          },
+          {
+            "title": "Sinh OTP 6 số, đẩy MailQueue & đặt cooldown 60s",
+            "detail": "Gọi otpService.generateAndSaveOtp('register'), đẩy mailQueue.addSendOtpJob() và set otp:cooldown 60s rồi bỏ trường password trước khi trả về.",
+            "lines": [88, 114],
+            "diff": [
+              { "op": "add", "path": "mailQueue.job", "value": "send-otp (to: vantoan@roomee.vn)" },
+              { "op": "add", "path": "response.code", "value": "NEED_VERIFY_EMAIL" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "API phản hồi < 5ms, không chờ SMTP",
+          "data": { "user": { "id": "toan-id", "isEmailVerified": false }, "code": "NEED_VERIFY_EMAIL" },
+          "sideEffects": [
+            "DB: INSERT users (isEmailVerified=false)",
+            "Redis+DB: SET otp:register:vantoan@roomee.vn (TTL 600s)",
+            "BullMQ: enqueue mail-queue/send-otp"
+          ]
+        }
+      }
+    },
+    {
+      "id": "svc-otp",
+      "lane": "backend-core",
+      "col": 1,
+      "row": 0,
+      "title": "Sinh & Xác thực OTP (Lua Atomic + Fallback DB)",
+      "symbol": "OtpService.generateAndSaveOtp / verifyOtp",
+      "kind": "service",
+      "summary": "Lưu mã OTP 6 số qua CacheService (song song Redis + persist_redis). Khi xác thực, ưu tiên chạy Lua script atomic trên Redis (đúng → xóa ngay chống dùng lại; sai ≥ 5 lần → tự hủy OTP), tự fallback xuống DB nếu Redis mất dữ liệu.",
+      "analogy": "Ổ khóa cơ chế tự hủy: mở đúng thì nuốt luôn chìa để không ai sao chép dùng lần hai; thử sai quá 5 lần thì khóa niêm phong luôn ổ.",
+      "miniIO": { "in": "email + otp + purpose", "out": "true / false" },
+      "configItems": [
+        { "key": "TTL_OTP_SECONDS", "default": "600s (10 phút)", "desc": "Hạn dùng của key otp:<purpose>:<email>." },
+        { "key": "MAX_OTP_ATTEMPTS", "default": "5 lần", "desc": "Nhập sai 5 lần tự xóa cả OTP lẫn bộ đếm attempts." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/auth/otpService.ts",
+        "startLine": 35,
+        "endLine": 145,
+        "anchor": "public async generateAndSaveOtp("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Mã OTP Toàn nhập để đối chiếu",
+          "data": { "key": "otp:register:vantoan@roomee.vn", "inputOtp": "482915", "maxAttempts": 5 }
+        },
+        "steps": [
+          {
+            "title": "generateAndSaveOtp: sinh 6 số, ghi Redis+DB & xóa attempts cũ",
+            "detail": "Mỗi lần cấp OTP mới đều xóa bộ đếm sai cũ để người dùng có đủ 5 lượt thử mới.",
+            "lines": [35, 50],
+            "diff": [{ "op": "add", "path": "otp:register:vantoan@roomee.vn", "value": "482915 (TTL 600s)" }]
+          },
+          {
+            "title": "verifyOtp: Lua script atomic trên Redis",
+            "detail": "So sánh và xóa key trong 1 lệnh nguyên tử (tránh 2 request song song cùng qua với 1 OTP); sai quá 5 lần xóa cả OTP.",
+            "lines": [63, 118],
+            "diff": [
+              { "op": "remove", "path": "otp:register:vantoan@roomee.vn", "value": "consumed" },
+              { "op": "add", "path": "isValid", "value": true }
+            ]
+          },
+          {
+            "title": "Fallback xuống bảng persist_redis nếu Redis sập/restart",
+            "detail": "Đọc OTP qua cacheService.get() và tăng attempts bằng cacheService.incr() giữ nguyên TTL ban đầu.",
+            "lines": [123, 144],
+            "diff": [{ "op": "keep", "path": "fallbackSafe", "value": true }]
+          }
+        ],
+        "after": {
+          "label": "OTP hợp lệ và đã bị tiêu hủy vĩnh viễn",
+          "data": { "isValid": true, "deletedFromRedisAndDb": true }
+        }
+      }
+    },
+    {
+      "id": "svc-verify-otp",
+      "lane": "backend-core",
+      "col": 2,
+      "row": 0,
+      "title": "Kích hoạt tài khoản & cấp cặp Token đầu tiên",
+      "symbol": "AuthService.verifyOtp",
+      "kind": "service",
+      "summary": "Gọi OtpService.verifyOtp('register'), kiểm tra tài khoản tồn tại & isActive, cập nhật isEmailVerified = true rồi gọi createSessionAndTokens trả luôn Access Token + Refresh Token.",
+      "miniIO": { "in": "email + otp", "out": "User + Access/Refresh Token" },
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authService.ts",
+        "startLine": 149,
+        "endLine": 183,
+        "anchor": "public async verifyOtp("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Yêu cầu xác thực OTP đăng ký của Toàn",
+          "data": { "email": "vantoan@roomee.vn", "otp": "482915" }
+        },
+        "steps": [
+          {
+            "title": "Xác thực OTP và kiểm tra trạng thái tài khoản",
+            "detail": "OTP sai/hết hạn → 400 Bad Request; tài khoản bị khóa (isActive=false) → 403 Forbidden.",
+            "lines": [159, 177],
+            "diff": [{ "op": "keep", "path": "user.isActive", "value": true }]
+          },
+          {
+            "title": "Bật isEmailVerified = true & khởi tạo phiên đăng nhập",
+            "detail": "Lưu DB và gọi createSessionAndTokens để Toàn vào thẳng màn hình chính không cần đăng nhập lại.",
+            "lines": [179, 182],
+            "diff": [
+              { "op": "change", "path": "user.isEmailVerified", "from": false, "to": true },
+              { "op": "add", "path": "tokens", "value": "{ accessToken (15m), refreshToken (7d) }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Tài khoản kích hoạt kèm phiên đăng nhập mới",
+          "data": { "user": { "email": "vantoan@roomee.vn", "isEmailVerified": true }, "accessToken": "eyJ...", "refreshToken": "a8f3..." }
+        }
+      }
+    },
+    {
+      "id": "svc-forgot-reset",
+      "lane": "backend-core",
+      "col": 3,
+      "row": 0,
+      "title": "Quên mật khẩu, đổi OTP → Reset Token & Đặt lại mật khẩu",
+      "symbol": "AuthService.forgotPassword / verifyResetOtp / resetPassword",
+      "kind": "service",
+      "summary": "forgotPassword chống User Enumeration & Timing Attack bằng MailQueue; verifyResetOtp đổi OTP thành resetToken UUID (TTL 15p); resetPassword tiêu hủy token 1 lần, băm Argon2, thu hồi toàn bộ phiên cũ, xóa lockout mọi IP và cấp phiên mới.",
+      "miniIO": { "in": "email → otp → resetToken", "out": "New Password + New Session" },
+      "configItems": [
+        { "key": "otp:cooldown:forgot_password:<email>", "default": "60s", "desc": "Chống gửi lại OTP quên mật khẩu liên tục." },
+        { "key": "PASSWORD_RESET_TOKEN_TTL_SECONDS", "default": "900s (15 phút)", "desc": "Thời hạn sống của resetToken UUID dùng 1 lần." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authService.ts",
+        "startLine": 360,
+        "endLine": 496,
+        "anchor": "public async forgotPassword("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn quên mật khẩu tài khoản vantoan@roomee.vn",
+          "data": { "email": "vantoan@roomee.vn", "resetToken": "rt-uuid-9f3a..." }
+        },
+        "steps": [
+          {
+            "title": "forgotPassword: ẩn sự tồn tại user & đẩy MailQueue",
+            "detail": "Email không tồn tại hoặc bị khóa vẫn return bình thường (tránh user enumeration); đẩy job vào MailQueue để thời gian phản hồi đồng đều (chống timing attack).",
+            "lines": [360, 396],
+            "diff": [{ "op": "add", "path": "mailQueue.job", "value": "send-otp (purpose: forgot_password)" }]
+          },
+          {
+            "title": "verifyResetOtp: đổi OTP hợp lệ lấy resetToken UUID (15 phút)",
+            "detail": "Lưu key password_reset_token:<uuid> = email vào CacheService (Redis + persist_redis).",
+            "lines": [398, 429],
+            "diff": [{ "op": "add", "path": "password_reset_token:rt-uuid-9f3a...", "value": "vantoan@roomee.vn (TTL 900s)" }]
+          },
+          {
+            "title": "resetPassword: lưu Argon2, thu hồi mọi phiên & gỡ lockout mọi IP",
+            "detail": "Xác nhận resetToken, băm mật khẩu mới, gọi revokeAllSessionsAndDisconnect, xóa resetToken (dùng 1 lần), xóa login:*:<email>:* và tạo phiên đăng nhập mới.",
+            "lines": [431, 495],
+            "diff": [
+              { "op": "change", "path": "user.password", "from": "oldHash", "to": "newArgon2Hash" },
+              { "op": "remove", "path": "password_reset_token:rt-uuid-9f3a...", "value": "deleted (one-time)" },
+              { "op": "remove", "path": "login:*:vantoan@roomee.vn:*", "value": "lockout cleared" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Mật khẩu mới đã lưu, phiên cũ bị đăng xuất sạch",
+          "data": { "accessToken": "eyJ-new...", "refreshToken": "c9e1...", "oldSessionsRevoked": true }
+        }
+      }
+    },
+    {
+      "id": "svc-change-pw",
+      "lane": "backend-core",
+      "col": 4,
+      "row": 0,
+      "title": "Đổi mật khẩu & chỉ thu hồi thiết bị khác",
+      "symbol": "AuthService.changePassword",
+      "kind": "service",
+      "summary": "Xác minh mật khẩu cũ bằng Argon2, chặn đặt trùng mật khẩu cũ, lưu hash mới rồi thu hồi toàn bộ phiên NGOẠI TRỪ currentSessionId (blacklist Redis + ngắt socket từng thiết bị khác).",
+      "miniIO": { "in": "userId + old/new + sid", "out": "Other sessions revoked" },
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authService.ts",
+        "startLine": 610,
+        "endLine": 656,
+        "anchor": "public async changePassword("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn đổi mật khẩu từ iPhone (sess-iphone), đang có iPad (sess-ipad)",
+          "data": { "userId": "toan-id", "currentSessionId": "sess-iphone" }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra mật khẩu hiện tại bằng argon2.verify",
+            "detail": "Sai mật khẩu hiện tại hoặc mật khẩu mới trùng mật khẩu cũ → ném 400 Bad Request.",
+            "lines": [616, 634],
+            "diff": [{ "op": "keep", "path": "isCurrentPasswordValid", "value": true }]
+          },
+          {
+            "title": "Lưu hash Argon2 mới & thu hồi mọi phiên trừ sess-iphone",
+            "detail": "Gọi revokeAllUserSessions(userId, currentSessionId) lấy danh sách sid bị thu hồi (sess-ipad), ghi blacklist:session:sess-ipad và ngắt socket thiết bị đó.",
+            "lines": [636, 655],
+            "diff": [
+              { "op": "change", "path": "user.password", "from": "oldHash", "to": "newArgon2Hash" },
+              { "op": "remove", "path": "sessions[sess-ipad]", "value": "revoked + blacklisted + disconnected" },
+              { "op": "keep", "path": "sessions[sess-iphone]", "value": "active" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "iPhone tiếp tục dùng bình thường; iPad bị đăng xuất ngay",
+          "data": { "keptSession": "sess-iphone", "revokedSessions": ["sess-ipad"] }
+        }
+      }
+    },
+    {
+      "id": "queue-mail",
+      "lane": "async-infra",
+      "col": 0,
+      "row": 0,
+      "title": "Hàng đợi BullMQ mail-queue",
+      "symbol": "MailQueue.addSendOtpJob",
+      "kind": "queue",
+      "summary": "Đẩy job 'send-otp' vào hàng đợi BullMQ (kế thừa BaseQueue: kết nối Redis độc lập, retry 3 lần với exponential backoff 2s → 4s → 8s).",
+      "miniIO": { "in": "SendOtpEmailParams", "out": "BullMQ job queued" },
+      "configItems": [
+        { "key": "MAIL_QUEUE_NAME", "default": "\"mail-queue\"", "desc": "Tên hàng đợi BullMQ xử lý email nền." },
+        { "key": "BaseQueue retry", "default": "3 attempts (2s/4s/8s)", "desc": "Tự động thử lại nếu SMTP tạm lỗi mạng." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/queues/mail/mailQueue.ts",
+        "startLine": 24,
+        "endLine": 29,
+        "anchor": "public async addSendOtpJob("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Payload gửi OTP từ AuthService",
+          "data": { "to": "vantoan@roomee.vn", "otp": "482915", "expiresInMinutes": 10 }
+        },
+        "steps": [
+          {
+            "title": "Ghi job 'send-otp' vào Redis BullMQ",
+            "detail": "Hàm trả về ngay sau khi đẩy job vào Redis, không khóa luồng HTTP.",
+            "lines": [27, 29],
+            "diff": [{ "op": "add", "path": "queue[mail-queue]", "value": "job(send-otp)" }]
+          }
+        ],
+        "after": {
+          "label": "Job sẵn sàng cho MailWorker nhặt",
+          "data": { "jobName": "send-otp", "to": "vantoan@roomee.vn" }
+        }
+      }
+    },
+    {
+      "id": "worker-mail",
+      "lane": "async-infra",
+      "col": 1,
+      "row": 0,
+      "title": "MailWorker chạy nền (Concurrency 5)",
+      "symbol": "MailWorker.handleJob",
+      "kind": "queue",
+      "summary": "Nhặt từng job từ mail-queue (tối đa 5 job song song), gọi MailService.sendOtpEmail; nếu trả về false thì throw Error để BullMQ tự động retry theo backoff.",
+      "miniIO": { "in": "Job<send-otp>", "out": "{ success: true } | throw retry" },
+      "configItems": [
+        { "key": "MailWorker concurrency", "default": "5", "desc": "Xử lý song song tối đa 5 email cùng lúc." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/queues/mail/mailWorker.ts",
+        "startLine": 21,
+        "endLine": 45,
+        "anchor": "protected async handleJob("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Job BullMQ vừa được worker nhặt",
+          "data": { "name": "send-otp", "data": { "to": "vantoan@roomee.vn", "otp": "482915" } }
+        },
+        "steps": [
+          {
+            "title": "Điều phối job 'send-otp' sang MailService",
+            "detail": "Nếu sendOtpEmail trả false → throw Error kích hoạt cơ chế retry 3 lần của BullMQ.",
+            "lines": [26, 33],
+            "diff": [{ "op": "add", "path": "result.success", "value": true }]
+          }
+        ],
+        "after": {
+          "label": "Job hoàn tất thành công",
+          "data": { "success": true }
+        }
+      }
+    },
+    {
+      "id": "svc-mail",
+      "lane": "async-infra",
+      "col": 2,
+      "row": 0,
+      "title": "Render HTML & gửi SMTP (Nodemailer)",
+      "symbol": "MailService.sendOtpEmail",
+      "kind": "service",
+      "summary": "Render template HTML + plain text đa ngôn ngữ (vi/en), gửi email qua Gmail SMTP (Nodemailer). Ở môi trường dev luôn in sẵn mã OTP ra console để kiểm thử nhanh.",
+      "miniIO": { "in": "SendOtpEmailParams", "out": "SMTP delivered" },
+      "configItems": [
+        { "key": "SMTP_HOST / SMTP_PORT", "default": "smtp.gmail.com / 465", "desc": "Cấu hình máy chủ gửi thư Nodemailer." },
+        { "key": "SMTP_USER / SMTP_PASS", "required": true, "desc": "Tài khoản SMTP; ở dev nếu trống sẽ bỏ qua gửi thật và in OTP ra log." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/mail/mailService.ts",
+        "startLine": 81,
+        "endLine": 121,
+        "anchor": "public async sendOtpEmail("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Tham số email OTP",
+          "data": { "to": "vantoan@roomee.vn", "otp": "482915", "fullName": "Nguyễn Văn Toàn", "expiresInMinutes": 10 }
+        },
+        "steps": [
+          {
+            "title": "Render HTML template & gửi qua transporter.sendMail",
+            "detail": "Dịch tiêu đề/nội dung theo locale, render HTML chứa mã 6 số nổi bật và đẩy qua SMTP.",
+            "lines": [98, 120],
+            "diff": [{ "op": "add", "path": "smtpStatus", "value": "delivered to vantoan@roomee.vn" }]
+          }
+        ],
+        "after": {
+          "label": "Toàn nhận được email chứa mã 6 số",
+          "data": { "delivered": true, "otp": "482915" }
+        }
+      }
+    },
+    {
+      "id": "svc-revoke-sessions",
+      "lane": "async-infra",
+      "col": 4,
+      "row": 0,
+      "title": "Thu hồi phiên & ngắt Socket thiết bị cũ",
+      "symbol": "AuthService.revokeAllSessionsAndDisconnect",
+      "kind": "realtime",
+      "summary": "Cập nhật isRevoked = true trong bảng refresh_tokens, đẩy toàn bộ sid vào blacklist:session:<sid> (Redis + persist_redis, TTL 15 phút) và gọi realtimeService.disconnectUser() đá thiết bị cũ khỏi Socket.io ngay lập tức.",
+      "miniIO": { "in": "userId", "out": "DB Revoked + Redis Blacklist + Socket Off" },
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authService.ts",
+        "startLine": 658,
+        "endLine": 680,
+        "anchor": "private async revokeAllSessionsAndDisconnect("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn đang có phiên mở trên iPad cũ",
+          "data": { "userId": "toan-id", "activeSessions": ["sess-ipad"] }
+        },
+        "steps": [
+          {
+            "title": "Revoke bảng refresh_tokens & ghi blacklist Redis",
+            "detail": "Đánh dấu isRevoked=true trên Postgres, sau đó ghi blacklist:session:<sid> với TTL 900s (bằng tuổi thọ Access Token) để authMiddleware chặn ngay lập tức.",
+            "lines": [662, 677],
+            "diff": [
+              { "op": "change", "path": "refresh_tokens[sess-ipad].isRevoked", "from": false, "to": true },
+              { "op": "add", "path": "redis[blacklist:session:sess-ipad]", "value": "\"1\" (TTL 900s)" }
+            ]
+          },
+          {
+            "title": "Ngắt toàn bộ kết nối Socket.io của user",
+            "detail": "iPad đang mở app nhận sự kiện thu hồi phiên và tự đá về màn hình chào mừng.",
+            "lines": [679, 679],
+            "diff": [{ "op": "remove", "path": "socket[toan-id/sess-ipad]", "value": "disconnected" }]
+          }
+        ],
+        "after": {
+          "label": "Thiết bị cũ mất quyền truy cập tức thì",
+          "data": { "revoked": true, "socketDisconnected": true }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-reg-bloc",
+      "from": "ui-register",
+      "to": "bloc-register",
+      "label": "AuthRegisterEvent",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": {
+          "file": "lib/features/auth/presentation/screens/register_screen.dart",
+          "line": 71,
+          "anchor": "AuthRegisterEvent("
+        },
+        "target": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 123,
+          "anchor": "Future<void> _onAuthRegister("
+        }
+      }
+    },
+    {
+      "id": "e-bloc-reg-http",
+      "from": "bloc-register",
+      "to": "auth-routes",
+      "label": "POST /auth/register",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP POST",
+        "callSite": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 129,
+          "anchor": "_authRepository.register("
+        },
+        "via": "POST /api/v1/auth/register → AuthRoutes",
+        "target": {
+          "file": "_backend/src/modules/auth/authRoutes.ts",
+          "line": 40,
+          "anchor": "\"/register\","
+        }
+      }
+    },
+    {
+      "id": "e-otp-bloc-reg",
+      "from": "ui-otp",
+      "to": "bloc-verify-otp",
+      "label": "AuthVerifyOtpEvent",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": {
+          "file": "lib/features/auth/presentation/screens/otp_screen.dart",
+          "line": 194,
+          "anchor": "AuthVerifyOtpEvent("
+        },
+        "target": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 165,
+          "anchor": "Future<void> _onAuthVerifyOtp("
+        }
+      }
+    },
+    {
+      "id": "e-otp-bloc-forgot",
+      "from": "ui-otp",
+      "to": "bloc-forgot-reset",
+      "label": "AuthVerifyResetOtpEvent",
+      "kind": "branch",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event (forgot_password)",
+        "callSite": {
+          "file": "lib/features/auth/presentation/screens/otp_screen.dart",
+          "line": 192,
+          "anchor": "AuthVerifyResetOtpEvent("
+        },
+        "target": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 237,
+          "anchor": "Future<void> _onAuthVerifyResetOtp("
+        }
+      }
+    },
+    {
+      "id": "e-forgot-bloc",
+      "from": "ui-forgot",
+      "to": "bloc-forgot-reset",
+      "label": "AuthForgotPasswordEvent",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": {
+          "file": "lib/features/auth/presentation/screens/forgot_password_screen.dart",
+          "line": 34,
+          "anchor": "AuthForgotPasswordEvent("
+        },
+        "target": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 216,
+          "anchor": "Future<void> _onAuthForgotPassword("
+        }
+      }
+    },
+    {
+      "id": "e-reset-bloc",
+      "from": "ui-reset",
+      "to": "bloc-forgot-reset",
+      "label": "AuthResetPasswordEvent",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": {
+          "file": "lib/features/auth/presentation/screens/reset_password_screen.dart",
+          "line": 46,
+          "anchor": "AuthResetPasswordEvent("
+        },
+        "target": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 261,
+          "anchor": "Future<void> _onAuthResetPassword("
+        }
+      }
+    },
+    {
+      "id": "e-changepw-repo",
+      "from": "ui-change-pw",
+      "to": "repo-change-pw",
+      "label": "changePassword()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Direct Repository Call",
+        "callSite": {
+          "file": "lib/features/menu/presentation/screens/change_password_screen.dart",
+          "line": 73,
+          "anchor": "_authRepository.changePassword("
+        },
+        "target": {
+          "file": "lib/features/auth/data/auth_repository.dart",
+          "line": 173,
+          "anchor": "Future<void> changePassword("
+        }
+      }
+    },
+    {
+      "id": "e-bloc-verify-http",
+      "from": "bloc-verify-otp",
+      "to": "auth-routes",
+      "label": "POST /auth/verify-otp",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP POST",
+        "callSite": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 171,
+          "anchor": "_authRepository.verifyOtp("
+        },
+        "via": "POST /api/v1/auth/verify-otp → AuthRoutes",
+        "target": {
+          "file": "_backend/src/modules/auth/authRoutes.ts",
+          "line": 52,
+          "anchor": "\"/verify-otp\","
+        }
+      }
+    },
+    {
+      "id": "e-bloc-forgot-http",
+      "from": "bloc-forgot-reset",
+      "to": "auth-routes",
+      "label": "POST /forgot | /verify-reset | /reset",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP POST",
+        "callSite": {
+          "file": "lib/features/auth/presentation/bloc/auth_bloc.dart",
+          "line": 224,
+          "anchor": "_authRepository.forgotPassword("
+        },
+        "via": "POST /api/v1/auth/forgot-password → AuthRoutes",
+        "target": {
+          "file": "_backend/src/modules/auth/authRoutes.ts",
+          "line": 58,
+          "anchor": "\"/forgot-password\","
+        }
+      }
+    },
+    {
+      "id": "e-repo-changepw-http",
+      "from": "repo-change-pw",
+      "to": "auth-routes",
+      "label": "POST /auth/change-password",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP POST (Bearer JWT)",
+        "callSite": {
+          "file": "lib/features/auth/data/auth_repository.dart",
+          "line": 174,
+          "anchor": "_remoteDataSource.changePassword("
+        },
+        "via": "POST /api/v1/auth/change-password → authMiddleware → AuthRoutes",
+        "target": {
+          "file": "_backend/src/modules/auth/authRoutes.ts",
+          "line": 99,
+          "anchor": "\"/change-password\","
+        }
+      }
+    },
+    {
+      "id": "e-routes-ctrl-account",
+      "from": "auth-routes",
+      "to": "ctrl-account",
+      "label": "sau RateLimit + Zod",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Express Handler",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authRoutes.ts",
+          "line": 44,
+          "anchor": "this.authController.registerUser"
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authController.ts",
+          "line": 24,
+          "anchor": "public registerUser = async"
+        }
+      }
+    },
+    {
+      "id": "e-routes-ctrl-changepw",
+      "from": "auth-routes",
+      "to": "ctrl-change-pw",
+      "label": "sau authMiddleware + Zod",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Express Handler",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authRoutes.ts",
+          "line": 104,
+          "anchor": "this.authController.changePassword"
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authController.ts",
+          "line": 210,
+          "anchor": "public changePassword = async"
+        }
+      }
+    },
+    {
+      "id": "e-ctrl-svc-register",
+      "from": "ctrl-account",
+      "to": "svc-register",
+      "label": "register()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authController.ts",
+          "line": 32,
+          "anchor": "this.authService.register("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 58,
+          "anchor": "public async register("
+        }
+      }
+    },
+    {
+      "id": "e-ctrl-svc-verify",
+      "from": "ctrl-account",
+      "to": "svc-verify-otp",
+      "label": "verifyOtp()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authController.ts",
+          "line": 91,
+          "anchor": "this.authService.verifyOtp("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 149,
+          "anchor": "public async verifyOtp("
+        }
+      }
+    },
+    {
+      "id": "e-ctrl-svc-forgot",
+      "from": "ctrl-account",
+      "to": "svc-forgot-reset",
+      "label": "forgot / verifyReset / reset",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authController.ts",
+          "line": 109,
+          "anchor": "this.authService.forgotPassword("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 360,
+          "anchor": "public async forgotPassword("
+        }
+      }
+    },
+    {
+      "id": "e-ctrl-svc-changepw",
+      "from": "ctrl-change-pw",
+      "to": "svc-change-pw",
+      "label": "changePassword(sid)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authController.ts",
+          "line": 221,
+          "anchor": "this.authService.changePassword("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 610,
+          "anchor": "public async changePassword("
+        }
+      }
+    },
+    {
+      "id": "e-reg-otp",
+      "from": "svc-register",
+      "to": "svc-otp",
+      "label": "generateAndSaveOtp()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 88,
+          "anchor": "this.otpService.generateAndSaveOtp("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/otpService.ts",
+          "line": 35,
+          "anchor": "public async generateAndSaveOtp("
+        }
+      }
+    },
+    {
+      "id": "e-verify-otp",
+      "from": "svc-verify-otp",
+      "to": "svc-otp",
+      "label": "verifyOtp('register')",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 159,
+          "anchor": "this.otpService.verifyOtp("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/otpService.ts",
+          "line": 56,
+          "anchor": "public async verifyOtp("
+        }
+      }
+    },
+    {
+      "id": "e-forgot-otp",
+      "from": "svc-forgot-reset",
+      "to": "svc-otp",
+      "label": "generate / verify ('forgot_password')",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 381,
+          "anchor": "this.otpService.generateAndSaveOtp("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/otpService.ts",
+          "line": 35,
+          "anchor": "public async generateAndSaveOtp("
+        }
+      }
+    },
+    {
+      "id": "e-reg-queue",
+      "from": "svc-register",
+      "to": "queue-mail",
+      "label": "addSendOtpJob()",
+      "kind": "async",
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "BullMQ Enqueue",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 95,
+          "anchor": "this.mailQueue.addSendOtpJob("
+        },
+        "via": "BullMQ queue 'mail-queue' (job: send-otp)",
+        "target": {
+          "file": "_backend/src/queues/mail/mailQueue.ts",
+          "line": 27,
+          "anchor": "public async addSendOtpJob("
+        }
+      }
+    },
+    {
+      "id": "e-forgot-queue",
+      "from": "svc-forgot-reset",
+      "to": "queue-mail",
+      "label": "addSendOtpJob(forgot)",
+      "kind": "async",
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "BullMQ Enqueue",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 388,
+          "anchor": "this.mailQueue.addSendOtpJob("
+        },
+        "via": "BullMQ queue 'mail-queue' (job: send-otp)",
+        "target": {
+          "file": "_backend/src/queues/mail/mailQueue.ts",
+          "line": 27,
+          "anchor": "public async addSendOtpJob("
+        }
+      }
+    },
+    {
+      "id": "e-queue-worker",
+      "from": "queue-mail",
+      "to": "worker-mail",
+      "label": "BullMQ consume (send-otp)",
+      "kind": "async",
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "BullMQ Worker",
+        "callSite": {
+          "file": "_backend/src/queues/mail/mailQueue.ts",
+          "line": 28,
+          "anchor": "this.addJob(MailJobName.SEND_OTP"
+        },
+        "via": "Redis BullMQ channel 'mail-queue'",
+        "target": {
+          "file": "_backend/src/queues/mail/mailWorker.ts",
+          "line": 22,
+          "anchor": "protected async handleJob("
+        }
+      }
+    },
+    {
+      "id": "e-worker-mail",
+      "from": "worker-mail",
+      "to": "svc-mail",
+      "label": "sendOtpEmail()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/queues/mail/mailWorker.ts",
+          "line": 27,
+          "anchor": "this.mailService.sendOtpEmail("
+        },
+        "target": {
+          "file": "_backend/src/modules/mail/mailService.ts",
+          "line": 81,
+          "anchor": "public async sendOtpEmail("
+        }
+      }
+    },
+    {
+      "id": "e-reset-revoke",
+      "from": "svc-forgot-reset",
+      "to": "svc-revoke-sessions",
+      "label": "revokeAllSessionsAndDisconnect()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Internal Method",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 474,
+          "anchor": "this.revokeAllSessionsAndDisconnect("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 658,
+          "anchor": "private async revokeAllSessionsAndDisconnect("
+        }
+      }
+    },
+    {
+      "id": "e-changepw-revoke",
+      "from": "svc-change-pw",
+      "to": "svc-revoke-sessions",
+      "label": "revoke khác sid + blacklist + disconnectSession",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Revoke Other Sessions",
+        "callSite": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 641,
+          "anchor": "this.refreshTokenRepository.revokeAllUserSessions("
+        },
+        "target": {
+          "file": "_backend/src/modules/auth/authService.ts",
+          "line": 658,
+          "anchor": "private async revokeAllSessionsAndDisconnect("
+        }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "register-and-verify-otp",
+      "title": "1. Đăng ký tài khoản & Xác thực OTP qua BullMQ",
+      "description": "Toàn đăng ký vantoan@roomee.vn → server băm Argon2, đẩy job gửi OTP sang BullMQ MailWorker (trả API tức thì) → Toàn nhập 6 số OTP xác thực atomic bằng Lua và vào thẳng app.",
+      "steps": [
+        { "nodeId": "ui-register", "note": "Toàn điền đầy đủ form đăng ký và bấm Đăng ký → bắn AuthRegisterEvent." },
+        { "nodeId": "bloc-register", "viaEdge": "e-reg-bloc", "note": "AuthBloc bật LoadingOverlay và gọi POST /api/v1/auth/register." },
+        { "nodeId": "auth-routes", "viaEdge": "e-bloc-reg-http", "note": "Qua registerRateLimiter (10/15p) và validate(registerSchema)." },
+        { "nodeId": "ctrl-account", "viaEdge": "e-routes-ctrl-account", "note": "AuthController.registerUser chuyển DTO sang AuthService." },
+        { "nodeId": "svc-register", "viaEdge": "e-ctrl-svc-register", "note": "Chống trùng email, băm Argon2, lưu user (isEmailVerified=false) và đặt cooldown 60s." },
+        { "nodeId": "svc-otp", "viaEdge": "e-reg-otp", "note": "Sinh OTP 6 số lưu song song Redis + persist_redis (TTL 10 phút)." },
+        { "nodeId": "queue-mail", "viaEdge": "e-reg-queue", "note": "Đẩy job 'send-otp' vào mail-queue để HTTP trả NEED_VERIFY_EMAIL ngay (< 5ms)." },
+        { "nodeId": "worker-mail", "viaEdge": "e-queue-worker", "note": "MailWorker chạy nền nhặt job (concurrency 5, tự retry 3 lần nếu SMTP lỗi)." },
+        { "nodeId": "svc-mail", "viaEdge": "e-worker-mail", "note": "MailService render HTML đa ngôn ngữ và gửi mã 482915 tới hộp thư Toàn." },
+        { "nodeId": "ui-otp", "note": "Toàn mở email, nhập 6 số 482915 vào OtpScreen và bấm Xác nhận." },
+        { "nodeId": "bloc-verify-otp", "viaEdge": "e-otp-bloc-reg", "note": "AuthBloc gửi POST /api/v1/auth/verify-otp." },
+        { "nodeId": "svc-verify-otp", "viaEdge": "e-ctrl-svc-verify", "note": "AuthService.verifyOtp kiểm tra OTP, bật isEmailVerified=true và cấp luôn Access/Refresh Token." },
+        { "nodeId": "svc-otp", "viaEdge": "e-verify-otp", "note": "Lua script atomic trên Redis xác thực đúng mã và tiêu hủy ngay OTP để chống dùng lại." }
+      ]
+    },
+    {
+      "id": "forgot-and-reset-password",
+      "title": "2. Quên mật khẩu (OTP → Reset Token → Đặt lại mật khẩu)",
+      "description": "Khôi phục mật khẩu 3 bước an toàn: chống user enumeration & timing attack bằng MailQueue, đổi OTP lấy resetToken UUID dùng 1 lần, thu hồi mọi phiên cũ và giải phóng lockout.",
+      "steps": [
+        { "nodeId": "ui-forgot", "note": "Toàn nhập email vantoan@roomee.vn trên ForgotPasswordScreen." },
+        { "nodeId": "bloc-forgot-reset", "viaEdge": "e-forgot-bloc", "note": "AuthBloc gọi POST /api/v1/auth/forgot-password." },
+        { "nodeId": "auth-routes", "viaEdge": "e-bloc-forgot-http", "note": "Qua resendOtpRateLimiter (3/phút) và validate(forgotPasswordSchema)." },
+        { "nodeId": "svc-forgot-reset", "viaEdge": "e-ctrl-svc-forgot", "note": "Đặt cooldown 60s; email không tồn tại vẫn trả 200 như thật để tránh user enumeration." },
+        { "nodeId": "svc-otp", "viaEdge": "e-forgot-otp", "note": "Sinh OTP 6 số với purpose = 'forgot_password' (TTL 10 phút)." },
+        { "nodeId": "queue-mail", "viaEdge": "e-forgot-queue", "note": "Đẩy gửi mail vào MailQueue giúp thời gian phản hồi cố định (triệt tiêu timing attack)." },
+        { "nodeId": "worker-mail", "viaEdge": "e-queue-worker", "note": "MailWorker gửi email chứa mã OTP đặt lại mật khẩu cho Toàn." },
+        { "nodeId": "ui-otp", "note": "Toàn nhập OTP 739204 với purpose = 'forgot_password'." },
+        { "nodeId": "bloc-forgot-reset", "viaEdge": "e-otp-bloc-forgot", "note": "Gọi POST /auth/verify-reset-otp → nhận resetToken UUID (TTL 15 phút) rồi mở ResetPasswordScreen." },
+        { "nodeId": "ui-reset", "note": "Toàn nhập mật khẩu mới và bấm Lưu mật khẩu." },
+        { "nodeId": "bloc-forgot-reset", "viaEdge": "e-reset-bloc", "note": "Gọi POST /auth/reset-password kèm resetToken + newPassword." },
+        { "nodeId": "svc-forgot-reset", "viaEdge": "e-ctrl-svc-forgot", "note": "Lưu mật khẩu Argon2 mới, xóa resetToken (dùng 1 lần), xóa key lockout mọi IP và cấp phiên mới." },
+        { "nodeId": "svc-revoke-sessions", "viaEdge": "e-reset-revoke", "note": "Thu hồi toàn bộ phiên cũ trên DB, ghi blacklist Redis và ngắt Socket.io trên iPad cũ của Toàn." }
+      ]
+    },
+    {
+      "id": "change-password",
+      "title": "3. Đổi mật khẩu khi đang đăng nhập (Giữ phiên hiện tại)",
+      "description": "Toàn đổi mật khẩu từ iPhone đang đăng nhập: xác minh mật khẩu cũ bằng Argon2, giữ nguyên phiên iPhone và chỉ thu hồi/ngắt socket các thiết bị khác (iPad).",
+      "steps": [
+        { "nodeId": "ui-change-pw", "note": "Toàn nhập mật khẩu cũ & mật khẩu mới; form kiểm tra không trùng mật khẩu cũ rồi gọi repository." },
+        { "nodeId": "repo-change-pw", "viaEdge": "e-changepw-repo", "note": "Gửi POST /api/v1/auth/change-password kèm Bearer Access Token (mang sid: sess-iphone)." },
+        { "nodeId": "auth-routes", "viaEdge": "e-repo-changepw-http", "note": "authMiddleware xác thực JWT HS256, kiểm tra blacklist; qua loginRateLimiter + validate." },
+        { "nodeId": "ctrl-change-pw", "viaEdge": "e-routes-ctrl-changepw", "note": "Lấy userId và req.user.sid ('sess-iphone') truyền vào AuthService." },
+        { "nodeId": "svc-change-pw", "viaEdge": "e-ctrl-svc-changepw", "note": "Verify mật khẩu cũ qua Argon2, lưu hash mới và chỉ revoke các phiên có id != sess-iphone." },
+        { "nodeId": "svc-revoke-sessions", "viaEdge": "e-changepw-revoke", "note": "Blacklist sess-ipad trên Redis (TTL 15p) và gọi disconnectSession đá iPad ra khỏi Socket.io." }
+      ]
+    }
+  ]
+}

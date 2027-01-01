@@ -1,0 +1,613 @@
+{
+  "version": "1.0",
+  "id": "role-assign",
+  "category": "feature",
+  "title": "Role: Gán vai trò tạm, Chỉnh quyền riêng & Thu hồi",
+  "subtitle": "Luồng gán vai trò tạm liên khu trọ (6 luật R1–R6 + đặt lịch BullMQ start/expire), chỉnh quyền riêng cho 1 nhân sự (custom: true), khôi phục về vai trò gốc và thu hồi tức thì",
+  "module": "role",
+  "cast": [
+    { "id": "hung", "name": "Hùng (Chủ trọ)", "role": "Sở hữu cả Nhà trọ A và Nhà trọ B — gán chéo Tuấn sang hỗ trợ Nhà trọ A", "theme": "sender" },
+    { "id": "tuan", "name": "Tuấn (Staff gốc Nhà trọ B)", "role": "Được gán vai trò tạm 'Quản lý phòng' tại Nhà trọ A từ 00:00 đến 23:59", "theme": "accent" },
+    { "id": "lan", "name": "Lan (Staff chính Nhà trọ A)", "role": "Được Hùng chỉnh riêng thêm quyền chat.reply (custom: true) rồi sau đó Khôi phục về vai trò gốc", "theme": "receiver" }
+  ],
+  "lanes": [
+    { "id": "mobile-ui", "title": "1. Mobile UI", "subtitle": "AssignRoleSheet & AssignmentPermissionScreen", "theme": "sender" },
+    { "id": "mobile-bloc", "title": "2. Mobile BLoC", "subtitle": "StaffRoleBloc & RefreshCoalescer", "theme": "sender" },
+    { "id": "backend-entry", "title": "3. Backend Entry", "subtitle": "RoleAssignmentRoutes & Controller", "theme": "server" },
+    { "id": "backend-core", "title": "4. Backend Core", "subtitle": "RoleAssignmentService & Snapshot", "theme": "server" },
+    { "id": "async", "title": "5. BullMQ & Realtime", "subtitle": "PermissionQueue & Notification", "theme": "infra" }
+  ],
+  "nodes": [
+    {
+      "id": "assign-sheet",
+      "lane": "mobile-ui",
+      "col": 0,
+      "row": 0,
+      "title": "Chọn khu trọ, vai trò & khung ngày tạm",
+      "symbol": "AssignRoleSheet._submit",
+      "kind": "ui",
+      "summary": "Bottom sheet cho Hùng chọn workspace (cùng chủ sở hữu), chọn vai trò chưa giữ, chọn Từ ngày (00:00:00) → Đến ngày (23:59:59) rồi gọi assignTemporary hoặc updatePeriod.",
+      "miniIO": { "in": "ws + role + dates", "out": "POST / PUT assignment" },
+      "codeRef": {
+        "file": "lib/features/role/presentation/widgets/assign_role_sheet.dart",
+        "startLine": 146,
+        "endLine": 180,
+        "anchor": "Future<void> _submit()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng gán Tuấn (từ Nhà trọ B) sang hỗ trợ Nhà trọ A",
+          "data": { "userId": "tuan-id", "workspaceId": "aa00...000a (Nhà trọ A)", "roleId": "role-01", "startDate": "2027-01-02", "endDate": "2027-01-05" }
+        },
+        "steps": [
+          {
+            "title": "Chuẩn hoá khung giờ trọn ngày 00:00:00 → 23:59:59",
+            "detail": "Đổi ngày chọn theo giờ thiết bị thành startsAt (00:00:00) và expiresAt (23:59:59); nếu sửa vai trò đã hiệu lực thì khoá không cho đổi startsAt.",
+            "lines": [153, 179],
+            "diff": [
+              { "op": "add", "path": "startsAt", "value": "2027-01-02T00:00:00" },
+              { "op": "add", "path": "expiresAt", "value": "2027-01-05T23:59:59" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Payload gửi lên Backend",
+          "data": { "userId": "tuan-id", "roleId": "role-01", "startsAt": "2027-01-02T00:00:00", "expiresAt": "2027-01-05T23:59:59" }
+        }
+      }
+    },
+    {
+      "id": "assign-perm-ui",
+      "lane": "mobile-ui",
+      "col": 1,
+      "row": 0,
+      "title": "Màn chỉnh quyền riêng cho 1 nhân sự",
+      "symbol": "AssignmentPermissionScreen._save",
+      "kind": "ui",
+      "summary": "So sánh từng ô _selection với rolePermissions để gắn badge 'Tùy chỉnh' (cùng công thức BE). Khi bấm Lưu, gửi map _selection qua PUT /role-assignments/:id.",
+      "miniIO": { "in": "_selection", "out": "PUT assignment perms" },
+      "codeRef": {
+        "file": "lib/features/role/presentation/screens/assignment_permission_screen.dart",
+        "startLine": 51,
+        "endLine": 92,
+        "anchor": "Future<void> _save()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng bật riêng chat.reply cho Lan",
+          "data": { "assignmentId": "assign-lan", "role.chat.reply": false, "selection.chat.reply": true }
+        },
+        "steps": [
+          {
+            "title": "Tính _customKeys để gắn badge 'Tùy chỉnh' ngay trên UI",
+            "detail": "Ô nào khác với vai trò gốc sẽ hiện badge 'Tùy chỉnh'; bấm Lưu gọi _repository.updatePermissions().",
+            "lines": [51, 86],
+            "diff": [{ "op": "add", "path": "customKeys", "value": "['chat.view', 'chat.reply']" }]
+          }
+        ],
+        "after": {
+          "label": "Gửi selection lên Backend",
+          "data": { "permissions": { "chat": { "view": true, "reply": true } } }
+        }
+      }
+    },
+    {
+      "id": "staff-role-bloc",
+      "lane": "mobile-bloc",
+      "col": 2,
+      "row": 0,
+      "title": "StaffRoleBloc: Khôi phục, Thu hồi & Tự tải lại",
+      "symbol": "StaffRoleBloc._onReset / _onRevoke / _runAction",
+      "kind": "bloc",
+      "summary": "Quản lý tab 'Vai trò & quyền' trong chi tiết nhân sự: xử lý nút Khôi phục về vai trò gốc (POST /:id/reset), nút Thu hồi vai trò tạm (DELETE /:id), và nghe socket ROLE/PERMISSION gom nhịp 500ms để tự tải lại tab.",
+      "miniIO": { "in": "Reset / RevokeEvent", "out": "StaffRoleLoaded" },
+      "codeRef": {
+        "file": "lib/features/role/presentation/bloc/staff_role_bloc.dart",
+        "startLine": 84,
+        "endLine": 121,
+        "anchor": "Future<void> _runAction("
+      },
+      "dataFlow": {
+        "before": { "label": "Hùng bấm Thu hồi vai trò tạm của Tuấn hoặc Khôi phục quyền Lan", "data": { "workspaceId": "aa00...000a", "assignmentId": "assign-tuan" } },
+        "steps": [
+          {
+            "title": "Thực thi action rồi tải lại danh sách effective + assignments",
+            "detail": "Giữ nguyên dữ liệu hiện tại trong lúc chạy (StaffRoleActionInProgress) để màn không chớp trắng; xong tải lại cả quyền hiệu lực tổng hợp lẫn danh sách vai trò.",
+            "lines": [104, 118],
+            "diff": [{ "op": "add", "path": "state", "value": "StaffRoleActionSuccess" }]
+          }
+        ],
+        "after": { "label": "Tab Vai trò & quyền cập nhật xong", "data": { "effectiveUpdated": true } }
+      }
+    },
+    {
+      "id": "ra-routes",
+      "lane": "backend-entry",
+      "col": 0,
+      "row": 0,
+      "title": "Routes phân quyền gán vai trò",
+      "symbol": "RoleAssignmentRoutes.initializeRoutes",
+      "kind": "route",
+      "summary": "Gắn dưới /:workspaceId/role-assignments với chốt chặn requireWorkspaceOwner() và Zod validate cho POST (tạo tạm), PUT (sửa quyền riêng / thời hạn), POST /:id/reset (khôi phục), DELETE /:id (thu hồi).",
+      "miniIO": { "in": "HTTP + JWT", "out": "Validated DTO" },
+      "configItems": [
+        { "key": "POST /", "desc": "Gán vai trò tạm (expiresAt bắt buộc trong createRoleAssignmentSchema)." },
+        { "key": "PUT /:id", "desc": "Chỉnh quyền riêng (mọi assignment) và/hoặc đổi thời hạn (chỉ assignment tạm)." },
+        { "key": "POST /:id/reset", "desc": "Xoá mọi chỉnh riêng (custom: false), copy sạch lại từ role.permissions." },
+        { "key": "DELETE /:id", "desc": "Thu hồi vai trò tạm (chặn thu hồi vai trò chính)." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/roleAssignment/roleAssignmentRoutes.ts",
+        "startLine": 20,
+        "endLine": 43,
+        "anchor": "this.router.use(requireWorkspaceOwner())"
+      },
+      "dataFlow": {
+        "before": { "label": "Request từ Flutter", "data": { "path": "/workspaces/aa00...000a/role-assignments", "method": "POST | PUT | DELETE" } },
+        "steps": [
+          {
+            "title": "Kiểm tra chủ sở hữu & validate body",
+            "detail": "Đảm bảo chỉ chủ khu trọ mới được gán/sửa/thu hồi vai trò trong khu trọ của mình.",
+            "lines": [21, 42],
+            "diff": [{ "op": "add", "path": "authorizedOwner", "value": true }]
+          }
+        ],
+        "after": { "label": "Đi vào RoleAssignmentController", "data": { "passed": true } }
+      }
+    },
+    {
+      "id": "ra-controller",
+      "lane": "backend-entry",
+      "col": 1,
+      "row": 0,
+      "title": "Controller điều phối thao tác Assignment",
+      "symbol": "RoleAssignmentController",
+      "kind": "controller",
+      "summary": "Nhận request tạo mới, cập nhật quyền/thời hạn, khôi phục về vai trò gốc, thu hồi hoặc lấy danh sách theo nhân sự rồi uỷ quyền cho RoleAssignmentService.",
+      "miniIO": { "in": "params + dto", "out": "RoleAssignmentItem" },
+      "codeRef": {
+        "file": "_backend/src/modules/roleAssignment/roleAssignmentController.ts",
+        "startLine": 74,
+        "endLine": 159,
+        "anchor": "public createRoleAssignment = async"
+      },
+      "dataFlow": {
+        "before": { "label": "Request đã validate", "data": { "workspaceId": "aa00...000a", "actor": "Hùng" } },
+        "steps": [
+          {
+            "title": "Gọi đúng method trên RoleAssignmentService",
+            "detail": "createRoleAssignment (201), updateRoleAssignment (200), resetRoleAssignment (200), revokeRoleAssignment (200).",
+            "lines": [82, 155],
+            "diff": [{ "op": "add", "path": "serviceCalled", "value": "RoleAssignmentService.*" }]
+          }
+        ],
+        "after": { "label": "Trả RoleAssignmentItem chuẩn", "data": { "status": "success" } }
+      }
+    },
+    {
+      "id": "ra-svc-create",
+      "lane": "backend-core",
+      "col": 0,
+      "row": 0,
+      "title": "Gán vai trò tạm: Kiểm tra 6 luật R1–R6 & Transaction",
+      "symbol": "RoleAssignmentService.createRoleAssignment",
+      "kind": "transaction",
+      "summary": "Kiểm tra đủ 6 luật nghiệp vụ: R1 vai trò tồn tại & đang active; R6 không gán cho chính chủ trọ; R2 nhân sự phải thuộc ít nhất 1 khu trọ cùng chủ sở hữu (cho phép gán chéo khu trọ!); R4 expiresAt > startsAt & > now; R3 không trùng vai trò đang giữ. Trước khi insert, softRemove bản ghi cũ đã hết hạn để tránh đụng unique index (userId, roleId).",
+      "analogy": "Cho mượn thẻ nhân sự từ Nhà trọ B sang Nhà trọ A trong 4 ngày — kiểm tra đủ 6 điều kiện hợp lệ rồi cấp thẻ mới kèm đồng hồ đếm ngược.",
+      "miniIO": { "in": "CreateRoleAssignmentDto", "out": "Saved RoleAssignment" },
+      "codeRef": {
+        "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts",
+        "startLine": 273,
+        "endLine": 364,
+        "anchor": "public async createRoleAssignment("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Yêu cầu gán vai trò tạm cho Tuấn tại Nhà trọ A",
+          "data": { "workspaceId": "Nhà trọ A", "userId": "tuan-id (gốc Nhà trọ B)", "roleId": "role-01", "expiresAt": "2027-01-05T23:59:59" }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra luật R1, R6, R2, R4, R3",
+            "detail": "R1: role active; R6: user != owner; R2: Tuấn là nhân sự của Nhà trọ B (cùng chủ Hùng → hợp lệ!); R4: khung giờ hợp lệ; R3: Tuấn chưa giữ role-01.",
+            "lines": [286, 323],
+            "diff": [{ "op": "add", "path": "rulesPassed", "value": "R1, R2, R3, R4, R6" }]
+          },
+          {
+            "title": "Transaction: dọn bản ghi cũ đã hết hạn & tạo snapshot mới",
+            "detail": "SoftRemove assignment cùng (userId, roleId) đã hết hạn để khỏi vi phạm unique index, rồi lưu bản ghi mới với isPrimary=false và permissions từ buildAssignmentPermissions().",
+            "lines": [325, 350],
+            "diff": [
+              { "op": "add", "path": "assignment.id", "value": "assign-tuan" },
+              { "op": "add", "path": "assignment.isPrimary", "value": false }
+            ]
+          },
+          {
+            "title": "Đặt job BullMQ + đồng bộ quyền + gửi thông báo tới Tuấn",
+            "detail": "Gọi permissionQueue.schedule(), notifyAssignmentChanged() và notificationService.notify('roleAssignment.assigned').",
+            "lines": [352, 361],
+            "diff": [{ "op": "add", "path": "scheduledJobs", "value": "['start', 'expire']" }]
+          }
+        ],
+        "after": {
+          "label": "RoleAssignmentItem trả về",
+          "data": { "id": "assign-tuan", "isPrimary": false, "status": "upcoming" }
+        }
+      }
+    },
+    {
+      "id": "ra-svc-update",
+      "lane": "backend-core",
+      "col": 1,
+      "row": 0,
+      "title": "Chỉnh quyền riêng & Đổi thời hạn tạm",
+      "symbol": "RoleAssignmentService.updateRoleAssignment",
+      "kind": "service",
+      "summary": "Nếu đổi startsAt/expiresAt thì kiểm tra R5 (chỉ vai trò tạm, chặn vai trò chính) + assertValidPeriod rồi đặt lại job BullMQ. Nếu truyền permissions thì tính lại cờ custom qua buildAssignmentPermissions() và báo đổi quyền realtime.",
+      "miniIO": { "in": "UpdateRoleAssignmentDto", "out": "Updated + Re-scheduled" },
+      "codeRef": {
+        "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts",
+        "startLine": 227,
+        "endLine": 270,
+        "anchor": "public async updateRoleAssignment("
+      },
+      "dataFlow": {
+        "before": { "label": "Chỉnh riêng quyền cho Lan", "data": { "assignmentId": "assign-lan", "permissions": { "chat": { "view": true, "reply": true } } } },
+        "steps": [
+          {
+            "title": "Áp R5 nếu đổi thời hạn; buildAssignmentPermissions nếu đổi quyền",
+            "detail": "Đổi quyền sẽ đánh dấu ô nào khác vai trò gốc là custom: true, ô giống vai trò gốc là custom: false.",
+            "lines": [238, 260],
+            "diff": [{ "op": "change", "path": "lan.chat.reply", "from": "{ allowed: false, custom: false }", "to": "{ allowed: true, custom: true }" }]
+          },
+          {
+            "title": "Lưu DB, đặt lại lịch BullMQ (nếu đổi hạn) & báo realtime",
+            "detail": "Gọi permissionQueue.schedule nếu isPeriodChanged, và luôn gọi notifyAssignmentChanged.",
+            "lines": [262, 267],
+            "diff": [{ "op": "add", "path": "realtimeNotified", "value": "Lan + ws:Nhà trọ A" }]
+          }
+        ],
+        "after": { "label": "Assignment đã lưu với cờ custom chính xác", "data": { "id": "assign-lan", "customCount": 2 } }
+      }
+    },
+    {
+      "id": "build-assign-perm",
+      "lane": "backend-core",
+      "col": 2,
+      "row": 0,
+      "title": "Tạo snapshot { allowed, custom } so với vai trò gốc",
+      "symbol": "buildAssignmentPermissions",
+      "kind": "helper",
+      "summary": "Dùng chung cho 3 chỗ: gán mới (selected = role → toàn bộ custom: false), chỉnh quyền riêng (custom = allowed !== roleAllowed), và Khôi phục về vai trò gốc (bỏ qua selected → toàn bộ custom: false).",
+      "miniIO": { "in": "rolePerms + selected", "out": "AssignmentPermissions" },
+      "codeRef": {
+        "file": "_backend/src/utils/permission.ts",
+        "startLine": 67,
+        "endLine": 79,
+        "anchor": "export function buildAssignmentPermissions("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "So sánh lựa chọn của Hùng với vai trò 'Quản lý phòng'",
+          "data": { "role.chat.reply": false, "selected.chat.reply": true }
+        },
+        "steps": [
+          {
+            "title": "Chuẩn hoá selected rồi tính custom = allowed !== roleAllowed",
+            "detail": "Nếu chọn bật chat.reply thì normalize() cũng bật chat.view → cả 2 ô khác vai trò gốc nên đều mang custom: true.",
+            "lines": [71, 77],
+            "diff": [
+              { "op": "add", "path": "chat.view", "value": "{ allowed: true, custom: true }" },
+              { "op": "add", "path": "chat.reply", "value": "{ allowed: true, custom: true }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "JSONB lưu vào role_assignments.permissions",
+          "data": { "chat": { "view": { "allowed": true, "custom": true }, "reply": { "allowed": true, "custom": true } } }
+        }
+      }
+    },
+    {
+      "id": "ra-svc-revoke-reset",
+      "lane": "backend-core",
+      "col": 3,
+      "row": 0,
+      "title": "Thu hồi vai trò tạm & Khôi phục về vai trò gốc",
+      "symbol": "RoleAssignmentService.revokeRoleAssignment / resetRoleAssignment",
+      "kind": "service",
+      "summary": "revokeRoleAssignment chặn thu hồi vai trò chính (isPrimary → 400), xoá mềm bản ghi, huỷ job BullMQ và báo realtime. resetRoleAssignment ghi đè lại snapshot từ role.permissions (xoá sạch mọi custom: true).",
+      "miniIO": { "in": "assignmentId", "out": "Revoked / Reset" },
+      "codeRef": {
+        "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts",
+        "startLine": 366,
+        "endLine": 404,
+        "anchor": "public async revokeRoleAssignment("
+      },
+      "dataFlow": {
+        "before": { "label": "Thu hồi assign-tuan hoặc Reset assign-lan", "data": { "isPrimary": false, "id": "assign-tuan" } },
+        "steps": [
+          {
+            "title": "Thu hồi: chặn isPrimary → softRemove → cancel queue → notify",
+            "detail": "Vai trò chính chỉ được đổi/gỡ qua form nhân sự; vai trò tạm bị xoá mềm và huỷ toàn bộ delayed job start/expire.",
+            "lines": [376, 384],
+            "diff": [
+              { "op": "remove", "path": "role_assignments[assign-tuan]", "value": "deletedAt = NOW()" },
+              { "op": "remove", "path": "bullmq", "value": "cancel([assign-tuan])" }
+            ]
+          },
+          {
+            "title": "Khôi phục: gọi buildAssignmentPermissions(assignment.role.permissions)",
+            "detail": "Reset toàn bộ quyền riêng của Lan về khớp 100% với vai trò gốc và xóa cache quyền ngay.",
+            "lines": [395, 401],
+            "diff": [{ "op": "change", "path": "lan.chat.reply", "from": "{ allowed: true, custom: true }", "to": "{ allowed: false, custom: false }" }]
+          }
+        ],
+        "after": { "label": "Hoàn tất thu hồi / khôi phục", "data": { "synced": true } }
+      }
+    },
+    {
+      "id": "perm-queue-schedule",
+      "lane": "async",
+      "col": 0,
+      "row": 0,
+      "title": "Đặt / Huỷ lịch BullMQ theo giờ bắt đầu & hết hạn",
+      "symbol": "PermissionQueue.schedule / cancel",
+      "kind": "queue",
+      "summary": "Xoá job cũ rồi đặt lại tối đa 2 delayed job (start & expire) với custom jobId `assignment-{id}-{kind}` và buffer trễ +1000ms để khi Worker chạy, câu SQL thời gian chắc chắn đã chuyển trạng thái.",
+      "miniIO": { "in": "startsAt + expiresAt", "out": "BullMQ delayed jobs" },
+      "codeRef": {
+        "file": "_backend/src/queues/permission/permissionQueue.ts",
+        "startLine": 37,
+        "endLine": 79,
+        "anchor": "public async schedule("
+      },
+      "dataFlow": {
+        "before": { "label": "Lịch của assign-tuan", "data": { "id": "assign-tuan", "startsAt": "2027-01-02T00:00:00", "expiresAt": "2027-01-05T23:59:59" } },
+        "steps": [
+          {
+            "title": "Gỡ job cũ và đặt lại 2 mốc START / EXPIRE (+1s buffer)",
+            "detail": "Mốc nào đã qua (<= now) thì bỏ qua. Lỗi Redis chỉ log warn — quyền vẫn luôn đúng nhờ TTL cache động ở PermissionService.",
+            "lines": [41, 67],
+            "diff": [
+              { "op": "add", "path": "job1", "value": "assignment-assign-tuan-start" },
+              { "op": "add", "path": "job2", "value": "assignment-assign-tuan-expire" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "BullMQ đã hẹn giờ tự động",
+          "data": { "queue": "permission-queue", "jobs": ["start", "expire"] },
+          "sideEffects": ["Khi đến giờ, PermissionWorker kích hoạt luồng trong 'Setup Permission' để xóa cache + đá socket"]
+        }
+      }
+    },
+    {
+      "id": "ra-notify",
+      "lane": "async",
+      "col": 2,
+      "row": 0,
+      "title": "Xoá cache quyền + Báo Realtime 2 phía",
+      "symbol": "RoleAssignmentService.notifyAssignmentChanged",
+      "kind": "realtime",
+      "summary": "Gọi RealtimeService.notifyPermissionChanged([userId]) để xoá cache perm:{userId}, phát thin event PERMISSION và chạy syncRooms(); đồng thời phát ROLE UPDATED tới phòng ws:{workspaceId} để màn chủ trọ tự cập nhật.",
+      "miniIO": { "in": "assignment + wsId", "out": "PERMISSION + ROLE events" },
+      "codeRef": {
+        "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts",
+        "startLine": 84,
+        "endLine": 96,
+        "anchor": "private async notifyAssignmentChanged("
+      },
+      "dataFlow": {
+        "before": { "label": "Sau khi commit DB thành công", "data": { "userId": "tuan-id", "roleId": "role-01", "workspaceId": "aa00...000a" } },
+        "steps": [
+          {
+            "title": "Đồng bộ máy nhân sự & máy chủ trọ song song",
+            "detail": "Máy Tuấn tự tải lại PermissionCubit & join/leave phòng Socket; tab StaffRoleTab trên máy Hùng tự refresh sau 500ms.",
+            "lines": [88, 95],
+            "diff": [
+              { "op": "add", "path": "userEvent", "value": "user:tuan-id ← permission / updated" },
+              { "op": "add", "path": "wsEvent", "value": "ws:aa00...000a ← role / updated" }
+            ]
+          }
+        ],
+        "after": { "label": "Cả 2 phía đều thấy quyền mới tức thì", "data": { "synced": true } }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-sheet-routes",
+      "from": "assign-sheet",
+      "to": "ra-routes",
+      "label": "POST / PUT assignment",
+      "kind": "http",
+      "ref": {
+        "mechanism": "http",
+        "callSite": { "file": "lib/features/role/presentation/widgets/assign_role_sheet.dart", "line": 173, "anchor": "_repository.assignTemporary(" },
+        "target": { "file": "_backend/src/modules/roleAssignment/roleAssignmentRoutes.ts", "line": 25, "anchor": "this.router.post(" }
+      }
+    },
+    {
+      "id": "e-custom-routes",
+      "from": "assign-perm-ui",
+      "to": "ra-routes",
+      "label": "PUT permissions",
+      "kind": "http",
+      "ref": {
+        "mechanism": "http",
+        "callSite": { "file": "lib/features/role/presentation/screens/assignment_permission_screen.dart", "line": 83, "anchor": "_repository.updatePermissions(" },
+        "target": { "file": "_backend/src/modules/roleAssignment/roleAssignmentRoutes.ts", "line": 30, "anchor": "this.router.put(" }
+      }
+    },
+    {
+      "id": "e-bloc-routes",
+      "from": "staff-role-bloc",
+      "to": "ra-routes",
+      "label": "POST /reset | DELETE",
+      "kind": "http",
+      "ref": {
+        "mechanism": "http",
+        "callSite": { "file": "lib/features/role/presentation/bloc/staff_role_bloc.dart", "line": 99, "anchor": "_repository.revoke(" },
+        "target": { "file": "_backend/src/modules/roleAssignment/roleAssignmentRoutes.ts", "line": 39, "anchor": "this.router.delete(" }
+      }
+    },
+    {
+      "id": "e-routes-ctrl",
+      "from": "ra-routes",
+      "to": "ra-controller",
+      "label": "owner + validate",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "route",
+        "callSite": { "file": "_backend/src/modules/roleAssignment/roleAssignmentRoutes.ts", "line": 28, "anchor": "this.roleAssignmentController.createRoleAssignment" },
+        "target": { "file": "_backend/src/modules/roleAssignment/roleAssignmentController.ts", "line": 120, "anchor": "public createRoleAssignment = async" }
+      }
+    },
+    {
+      "id": "e-ctrl-create",
+      "from": "ra-controller",
+      "to": "ra-svc-create",
+      "label": "createRoleAssignment()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/roleAssignment/roleAssignmentController.ts", "line": 130, "anchor": "this.roleAssignmentService.createRoleAssignment(" },
+        "target": { "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts", "line": 273, "anchor": "public async createRoleAssignment(" }
+      }
+    },
+    {
+      "id": "e-ctrl-update",
+      "from": "ra-controller",
+      "to": "ra-svc-update",
+      "label": "updateRoleAssignment()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/roleAssignment/roleAssignmentController.ts", "line": 88, "anchor": "this.roleAssignmentService.updateRoleAssignment(" },
+        "target": { "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts", "line": 227, "anchor": "public async updateRoleAssignment(" }
+      }
+    },
+    {
+      "id": "e-ctrl-revoke",
+      "from": "ra-controller",
+      "to": "ra-svc-revoke-reset",
+      "label": "revoke / reset()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/roleAssignment/roleAssignmentController.ts", "line": 149, "anchor": "this.roleAssignmentService.revokeRoleAssignment(" },
+        "target": { "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts", "line": 366, "anchor": "public async revokeRoleAssignment(" }
+      }
+    },
+    {
+      "id": "e-create-build",
+      "from": "ra-svc-create",
+      "to": "build-assign-perm",
+      "label": "buildAssignmentPermissions()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": { "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts", "line": 342, "anchor": "buildAssignmentPermissions(" },
+        "target": { "file": "_backend/src/utils/permission.ts", "line": 67, "anchor": "export function buildAssignmentPermissions(" }
+      }
+    },
+    {
+      "id": "e-update-build",
+      "from": "ra-svc-update",
+      "to": "build-assign-perm",
+      "label": "tính cờ custom",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": { "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts", "line": 255, "anchor": "buildAssignmentPermissions(" },
+        "target": { "file": "_backend/src/utils/permission.ts", "line": 67, "anchor": "export function buildAssignmentPermissions(" }
+      }
+    },
+    {
+      "id": "e-create-queue",
+      "from": "ra-svc-create",
+      "to": "perm-queue-schedule",
+      "label": "schedule(start, expire)",
+      "kind": "queue",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts", "line": 352, "anchor": "this.permissionQueue.schedule(" },
+        "target": { "file": "_backend/src/queues/permission/permissionQueue.ts", "line": 37, "anchor": "public async schedule(" }
+      }
+    },
+    {
+      "id": "e-create-notify",
+      "from": "ra-svc-create",
+      "to": "ra-notify",
+      "label": "notifyAssignmentChanged()",
+      "kind": "realtime",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": { "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts", "line": 353, "anchor": "this.notifyAssignmentChanged(" },
+        "target": { "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts", "line": 84, "anchor": "private async notifyAssignmentChanged(" }
+      }
+    },
+    {
+      "id": "e-revoke-queue",
+      "from": "ra-svc-revoke-reset",
+      "to": "perm-queue-schedule",
+      "label": "cancel([id])",
+      "kind": "queue",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/roleAssignment/roleAssignmentService.ts", "line": 382, "anchor": "this.permissionQueue.cancel(" },
+        "target": { "file": "_backend/src/queues/permission/permissionQueue.ts", "line": 73, "anchor": "public async cancel(" }
+      }
+    },
+    {
+      "id": "e-notify-bloc",
+      "from": "ra-notify",
+      "to": "staff-role-bloc",
+      "label": "Socket ROLE/PERM → 500ms refresh",
+      "kind": "realtime"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "assign-temp",
+      "title": "1. Gán vai trò tạm liên khu trọ & hẹn giờ BullMQ",
+      "description": "Hùng gán chéo Tuấn (nhân sự gốc Nhà trọ B) sang hỗ trợ Nhà trọ A trong 4 ngày, kiểm tra 6 luật R1–R6 và đặt lịch tự kích hoạt/hết hạn.",
+      "steps": [
+        { "nodeId": "assign-sheet", "narration": "Hùng chọn Nhà trọ A, vai trò 'Quản lý phòng', khung ngày 02/01 → 05/01 (00:00:00 → 23:59:59)." },
+        { "nodeId": "ra-routes", "viaEdge": "e-sheet-routes", "narration": "POST /workspaces/:wsId/role-assignments đi qua requireWorkspaceOwner + createRoleAssignmentSchema." },
+        { "nodeId": "ra-controller", "viaEdge": "e-routes-ctrl", "narration": "RoleAssignmentController gọi RoleAssignmentService.createRoleAssignment." },
+        { "nodeId": "ra-svc-create", "viaEdge": "e-ctrl-create", "narration": "Kiểm tra đủ 6 luật R1–R6 (Tuấn thuộc Nhà trọ B cùng chủ Hùng nên hợp lệ), dọn bản ghi hết hạn cũ nếu có." },
+        { "nodeId": "build-assign-perm", "viaEdge": "e-create-build", "narration": "Tạo snapshot permissions copy từ vai trò gốc với toàn bộ cờ custom = false." },
+        { "nodeId": "perm-queue-schedule", "viaEdge": "e-create-queue", "narration": "Đặt 2 delayed job START & EXPIRE trong permission-queue (+1s buffer)." },
+        { "nodeId": "ra-notify", "viaEdge": "e-create-notify", "narration": "Xóa cache quyền Tuấn, gửi thông báo 'roleAssignment.assigned' và phát socket ROLE UPDATED." },
+        { "nodeId": "staff-role-bloc", "viaEdge": "e-notify-bloc", "narration": "Tab 'Vai trò & quyền' tự làm mới sau 500ms hiển thị vai trò tạm của Tuấn." }
+      ]
+    },
+    {
+      "id": "customize-and-reset",
+      "title": "2. Chỉnh quyền riêng (custom: true) & Khôi phục",
+      "description": "Hùng cấp riêng quyền chat.reply cho Lan mà không sửa vai trò gốc; sau đó có thể bấm Khôi phục để đưa toàn bộ về theo vai trò.",
+      "steps": [
+        { "nodeId": "assign-perm-ui", "narration": "Hùng mở màn chỉnh quyền riêng của Lan, bật chat.reply (UI gắn badge 'Tùy chỉnh') và bấm Lưu." },
+        { "nodeId": "ra-routes", "viaEdge": "e-custom-routes", "narration": "PUT /workspaces/:wsId/role-assignments/:id qua chốt chủ trọ & validate." },
+        { "nodeId": "ra-svc-update", "viaEdge": "e-ctrl-update", "narration": "RoleAssignmentService.updateRoleAssignment gọi buildAssignmentPermissions để đánh dấu ô khác vai trò là custom: true." },
+        { "nodeId": "build-assign-perm", "viaEdge": "e-update-build", "narration": "chat.view và chat.reply được lưu { allowed: true, custom: true } → sau này sửa vai trò gốc sẽ không đè mất 2 ô này." },
+        { "nodeId": "ra-notify", "narration": "Xóa cache perm:{lanId}, phát thin event PERMISSION và đồng bộ phòng ws:Nhà trọ A:chat cho máy Lan." },
+        { "nodeId": "staff-role-bloc", "narration": "Khi Hùng bấm 'Khôi phục về vai trò', StaffRoleBloc gọi POST /:id/reset → resetRoleAssignment copy sạch lại từ role.permissions (custom: false)." }
+      ]
+    },
+    {
+      "id": "revoke-temp",
+      "title": "3. Thu hồi vai trò tạm sớm trước hạn",
+      "description": "Hùng thu hồi vai trò tạm của Tuấn trước ngày 05/01 → xoá mềm, huỷ job BullMQ và tước quyền realtime ngay lập tức.",
+      "steps": [
+        { "nodeId": "staff-role-bloc", "narration": "Hùng bấm Thu hồi vai trò tạm của Tuấn trên tab 'Vai trò & quyền'." },
+        { "nodeId": "ra-routes", "viaEdge": "e-bloc-routes", "narration": "DELETE /workspaces/:wsId/role-assignments/:id đi qua requireWorkspaceOwner." },
+        { "nodeId": "ra-svc-revoke-reset", "viaEdge": "e-ctrl-revoke", "narration": "Kiểm tra không phải vai trò chính (isPrimary=false), softRemove bản ghi assignment." },
+        { "nodeId": "perm-queue-schedule", "viaEdge": "e-revoke-queue", "narration": "Huỷ ngay 2 delayed job start/expire của assignment này trong BullMQ." },
+        { "nodeId": "ra-notify", "narration": "Xóa cache quyền Tuấn, phát PERMISSION + syncRooms() để máy Tuấn mất quyền tại Nhà trọ A ngay lập tức." }
+      ]
+    }
+  ]
+}

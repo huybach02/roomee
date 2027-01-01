@@ -1,0 +1,737 @@
+{
+  "version": "1.0",
+  "id": "listing-discovery",
+  "category": "feature",
+  "title": "Listing Discovery: Khám phá, Lọc tìm phòng & Nối thẳng sang Chat",
+  "subtitle": "Luồng tìm kiếm tin đăng công khai phía khách thuê từ HomeFeedView / HomeFeedBloc qua HomeListingRoutes, bộ lọc hiển thị công khai SQL (applyVisibleCondition) tới màn Chi tiết tin đăng kết nối trực tiếp ConversationBloc",
+  "module": "listing",
+  "cast": [
+    { "id": "toan", "name": "Toàn (Khách thuê)", "role": "Người đang tìm phòng trọ tại TP.HCM — lọc giá ≤ 4tr, 'Ở ngay', xem chi tiết P.101 và bấm Nhắn tin", "theme": "sender" },
+    { "id": "hung", "name": "Hùng (Chủ trọ A)", "role": "Chủ Nhà trọ A — sở hữu tin đăng P.101 (3.5tr/tháng, 25m², phòng AVAILABLE) hiển thị trên Trang chủ", "theme": "receiver" }
+  ],
+  "lanes": [
+    { "id": "mobile-ui", "title": "1. Mobile UI", "subtitle": "HomeFeedView & HomeListingDetailScreen", "theme": "sender" },
+    { "id": "mobile-bloc", "title": "2. Mobile BLoC & Repo", "subtitle": "HomeFeedBloc & HomeListingRepository", "theme": "sender" },
+    { "id": "backend-entry", "title": "3. Backend Entry", "subtitle": "HomeListingRoutes & HomeListingController", "theme": "server" },
+    { "id": "backend-core", "title": "4. Backend Core & SQL", "subtitle": "HomeListingService & ListingRepository", "theme": "server" },
+    { "id": "chat-handoff", "title": "5. Liên hệ & Chat", "subtitle": "ListingDetailView & ConversationBloc", "theme": "receiver" }
+  ],
+  "nodes": [
+    {
+      "id": "home-ui-filter",
+      "lane": "mobile-ui",
+      "col": 0,
+      "row": 0,
+      "title": "Khởi tạo Feed, Tìm kiếm & Bộ lọc",
+      "symbol": "HomeFeedView.initState / _onSearchChanged / _applyDrawerFilters",
+      "kind": "ui",
+      "summary": "Khi mở tab Trang chủ, HomeFeedView lấy tỉnh/thành mặc định từ AuthBloc phát HomeFeedStarted. Ô tìm kiếm debounce 400ms, các chip nhanh (Loại hình, Ở ngay), bảng chọn Quận/Phường và AppFilterDrawer đều gom gọn vào HomeFeedFilters rồi bắn HomeFeedFilterChanged.",
+      "analogy": "Vừa mở ứng dụng là tự chọn sẵn thành phố Toàn đang ở; Toàn gõ từ khoá hay kéo bộ lọc giá/diện tích thì đợi gõ xong 0.4 giây mới gửi tìm kiếm.",
+      "miniIO": { "in": "User province + Filters", "out": "HomeFeedStarted / FilterChanged" },
+      "configItems": [
+        { "key": "searchDebounce", "default": "400ms", "desc": "Trì hoãn gọi API tìm kiếm khi khách gõ từng ký tự." },
+        { "key": "scrollLoadMoreThreshold", "default": "200px", "desc": "Cuộn cách đáy danh sách ≤ 200px tự bắn HomeFeedLoadMoreRequested." },
+        { "key": "viewModeStorageKey", "default": "'home_listing_view_mode'", "desc": "Lưu chế độ xem thẻ dọc/ngang vào FlutterSecureStorage." }
+      ],
+      "codeRef": {
+        "file": "lib/features/home/presentation/widgets/home_feed_view.dart",
+        "startLine": 51,
+        "endLine": 124,
+        "anchor": "void initState()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn mở tab Trang chủ & lọc tìm phòng ở TP.HCM",
+          "data": { "userProvince": "TP. Hồ Chí Minh (id=79)", "searchText": "ban công", "maxPrice": 4000000, "availableNow": true }
+        },
+        "steps": [
+          {
+            "title": "Khởi tạo BLoC theo tỉnh mặc định của người dùng",
+            "detail": "Đọc user.province từ AuthBloc và bắn HomeFeedStarted(provinceId: 79).",
+            "lines": [53, 62],
+            "diff": [
+              { "op": "add", "path": "filters.provinceId", "value": 79 }
+            ]
+          },
+          {
+            "title": "Debounce tìm kiếm 400ms & gom bộ lọc gửi sang BLoC",
+            "detail": "Huỷ Timer cũ nếu Toàn đang gõ tiếp; giữ đồng bộ _searchController với các bộ lọc từ chip/drawer qua _withCurrentSearch().",
+            "lines": [109, 123],
+            "diff": [
+              { "op": "add", "path": "filters.search", "value": "ban công" },
+              { "op": "add", "path": "blocEvent", "value": "HomeFeedFilterChanged" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Bộ lọc đã đẩy vào HomeFeedBloc",
+          "data": { "provinceId": 79, "search": "ban công", "maxPrice": 4000000, "availableNow": true, "sort": "price_asc" }
+        }
+      }
+    },
+    {
+      "id": "home-ui-card-tap",
+      "lane": "mobile-ui",
+      "col": 2,
+      "row": 0,
+      "title": "Bấm thẻ tin → Tải màn Chi tiết tin đăng",
+      "symbol": "HomeListingDetailScreen._load",
+      "kind": "ui",
+      "summary": "Từ danh sách feed, Toàn chạm vào thẻ P.101 → GoRouter mở HomeListingDetailScreen kèm listingId. Màn hình gọi ngay _repository.getFeedListingDetail(listingId) để lấy dữ liệu sống mới nhất (album ảnh, tiện nghi phòng, phí dịch vụ đang bật, thông tin liên hệ Nhà trọ A).",
+      "miniIO": { "in": "listingId = lst-p101", "out": "ListingDetailModel" },
+      "codeRef": {
+        "file": "lib/features/home/presentation/screens/home_listing_detail_screen.dart",
+        "startLine": 48,
+        "endLine": 67,
+        "anchor": "Future<void> _load() async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn bấm vào thẻ P.101 trên HomeFeedView",
+          "data": { "route": "AppRoutes.listingDetail", "listingId": "lst-p101" }
+        },
+        "steps": [
+          {
+            "title": "Gọi API lấy chi tiết đầy đủ của tin đăng công khai",
+            "detail": "Đặt _isLoading = true; nếu tin vừa bị chủ trọ ẩn hoặc xoá, bắt ApiException (404) để hiện màn trạng thái lỗi kèm nút Thử lại.",
+            "lines": [49, 66],
+            "diff": [
+              { "op": "add", "path": "_detail", "value": "ListingDetailModel(P.101, 2 ảnh, 4 tiện ích, 3 phí dịch vụ)" },
+              { "op": "change", "path": "_isLoading", "from": true, "to": false }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Hiển thị giao diện dùng chung ListingDetailView",
+          "data": { "title": "Phòng trọ 25m² có ban công - P.101", "rentPrice": 3500000, "contactPhone": "0901234567" }
+        }
+      }
+    },
+    {
+      "id": "home-bloc-feed",
+      "lane": "mobile-bloc",
+      "col": 0,
+      "row": 0,
+      "title": "Ghép Query, Chống Race & Phân trang chống trùng",
+      "symbol": "HomeFeedBloc._buildQuery / _loadFirstPage / _onLoadMoreRequested",
+      "kind": "bloc",
+      "summary": "Chuyển đổi HomeFeedFilters + sort thành queryParameters gửi lên server. Dùng biến đếm _requestId tăng dần để huỷ kết quả trả về muộn của request cũ khi Toàn đổi bộ lọc nhanh, và lọc trùng id khi cuộn tải thêm trang (LoadMore).",
+      "analogy": "Đánh số phiếu thứ tự cho mỗi lần tìm kiếm — nếu phiếu #1 về chậm hơn phiếu #2 thì vứt phiếu #1 để màn hình không nhảy ngược kết quả cũ.",
+      "miniIO": { "in": "HomeFeedState", "out": "QueryParams -> State.items[]" },
+      "codeRef": {
+        "file": "lib/features/home/presentation/bloc/home_feed_bloc.dart",
+        "startLine": 56,
+        "endLine": 184,
+        "anchor": "Map<String, dynamic> _buildQuery("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "State hiện tại của HomeFeedBloc",
+          "data": {
+            "filters": { "provinceId": 79, "maxPrice": 4000000, "availableNow": true, "search": "ban công" },
+            "sort": "price_asc",
+            "page": 1,
+            "_requestId": 2
+          }
+        },
+        "steps": [
+          {
+            "title": "Chỉ đính kèm các tham số lọc đang bật vào query map",
+            "detail": "_buildQuery lược bỏ toàn bộ field null/rỗng để URL gọn sạch, luôn gửi page, limit và sort.",
+            "lines": [56, 84],
+            "diff": [
+              { "op": "add", "path": "query", "value": "{ page: 1, limit: 20, sort: 'price_asc', provinceId: 79, maxPrice: 4000000, availableNow: true, search: 'ban công' }" }
+            ]
+          },
+          {
+            "title": "Tải trang 1 với _requestId chống race condition",
+            "detail": "Tăng ++_requestId trước khi await; sau khi nhận pagination, nếu requestId != _requestId thì bỏ qua không emit.",
+            "lines": [114, 135],
+            "diff": [
+              { "op": "change", "path": "_requestId", "from": 2, "to": 3 },
+              { "op": "add", "path": "state.items", "value": "[HomeListingModel(lst-p101), ...]" }
+            ]
+          },
+          {
+            "title": "Cuộn tải thêm trang (LoadMore) & khử trùng theo id",
+            "detail": "Nếu giữa 2 trang có chủ trọ vừa đẩy tin làm dịch offset, existingIds loại bỏ item đã xuất hiện để ListView không hiện trùng.",
+            "lines": [147, 175],
+            "diff": [
+              { "op": "add", "path": "state.items", "value": "[...oldItems, ...dedupedNextItems]" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "HomeFeedState cập nhật danh sách phòng khớp tiêu chí",
+          "data": { "total": 12, "page": 1, "totalPages": 1, "itemsCount": 12 }
+        }
+      }
+    },
+    {
+      "id": "home-repo",
+      "lane": "mobile-bloc",
+      "col": 1,
+      "row": 0,
+      "title": "RemoteDataSource gọi API /listings",
+      "symbol": "HomeListingRemoteDataSource.getFeedListings / getFeedListingDetail",
+      "kind": "api",
+      "summary": "Gửi HTTP GET /api/v1/listings (danh sách phân trang) hoặc GET /api/v1/listings/:id (chi tiết tin) qua Dio BaseService kèm Bearer JWT và parse thành PaginationModel<HomeListingModel> hoặc ListingDetailModel.",
+      "miniIO": { "in": "queryParams / id", "out": "ApiResponse<Feed | Detail>" },
+      "codeRef": {
+        "file": "lib/features/home/data/home_listing_remote_datasource.dart",
+        "startLine": 8,
+        "endLine": 28,
+        "anchor": "Future<ApiResponse<PaginationModel<HomeListingModel>>> getFeedListings("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Yêu cầu từ HomeFeedBloc hoặc HomeListingDetailScreen",
+          "data": { "endpoint": "GET /listings hoặc GET /listings/lst-p101" }
+        },
+        "steps": [
+          {
+            "title": "Gọi endpoint công khai /listings và deserialize model",
+            "detail": "getDataAll parse PaginationModel<HomeListingModel>; getDataById parse ListingDetailModel.",
+            "lines": [11, 27],
+            "diff": [
+              { "op": "add", "path": "httpRequest", "value": "GET /api/v1/listings?... | /api/v1/listings/lst-p101" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Model đã parse trả về tầng BLoC / Screen",
+          "data": { "status": "success", "parsed": true }
+        }
+      }
+    },
+    {
+      "id": "home-routes",
+      "lane": "backend-entry",
+      "col": 0,
+      "row": 0,
+      "title": "Chốt xác thực JWT cho Feed công khai",
+      "symbol": "HomeListingRoutes.initializeRoutes",
+      "kind": "middleware",
+      "summary": "Mount tại /api/v1/listings (routes.ts:33). Mọi tài khoản đã đăng nhập (Tenant, Staff, Landlord, Admin) đều qua được authMiddleware để tìm phòng và xem chi tiết mà không cần thuộc workspace nào.",
+      "miniIO": { "in": "HTTP + Bearer JWT", "out": "req.user verified" },
+      "codeRef": {
+        "file": "_backend/src/modules/homeListing/homeListingRoutes.ts",
+        "startLine": 15,
+        "endLine": 20,
+        "anchor": "this.router.use(authMiddleware)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request từ ứng dụng Toàn",
+          "data": { "Authorization": "Bearer <toan-jwt>", "path": "/api/v1/listings" }
+        },
+        "steps": [
+          {
+            "title": "Xác thực JWT & định tuyến sang HomeListingController",
+            "detail": "GET / → getFeedListings; GET /:id → getFeedListingDetail.",
+            "lines": [16, 19],
+            "diff": [
+              { "op": "add", "path": "req.user.role", "value": "tenant" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Request hợp lệ vào Controller",
+          "data": { "authenticated": true, "user": "toan-id" }
+        }
+      }
+    },
+    {
+      "id": "home-controller",
+      "lane": "backend-entry",
+      "col": 1,
+      "row": 0,
+      "title": "Validate Query / Param Zod & gọi Service",
+      "symbol": "HomeListingController.getFeedListings / getFeedListingDetail",
+      "kind": "controller",
+      "summary": "Dùng homeListingQuerySchema.safeParse(req.query) ép kiểu số/boolean (availableNow), đặt mặc định sort = 'newest' và kiểm tra UUID id cho chi tiết. Sai định dạng trả ngay 400 kèm danh sách field lỗi.",
+      "miniIO": { "in": "req.query / req.params", "out": "HomeListingQueryDto / id" },
+      "configItems": [
+        { "key": "sort", "default": "newest", "desc": "4 chế độ sắp xếp: newest (pushedAt DESC), price_asc, price_desc, area_desc." },
+        { "key": "minOccupants", "default": "1..20", "desc": "Số người ở tối đa tối thiểu yêu cầu." },
+        { "key": "LISTING_PRICE_MAX", "default": "1_000_000_000", "desc": "Giới hạn trần của minPrice / maxPrice." },
+        { "key": "DEFAULT_PAGE_LIMIT", "default": "20", "desc": "Số tin đăng mặc định mỗi trang (tối đa 100)." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/homeListing/homeListingController.ts",
+        "startLine": 15,
+        "endLine": 63,
+        "anchor": "public getFeedListings = async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Query string thô từ URL",
+          "data": { "provinceId": "79", "maxPrice": "4000000", "availableNow": "true", "sort": "price_asc", "search": "ban công" }
+        },
+        "steps": [
+          {
+            "title": "safeParse & ép kiểu toàn bộ tham số lọc (Feed) hoặc UUID (Detail)",
+            "detail": "Ép '79' → 79, '4000000' → 4000000, 'true' → true; nếu parse lỗi trả 400 validation.failed.",
+            "lines": [20, 58],
+            "diff": [
+              { "op": "change", "path": "parsed.data.provinceId", "from": "\"79\"", "to": 79 },
+              { "op": "change", "path": "parsed.data.availableNow", "from": "\"true\"", "to": true }
+            ]
+          }
+        ],
+        "after": {
+          "label": "DTO chuẩn đi vào HomeListingService",
+          "data": { "provinceId": 79, "maxPrice": 4000000, "availableNow": true, "sort": "price_asc", "search": "ban công" }
+        }
+      }
+    },
+    {
+      "id": "repo-visible",
+      "lane": "backend-core",
+      "col": 0,
+      "row": 0,
+      "title": "Bộ lọc Hiển thị công khai (SQL Visibility Gate)",
+      "symbol": "ListingRepository.applyVisibleCondition / queryPublicFeed / findPublicById",
+      "kind": "db",
+      "summary": "Nguồn sự thật duy nhất quyết định tin nào được phép hiện cho khách thuê: tin phải PUBLISHED chưa xoá, khu trọ status = 1, phòng không INACTIVE, VÀ (phòng đang AVAILABLE HOẶC phòng OCCUPIED/MAINTENANCE có ngày availableFrom >= hôm nay giờ VN). Áp dụng đồng nhất cho cả Feed lẫn Detail.",
+      "analogy": "Cửa kiểm soát tự động: chủ trọ vừa tắt khu trọ hay đổi phòng sang ngưng dùng, hoặc ngày dự kiến trống đã trôi qua, tin tự động biến mất khỏi cả danh sách lẫn đường link trực tiếp.",
+      "miniIO": { "in": "today (VN)", "out": "Visible SelectQueryBuilder" },
+      "codeRef": {
+        "file": "_backend/src/repositories/listingRepository.ts",
+        "startLine": 50,
+        "endLine": 107,
+        "anchor": "public applyVisibleCondition("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Tập bảng listings JOIN room, workspace, province, ward",
+          "data": { "today": "2027-01-01" }
+        },
+        "steps": [
+          {
+            "title": "Lọc trạng thái sống của Listing, Workspace và Room",
+            "detail": "listing.status = 'published', workspace.status = 1, room.status != 'inactive' và toàn bộ deletedAt IS NULL.",
+            "lines": [54, 66],
+            "diff": [
+              { "op": "keep", "path": "where.active", "value": "published + ws active + room not inactive" }
+            ]
+          },
+          {
+            "title": "Chỉ giữ phòng trống ngay hoặc phòng sắp trống còn hạn",
+            "detail": "room.status = 'available' OR (room.status IN ('occupied','maintenance') AND listing.availableFrom >= :today).",
+            "lines": [67, 87],
+            "diff": [
+              { "op": "add", "path": "sqlGate", "value": "Phòng P.101 (AVAILABLE) → HỢP LỆ" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "QueryBuilder chỉ chứa tin đủ điều kiện công khai",
+          "data": { "eligible": "chỉ tin VISIBLE", "usedBy": ["queryPublicFeed", "findPublicById"] }
+        }
+      }
+    },
+    {
+      "id": "home-svc-feed",
+      "lane": "backend-core",
+      "col": 1,
+      "row": 0,
+      "title": "Lọc tìm kiếm, Sắp xếp & Batch ảnh Feed",
+      "symbol": "HomeListingService.getFeedListings",
+      "kind": "service",
+      "summary": "Khởi tạo từ queryPublicFeed(today), áp tìm kiếm trên tiêu đề tin / tên & địa chỉ khu trọ, áp 9 bộ lọc trong FEED_FILTER_SCHEMA, thêm điều kiện availableNow nếu bật, sắp xếp (NULLS LAST), phân trang rồi lấy ảnh theo lô bằng getImagesMap để tránh N+1 query.",
+      "miniIO": { "in": "HomeListingQueryDto", "out": "Paginated FeedListingItemDto[]" },
+      "codeRef": {
+        "file": "_backend/src/modules/homeListing/homeListingService.ts",
+        "startLine": 156,
+        "endLine": 209,
+        "anchor": "public async getFeedListings("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "HomeListingQueryDto từ Controller",
+          "data": { "provinceId": 79, "maxPrice": 4000000, "availableNow": true, "search": "ban công", "sort": "price_asc" }
+        },
+        "steps": [
+          {
+            "title": "Áp tìm kiếm & bộ lọc động + lọc 'Ở ngay'",
+            "detail": "Tìm ILIKE trên listing.title, workspace.name, workspace.address; nếu availableNow=true chỉ giữ room AVAILABLE hoặc availableFrom <= today.",
+            "lines": [163, 187],
+            "diff": [
+              { "op": "add", "path": "sql.filters", "value": "provinceId=79, rentPrice<=4tr, availableNow=true" }
+            ]
+          },
+          {
+            "title": "Sắp xếp, phân trang & batch-load ảnh bìa (tránh N+1)",
+            "detail": "applySort('price_asc') sắp rentPrice ASC, pushedAt DESC NULLS LAST; gọi imageService.getImagesMap 1 lần cho toàn bộ id trên trang rồi map sang FeedListingItemDto.",
+            "lines": [189, 208],
+            "diff": [
+              { "op": "add", "path": "data[0]", "value": "{ id: 'lst-p101', rentPrice: 3500000, coverImageUrl: '...', imageCount: 2 }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Trang kết quả Feed trả về Flutter",
+          "data": { "total": 12, "page": 1, "limit": 20, "firstItem": "lst-p101 (3.500.000đ, 25m²)" }
+        }
+      }
+    },
+    {
+      "id": "home-svc-detail",
+      "lane": "backend-core",
+      "col": 2,
+      "row": 0,
+      "title": "Tổng hợp Chi tiết tin sống (Phòng + Phí + Khu trọ)",
+      "symbol": "HomeListingService.getFeedListingDetail",
+      "kind": "service",
+      "summary": "Gọi findPublicById(id, today) kiểm tra lại điều kiện hiển thị (trả 404 nếu tin vừa bị ẩn/xoá). Tải song song album ảnh tin đăng và danh sách tiện nghi phòng, sau đó dùng chung buildListingDetailDto để ghép thêm phí dịch vụ đang hoạt động và thông tin liên hệ khu trọ.",
+      "miniIO": { "in": "listingId", "out": "ListingDetailDto / 404" },
+      "codeRef": {
+        "file": "_backend/src/modules/homeListing/homeListingService.ts",
+        "startLine": 211,
+        "endLine": 236,
+        "anchor": "public async getFeedListingDetail("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn mở chi tiết tin lst-p101",
+          "data": { "id": "lst-p101", "today": "2027-01-01" }
+        },
+        "steps": [
+          {
+            "title": "Xác minh tin còn hiển thị công khai (404 nếu không)",
+            "detail": "findPublicById tái sử dụng nguyên applyVisibleCondition nên không thể xem lén tin nháp hoặc tin đã ẩn qua ID.",
+            "lines": [212, 216],
+            "diff": [
+              { "op": "keep", "path": "listing", "value": "lst-p101 (VISIBLE)" }
+            ]
+          },
+          {
+            "title": "Hydrate song song ảnh, tiện nghi, phí dịch vụ & khu trọ",
+            "detail": "Promise.all tải ảnh + roomAmenities, rồi buildListingDetailDto nạp thêm ảnh khu trọ và các serviceFees có isActive = true.",
+            "lines": [218, 235],
+            "diff": [
+              { "op": "add", "path": "detail.room.amenities", "value": "[WiFi, Điều hòa, Ban công]" },
+              { "op": "add", "path": "detail.serviceFees", "value": "[Điện 3.800đ/kWh, Nước 15.000đ/m³]" },
+              { "op": "add", "path": "detail.workspace.contactPhone", "value": "0901234567" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "ListingDetailDto đầy đủ trả về màn Chi tiết",
+          "data": { "title": "Phòng trọ 25m² có ban công - P.101", "rentPrice": 3500000, "imagesCount": 2, "workspaceName": "Nhà trọ A" }
+        }
+      }
+    },
+    {
+      "id": "detail-contact-bar",
+      "lane": "chat-handoff",
+      "col": 1,
+      "row": 0,
+      "title": "Thanh liên hệ Gọi / Zalo / Nhắn tin",
+      "symbol": "HomeListingDetailScreen._handleCall / _handleZalo / _handleMessage",
+      "kind": "ui",
+      "summary": "Thanh liên hệ cố định dưới đáy ListingDetailView cung cấp 3 kênh: Gọi điện (tel:), mở Zalo (https://zalo.me/<sđt>) và Nhắn tin trong app — bấm Nhắn tin sẽ đẩy sang AppRoutes.conversation kèm extra { listingId }.",
+      "miniIO": { "in": "Tap Gọi / Zalo / Nhắn tin", "out": "Dialer / Zalo / Push Chat" },
+      "codeRef": {
+        "file": "lib/features/home/presentation/screens/home_listing_detail_screen.dart",
+        "startLine": 83,
+        "endLine": 129,
+        "anchor": "void _handleMessage()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Toàn xem xong chi tiết P.101 và bấm nút 'Nhắn tin'",
+          "data": { "listingId": "lst-p101", "contactPhone": "0901234567", "contactZalo": "0901234567" }
+        },
+        "steps": [
+          {
+            "title": "Hỗ trợ mở ứng dụng Gọi điện / Zalo hoặc điều hướng sang Chat",
+            "detail": "_handleCall mở tel:; _handleZalo lọc ký tự số mở zalo.me; _handleMessage gọi context.push(AppRoutes.conversation, extra: {'listingId': widget.listingId}).",
+            "lines": [83, 112],
+            "diff": [
+              { "op": "add", "path": "navigation.route", "value": "AppRoutes.conversation" },
+              { "op": "add", "path": "navigation.extra", "value": "{ listingId: 'lst-p101' }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Chuyển ngữ cảnh sang màn hình Chat",
+          "data": { "targetScreen": "ConversationScreen", "listingId": "lst-p101" }
+        }
+      }
+    },
+    {
+      "id": "chat-from-listing",
+      "lane": "chat-handoff",
+      "col": 2,
+      "row": 0,
+      "title": "Mở hội thoại gắn sẵn thẻ Tin đăng P.101",
+      "symbol": "ConversationBloc._onLoad",
+      "kind": "receiver",
+      "summary": "ConversationBloc khởi tạo với _listingId = 'lst-p101', gọi GET /chat/listings/:listingId/context để tìm cuộc trò chuyện sẵn có giữa Toàn với Nhà trọ A (nếu có) và đính kèm sẵn thẻ tin đăng (attachedListing) lên khung soạn để Toàn hỏi phòng chỉ bằng 1 chạm.",
+      "analogy": "Bước vào quầy lễ tân Nhà trọ A trên tay cầm sẵn tờ rơi phòng P.101 — nhân sự biết ngay Toàn đang hỏi phòng nào mà không cần giải thích lại.",
+      "miniIO": { "in": "_listingId = lst-p101", "out": "Conversation + Attached ListingCard" },
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+        "startLine": 261,
+        "endLine": 312,
+        "anchor": "final listingId = _listingId;"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "ConversationBloc khởi tạo từ nút Nhắn tin trên tin đăng",
+          "data": { "conversationId": null, "_listingId": "lst-p101" }
+        },
+        "steps": [
+          {
+            "title": "Lấy ngữ cảnh cuộc trò chuyện & thẻ tin đăng từ Backend Chat",
+            "detail": "Gọi _repository.getListingContext('lst-p101') trả về workspace (Nhà trọ A), conversation (nếu từng chat) và listingCard nếu cần đính kèm.",
+            "lines": [277, 283],
+            "diff": [
+              { "op": "add", "path": "workspace", "value": "Nhà trọ A" },
+              { "op": "add", "path": "attachedListing", "value": "ListingCardModel(lst-p101, 3.5tr)" }
+            ]
+          },
+          {
+            "title": "Nạp lịch sử tin nhắn (nếu đã có hội thoại) & sẵn sàng gửi tin",
+            "detail": "Nếu conversationId != null thì tải tin nhắn cũ; nếu chưa từng chat thì mở khung chat mới với thẻ P.101 gắn sẵn (nối tiếp sang luồng chat-send).",
+            "lines": [290, 308],
+            "diff": [
+              { "op": "change", "path": "state.status", "from": "loading", "to": "loaded" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Khung chat sẵn sàng cho Toàn gửi câu hỏi đầu tiên",
+          "data": { "workspace": "Nhà trọ A", "attachedListing": "P.101 - 3.500.000đ", "nextFlow": "chat-send" }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-ui-bloc",
+      "from": "home-ui-filter",
+      "to": "home-bloc-feed",
+      "label": "add(Started / FilterChanged)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": { "file": "lib/features/home/presentation/widgets/home_feed_view.dart", "line": 110, "anchor": "_bloc.add(HomeFeedFilterChanged(filters));" },
+        "target": { "file": "lib/features/home/presentation/bloc/home_feed_bloc.dart", "line": 186, "anchor": "Future<void> _onFilterChanged(" },
+        "bindings": [
+          { "arg": "filters", "param": "event.filters", "sample": "{ provinceId: 79, maxPrice: 4000000, availableNow: true, search: 'ban công' }" }
+        ]
+      }
+    },
+    {
+      "id": "e-bloc-repo",
+      "from": "home-bloc-feed",
+      "to": "home-repo",
+      "label": "getFeedListings(query)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "Repository Call",
+        "callSite": { "file": "lib/features/home/presentation/bloc/home_feed_bloc.dart", "line": 120, "anchor": "_repository.getFeedListings(" },
+        "target": { "file": "lib/features/home/data/home_listing_remote_datasource.dart", "line": 8, "anchor": "Future<ApiResponse<PaginationModel<HomeListingModel>>> getFeedListings(" },
+        "bindings": [
+          { "arg": "_buildQuery(page: 1)", "param": "queryParameters", "sample": "{ page: 1, limit: 20, sort: 'price_asc', provinceId: 79 }" }
+        ]
+      }
+    },
+    {
+      "id": "e-detail-repo",
+      "from": "home-ui-card-tap",
+      "to": "home-repo",
+      "label": "getFeedListingDetail(id)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "Repository Call",
+        "callSite": { "file": "lib/features/home/presentation/screens/home_listing_detail_screen.dart", "line": 54, "anchor": "_repository.getFeedListingDetail(widget.listingId)" },
+        "target": { "file": "lib/features/home/data/home_listing_remote_datasource.dart", "line": 21, "anchor": "Future<ApiResponse<ListingDetailModel>> getFeedListingDetail(" },
+        "bindings": [
+          { "arg": "widget.listingId", "param": "id", "sample": "\"lst-p101\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-repo-routes",
+      "from": "home-repo",
+      "to": "home-routes",
+      "label": "GET /api/v1/listings",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP GET Public Feed",
+        "callSite": { "file": "lib/features/home/data/home_listing_remote_datasource.dart", "line": 11, "anchor": "getDataAll<PaginationModel<HomeListingModel>>(" },
+        "via": "GET /api/v1/listings?provinceId=79&maxPrice=4000000&availableNow=true&sort=price_asc",
+        "target": { "file": "_backend/src/modules/homeListing/homeListingRoutes.ts", "line": 18, "anchor": "this.router.get(\"/\", this.homeListingController.getFeedListings)" }
+      }
+    },
+    {
+      "id": "e-repo-detail-routes",
+      "from": "home-repo",
+      "to": "home-routes",
+      "label": "GET /api/v1/listings/:id",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP GET Public Detail",
+        "callSite": { "file": "lib/features/home/data/home_listing_remote_datasource.dart", "line": 22, "anchor": "getDataById<ListingDetailModel>(" },
+        "via": "GET /api/v1/listings/lst-p101",
+        "target": { "file": "_backend/src/modules/homeListing/homeListingRoutes.ts", "line": 19, "anchor": "this.router.get(\"/:id\", this.homeListingController.getFeedListingDetail)" }
+      }
+    },
+    {
+      "id": "e-routes-ctrl",
+      "from": "home-routes",
+      "to": "home-controller",
+      "label": "sau authMiddleware",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Express Route Handler",
+        "callSite": { "file": "_backend/src/modules/homeListing/homeListingRoutes.ts", "line": 18, "anchor": "this.homeListingController.getFeedListings" },
+        "target": { "file": "_backend/src/modules/homeListing/homeListingController.ts", "line": 15, "anchor": "public getFeedListings = async" }
+      }
+    },
+    {
+      "id": "e-routes-detail-ctrl",
+      "from": "home-routes",
+      "to": "home-controller",
+      "label": "GET /:id -> detail",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Express Route Handler",
+        "callSite": { "file": "_backend/src/modules/homeListing/homeListingRoutes.ts", "line": 19, "anchor": "this.homeListingController.getFeedListingDetail" },
+        "target": { "file": "_backend/src/modules/homeListing/homeListingController.ts", "line": 40, "anchor": "public getFeedListingDetail = async" }
+      }
+    },
+    {
+      "id": "e-ctrl-feed",
+      "from": "home-controller",
+      "to": "home-svc-feed",
+      "label": "getFeedListings(parsed)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "DI Service Call",
+        "callSite": { "file": "_backend/src/modules/homeListing/homeListingController.ts", "line": 31, "anchor": "this.homeListingService.getFeedListings(" },
+        "target": { "file": "_backend/src/modules/homeListing/homeListingService.ts", "line": 156, "anchor": "public async getFeedListings(" },
+        "bindings": [
+          { "arg": "parsed.data", "param": "query", "sample": "HomeListingQueryDto" }
+        ]
+      }
+    },
+    {
+      "id": "e-ctrl-detail",
+      "from": "home-controller",
+      "to": "home-svc-detail",
+      "label": "getFeedListingDetail(id)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "DI Service Call",
+        "callSite": { "file": "_backend/src/modules/homeListing/homeListingController.ts", "line": 56, "anchor": "this.homeListingService.getFeedListingDetail(" },
+        "target": { "file": "_backend/src/modules/homeListing/homeListingService.ts", "line": 211, "anchor": "public async getFeedListingDetail(" },
+        "bindings": [
+          { "arg": "parsed.data.id", "param": "id", "sample": "\"lst-p101\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-feed-visible",
+      "from": "home-svc-feed",
+      "to": "repo-visible",
+      "label": "queryPublicFeed(today)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "sql",
+        "mechanismLabel": "TypeORM QueryBuilder",
+        "callSite": { "file": "_backend/src/modules/homeListing/homeListingService.ts", "line": 164, "anchor": "this.listingRepository.queryPublicFeed(today)" },
+        "target": { "file": "_backend/src/repositories/listingRepository.ts", "line": 91, "anchor": "public queryPublicFeed(today: string)" },
+        "bindings": [
+          { "arg": "today", "param": "today", "sample": "\"2027-01-01\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-detail-visible",
+      "from": "home-svc-detail",
+      "to": "repo-visible",
+      "label": "findPublicById(id, today)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "sql",
+        "mechanismLabel": "TypeORM Visibility Check",
+        "callSite": { "file": "_backend/src/modules/homeListing/homeListingService.ts", "line": 213, "anchor": "this.listingRepository.findPublicById(id, today)" },
+        "target": { "file": "_backend/src/repositories/listingRepository.ts", "line": 101, "anchor": "public async findPublicById(" },
+        "bindings": [
+          { "arg": "id", "param": "id", "sample": "\"lst-p101\"" },
+          { "arg": "today", "param": "today", "sample": "\"2027-01-01\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-detail-render-contact",
+      "from": "home-svc-detail",
+      "to": "detail-contact-bar",
+      "label": "Render ListingDetailView",
+      "kind": "return",
+      "description": "Sau khi tải xong ListingDetailDto, màn Chi tiết hiển thị thanh liên hệ Gọi / Zalo / Nhắn tin."
+    },
+    {
+      "id": "e-contact-chat",
+      "from": "detail-contact-bar",
+      "to": "chat-from-listing",
+      "label": "push(conversation, { listingId })",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "callback",
+        "mechanismLabel": "GoRouter -> ConversationBloc",
+        "callSite": { "file": "lib/features/home/presentation/screens/home_listing_detail_screen.dart", "line": 108, "anchor": "context.push(" },
+        "via": "AppRoutes.conversation (app_router.dart:558) → ConversationBloc(listingId: extra['listingId'])",
+        "target": { "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart", "line": 261, "anchor": "Future<void> _onLoad(" },
+        "bindings": [
+          { "arg": "widget.listingId", "param": "_listingId", "sample": "\"lst-p101\"" }
+        ]
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "search-filter-feed",
+      "title": "1. Khám phá, lọc & tìm kiếm tin công khai trên Trang chủ",
+      "description": "Toàn mở tab Trang chủ, lọc khu vực TP.HCM, từ khoá 'ban công', giá ≤ 4tr, 'Ở ngay' và sắp xếp giá tăng dần để nhận danh sách phòng hợp lệ.",
+      "steps": [
+        { "nodeId": "home-ui-filter", "note": "HomeFeedView khởi tạo theo tỉnh mặc định của Toàn, debounce từ khoá 400ms và gom bộ lọc." },
+        { "nodeId": "home-bloc-feed", "viaEdge": "e-ui-bloc", "note": "HomeFeedBloc tăng _requestId chống race condition và đóng gói queryParameters." },
+        { "nodeId": "home-repo", "viaEdge": "e-bloc-repo", "note": "HomeListingRemoteDataSource gửi GET /api/v1/listings kèm query lọc và sắp xếp." },
+        { "nodeId": "home-routes", "viaEdge": "e-repo-routes", "note": "authMiddleware xác thực JWT tài khoản khách thuê Toàn." },
+        { "nodeId": "home-controller", "viaEdge": "e-routes-ctrl", "note": "homeListingQuerySchema.safeParse ép kiểu số/boolean và chuẩn hoá sort." },
+        { "nodeId": "home-svc-feed", "viaEdge": "e-ctrl-feed", "note": "HomeListingService áp search, FEED_FILTER_SCHEMA, bộ lọc availableNow, sắp xếp price_asc và batch-load ảnh bìa." },
+        { "nodeId": "repo-visible", "viaEdge": "e-feed-visible", "note": "applyVisibleCondition bảo đảm chỉ tin PUBLISHED có khu trọ hoạt động và phòng trống/sắp trống còn hạn mới được trả về." }
+      ]
+    },
+    {
+      "id": "detail-to-chat",
+      "title": "2. Xem chi tiết tin đăng & nối thẳng sang Chat",
+      "description": "Toàn bấm vào thẻ phòng P.101, xem đầy đủ ảnh/tiện nghi/phí dịch vụ sống rồi bấm 'Nhắn tin' để mở hội thoại gắn sẵn thẻ tin đăng với Nhà trọ A.",
+      "steps": [
+        { "nodeId": "home-ui-card-tap", "note": "Toàn chạm thẻ P.101 mở HomeListingDetailScreen và gọi tải chi tiết." },
+        { "nodeId": "home-repo", "viaEdge": "e-detail-repo", "note": "Gửi GET /api/v1/listings/lst-p101." },
+        { "nodeId": "home-routes", "viaEdge": "e-repo-detail-routes", "note": "Qua authMiddleware và định tuyến tới /:id." },
+        { "nodeId": "home-controller", "viaEdge": "e-routes-detail-ctrl", "note": "Kiểm tra UUID id qua homeListingIdParamSchema." },
+        { "nodeId": "home-svc-detail", "viaEdge": "e-ctrl-detail", "note": "Tải song song album ảnh, tiện nghi phòng, phí dịch vụ đang bật và thông tin liên hệ Nhà trọ A qua buildListingDetailDto." },
+        { "nodeId": "repo-visible", "viaEdge": "e-detail-visible", "note": "findPublicById kiểm tra lại điều kiện công khai — trả 404 nếu tin vừa bị ẩn hoặc hết hạn." },
+        { "nodeId": "detail-contact-bar", "viaEdge": "e-detail-render-contact", "note": "Hiển thị thanh liên hệ Gọi / Zalo / Nhắn tin — Toàn bấm 'Nhắn tin'." },
+        { "nodeId": "chat-from-listing", "viaEdge": "e-contact-chat", "note": "GoRouter mở ConversationScreen với listingId='lst-p101' → ConversationBloc tải ngữ cảnh Nhà trọ A và gắn sẵn thẻ phòng P.101 vào khung chat." }
+      ]
+    }
+  ]
+}

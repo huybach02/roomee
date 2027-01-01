@@ -1,0 +1,742 @@
+{
+  "version": "1.0",
+  "id": "workspace-manage",
+  "category": "feature",
+  "title": "Workspace: Tạo/Sửa/Xoá khu trọ, Sinh mã & Chuyển đổi Workspace",
+  "subtitle": "Luồng quản trị khu trọ từ gợi ý mã tự động (suggestShortCode), kiểm trùng mã theo chủ trọ (ensureUniqueCode), seed 4 phí dịch vụ mặc định & đồng bộ quyền chủ sở hữu, tới chuyển đổi workspace đang hoạt động trên Flutter (ActiveWorkspaceCubit → nạp lại UI & quyền)",
+  "module": "workspace",
+  "cast": [
+    { "id": "hung", "name": "Hùng (Chủ trọ)", "role": "Sở hữu Nhà trọ A (NTRA) — tạo thêm Nhà trọ B (NTRB), chỉnh sửa, xoá và chuyển đổi qua lại trên Bottom Bar", "theme": "sender" },
+    { "id": "lan", "name": "Lan (Nhân sự Nhà trọ A)", "role": "Nhân sự tại Nhà trọ A — tự động mất quyền & bị đẩy khỏi room socket nếu khu trọ bị xoá", "theme": "receiver" },
+    { "id": "tuan", "name": "Tuấn (Nhân sự có vai trò tạm)", "role": "Thấy badge 'Tạm đến dd/MM' trong WorkspaceSwitcherSheet và được cập nhật danh sách workspace ngay khi quyền thay đổi", "theme": "accent" }
+  ],
+  "lanes": [
+    { "id": "mobile-ui", "title": "1. Mobile UI", "subtitle": "WorkspaceForm, List, Switcher & LandlordScreen", "theme": "sender" },
+    { "id": "mobile-state", "title": "2. Mobile State", "subtitle": "WorkspaceBloc, ActiveWorkspaceCubit & MyApp", "theme": "sender" },
+    { "id": "backend-entry", "title": "3. Backend Entry", "subtitle": "WorkspaceRoutes & WorkspaceController", "theme": "server" },
+    { "id": "backend-core", "title": "4. Backend Core", "subtitle": "WorkspaceService & Unique Code / Fees", "theme": "server" },
+    { "id": "realtime-perm", "title": "5. Permission & Realtime", "subtitle": "RealtimeService & PermissionService", "theme": "infra" }
+  ],
+  "nodes": [
+    {
+      "id": "ws-suggest-code",
+      "lane": "mobile-ui",
+      "col": 0,
+      "row": 0,
+      "title": "Tự động gợi ý mã khu trọ (A-Z0-9, tối đa 6 ký tự)",
+      "symbol": "FunctionHelper.suggestShortCode",
+      "kind": "helper",
+      "summary": "Khi Hùng gõ tên khu trọ trên WorkspaceFormScreen (chưa tự sửa mã), _onNameChanged gọi FunctionHelper.suggestShortCode(): bỏ dấu tiếng Việt, lấy chữ cái đầu mỗi từ và giữ nguyên cụm số (vd. 'Nhà trọ B12' → 'NTB12').",
+      "analogy": "Tự rút gọn tên khu trọ thành biển hiệu 1–6 ký tự để gắn gọn lên Bottom Bar và sinh tiền tố mã nhân sự (NTRB-NV01).",
+      "miniIO": { "in": "'Nhà trọ Bình An 2'", "out": "'NTBA2'" },
+      "configItems": [
+        { "key": "WORKSPACE_CODE_MAX_LENGTH", "default": "6", "desc": "Độ dài tối đa của mã khu trọ (UpperCaseAlphanumericFormatter + Zod regex /^[A-Z0-9]{1,6}$/)." }
+      ],
+      "codeRef": {
+        "file": "lib/utils/function_helper.dart",
+        "startLine": 96,
+        "endLine": 124,
+        "anchor": "static String suggestShortCode("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng gõ tên khu trọ mới",
+          "data": { "name": "Nhà trọ Bình An 2", "maxLength": 6 }
+        },
+        "steps": [
+          {
+            "title": "Bỏ dấu, tách từ và ghép chữ cái đầu + cụm số",
+            "detail": "stripDiacritics → 'NHA TRO BINH AN 2' → lấy 'N','T','B','A','2' → cắt tối đa 6 ký tự.",
+            "lines": [97, 123],
+            "diff": [{ "op": "add", "path": "suggestedCode", "value": "NTBA2" }]
+          }
+        ],
+        "after": {
+          "label": "Mã gợi ý điền vào ô Code trên Form",
+          "data": { "code": "NTBA2" }
+        }
+      }
+    },
+    {
+      "id": "ws-form-submit",
+      "lane": "mobile-ui",
+      "col": 1,
+      "row": 0,
+      "title": "Gửi Form Tạo / Sửa khu trọ",
+      "symbol": "WorkspaceFormScreen._submitForm",
+      "kind": "ui",
+      "summary": "Chặn bấm Lưu khi ảnh đang upload dở, validate các trường bắt buộc (tên, mã in hoa, loại hình, diện tích, tỉnh/phường, liên hệ, ảnh) rồi phát WorkspaceCreateEvent hoặc WorkspaceUpdateEvent.",
+      "miniIO": { "in": "Form + images[]", "out": "WorkspaceCreate / UpdateEvent" },
+      "configItems": [
+        { "key": "UPLOAD_MAX_FILES", "default": "10", "desc": "Tối đa 10 ảnh cho mỗi khu trọ (khớp AppImagePicker.maxImages và workspaceSchema)." }
+      ],
+      "codeRef": {
+        "file": "lib/features/workspace/presentation/screens/workspace_form_screen.dart",
+        "startLine": 128,
+        "endLine": 176,
+        "anchor": "void _submitForm()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Dữ liệu form Hùng chuẩn bị lưu",
+          "data": {
+            "name": "Nhà trọ Bình An 2",
+            "code": "NTBA2",
+            "type": "rented_room",
+            "area": 240.0,
+            "provinceId": 79,
+            "wardId": 26734
+          }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra ảnh upload xong & validate Form",
+            "detail": "Nếu _isUploadingImages = true sẽ hiện AppNotification.showWarning và dừng submit.",
+            "lines": [129, 146],
+            "diff": [{ "op": "keep", "path": "validation", "value": "passed" }]
+          },
+          {
+            "title": "Gom payload & bắn WorkspaceCreateEvent / WorkspaceUpdateEvent",
+            "detail": "Chuẩn hoá code sang chữ hoa (.toUpperCase()) và gửi kèm danh sách đường dẫn ảnh tạm/cũ.",
+            "lines": [150, 175],
+            "diff": [{ "op": "add", "path": "blocEvent", "value": "WorkspaceCreateEvent(data)" }]
+          }
+        ],
+        "after": {
+          "label": "Event đã vào WorkspaceBloc",
+          "data": { "code": "NTBA2", "imagesCount": 2 }
+        }
+      }
+    },
+    {
+      "id": "ws-switcher-ui",
+      "lane": "mobile-ui",
+      "col": 2,
+      "row": 0,
+      "title": "Mở Sheet chọn khu trọ & Nạp lại giao diện theo ngữ cảnh",
+      "symbol": "LandlordScreen._openWorkspaceSwitcher / _visibleSidebarItems",
+      "kind": "ui",
+      "summary": "Nút Workspace (index 1) trên Bottom Bar mở WorkspaceSwitcherSheet (hiện mã, trạng thái hoạt động, badge tạm thời từ PermissionCubit). Khi Hùng chọn khu trọ khác, gọi ActiveWorkspaceCubit.selectWorkspace() và chuyển về tab Quản lý trọ (index 2); toàn bộ sidebar & màn con (ValueKey(activeWs.id)) tự dựng lại theo workspace và quyền mới.",
+      "analogy": "Đổi chìa khoá từ Nhà trọ A sang Nhà trọ B — menu bên trái lập tức ẩn/hiện đúng các mục bạn có quyền ở Nhà trọ B và các tab Phòng/Nhân sự/Phí tự tải lại dữ liệu của Nhà trọ B.",
+      "miniIO": { "in": "Tap Workspace trên BottomBar", "out": "selectWorkspace() + Rebuild tabs" },
+      "codeRef": {
+        "file": "lib/core/screens/landlord_screen.dart",
+        "startLine": 128,
+        "endLine": 195,
+        "anchor": "Future<void> _openWorkspaceSwitcher() async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng đang ở Nhà trọ A (NTRA) và chạm nút NTRA trên Bottom Bar",
+          "data": { "currentActiveWs": "aa00...000a (NTRA)", "selectedTab": 2 }
+        },
+        "steps": [
+          {
+            "title": "Xác nhận rời tab Phí dịch vụ (nếu đang sửa dở) & mở WorkspaceSwitcherSheet",
+            "detail": "Nếu người dùng chọn 'Xem tất cả' → đẩy sang ListWorkspaceScreen rồi loadWorkspaces() khi quay lại.",
+            "lines": [170, 182],
+            "diff": [{ "op": "add", "path": "sheetResult", "value": "WorkspaceSwitcherResult.selected(NTBA2)" }]
+          },
+          {
+            "title": "Lưu workspace đang chọn & lọc lại _visibleSidebarItems theo quyền mới",
+            "detail": "selectWorkspace(NTBA2) cập nhật ActiveWorkspaceCubit; LandlordScreen watch cả ActiveWorkspaceCubit lẫn PermissionCubit nên _visibleSidebarItems và các widget ValueKey(activeWs.id) tự khởi tạo lại cho NTBA2.",
+            "lines": [128, 194],
+            "diff": [
+              { "op": "change", "path": "activeWorkspace", "from": "NTRA", "to": "NTBA2" },
+              { "op": "change", "path": "sidebarItems", "from": "quyền tại NTRA", "to": "quyền tại NTBA2" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Dashboard chuyển hoàn toàn sang ngữ cảnh Nhà trọ Bình An 2",
+          "data": { "activeWorkspace": "NTBA2", "selectedIndex": 2, "activeModuleKey": "statistics" }
+        }
+      }
+    },
+    {
+      "id": "ws-bloc-crud",
+      "lane": "mobile-state",
+      "col": 0,
+      "row": 0,
+      "title": "WorkspaceBloc thực thi Tạo / Sửa / Xoá & Bật-tắt trạng thái",
+      "symbol": "WorkspaceBloc._onWorkspaceCreateRequested / _onWorkspaceUpdateRequested / _onWorkspaceDeleteRequested",
+      "kind": "bloc",
+      "summary": "Gọi IWorkspaceRepository tới /workspaces (POST, PUT, DELETE). Riêng bật/tắt trạng thái hoạt động (ToggleStatus) cập nhật lạc quan trên UI trước rồi rollback nếu API lỗi.",
+      "miniIO": { "in": "WorkspaceEvent", "out": "HTTP POST / PUT / DELETE" },
+      "codeRef": {
+        "file": "lib/features/workspace/presentation/bloc/workspace_bloc.dart",
+        "startLine": 133,
+        "endLine": 179,
+        "anchor": "Future<void> _onWorkspaceCreateRequested("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Event tạo/sửa/xoá từ Form hoặc ListWorkspaceScreen",
+          "data": { "action": "create | update | delete", "code": "NTBA2" }
+        },
+        "steps": [
+          {
+            "title": "Phát WorkspaceLoading và gọi WorkspaceRepository",
+            "detail": "Thành công trả WorkspaceCreate/Update/DeleteSuccess; lỗi (trùng mã 409, không phải chủ 403...) trả WorkspaceFailure.",
+            "lines": [137, 177],
+            "diff": [{ "op": "change", "path": "state", "from": "WorkspaceLoading", "to": "WorkspaceCreate/Update/DeleteSuccess" }]
+          }
+        ],
+        "after": {
+          "label": "Form đóng lại & ListWorkspaceScreen tải lại danh sách",
+          "data": { "status": "success" }
+        }
+      }
+    },
+    {
+      "id": "active-ws-cubit",
+      "lane": "mobile-state",
+      "col": 2,
+      "row": 0,
+      "title": "ActiveWorkspaceCubit: Persist, Đổi Workspace & Xử lý Realtime",
+      "symbol": "ActiveWorkspaceCubit.selectWorkspace / _handleRealtimeEvent",
+      "kind": "bloc",
+      "summary": "Quản lý khu trọ đang làm việc toàn app và lưu 'active_workspace_id' vào FlutterSecureStorage. Nghe socket entity 'workspace': nếu workspace đang chọn bị xoá sẽ tự chuyển sang workspace kế tiếp (hoặc clear); nếu cập nhật version mới hơn sẽ tự fetch lại; nếu tạo mới hoặc quyền đổi sẽ gom nhịp 500ms tải lại danh sách.",
+      "miniIO": { "in": "selectWorkspace / Socket event", "out": "ActiveWorkspaceState + SecureStorage" },
+      "configItems": [
+        { "key": "storageKey", "default": "active_workspace_id", "desc": "Lưu ID khu trọ đang chọn trong FlutterSecureStorage; tự chọn khu trọ đầu tiên nếu ID cũ không còn tồn tại." },
+        { "key": "coalescerWindow", "default": "500ms", "desc": "RefreshCoalescer gom tín hiệu created / bulkChanged / permission changed." }
+      ],
+      "codeRef": {
+        "file": "lib/core/bloc/active_workspace/active_workspace_cubit.dart",
+        "startLine": 181,
+        "endLine": 258,
+        "anchor": "Future<void> _handleRealtimeEvent("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "ActiveWorkspaceState hiện tại",
+          "data": { "activeWorkspaceId": "aa00...000a (NTRA)", "workspacesCount": 2 }
+        },
+        "steps": [
+          {
+            "title": "selectWorkspace(): cập nhật state tức thì & ghi FlutterSecureStorage",
+            "detail": "Emit activeWorkspace mới ngay lập tức để UI đổi không có độ trễ, song song lưu 'active_workspace_id' để giữ lại sau khi mở lại app.",
+            "lines": [253, 258],
+            "diff": [
+              { "op": "change", "path": "state.activeWorkspace", "from": "NTRA", "to": "NTBA2" },
+              { "op": "change", "path": "secureStorage['active_workspace_id']", "from": "aa00...000a", "to": "bb00...000b" }
+            ]
+          },
+          {
+            "title": "_handleRealtimeEvent(): phản ứng theo DELETED / UPDATED / CREATED",
+            "detail": "Nếu workspace đang active bị xoá → tự chọn remaining.first và ghi lại storage; nếu updated mới hơn → getWorkspaceById(id); nếu created → _refreshCoalescer.trigger().",
+            "lines": [186, 250],
+            "diff": [{ "op": "add", "path": "realtimeHandled", "value": "deleted | updated | created" }]
+          }
+        ],
+        "after": {
+          "label": "ActiveWorkspaceState đồng bộ giữa các màn & lưu bền trên máy",
+          "data": { "activeWorkspaceId": "bb00...000b (NTBA2)", "persisted": true }
+        }
+      }
+    },
+    {
+      "id": "app-perm-bridge",
+      "lane": "mobile-state",
+      "col": 3,
+      "row": 0,
+      "title": "Cầu nối PermissionCubit → ActiveWorkspaceCubit & Route Guard",
+      "symbol": "_MyAppState._onPermissionsChanged",
+      "kind": "bloc",
+      "summary": "Khi PermissionCubit tải xong bản đồ quyền mới (do tạo/xoá khu trọ hoặc vừa được gán/thu hồi vai trò), MyApp tự chạy enforcePermissionChange() để đá khỏi màn mất quyền và gọi activeWorkspaceCubit.refreshWorkspaces() nếu tập workspaceId truy cập được thay đổi.",
+      "miniIO": { "in": "PermissionState mới", "out": "refreshWorkspaces() + Route Guard" },
+      "codeRef": {
+        "file": "lib/main.dart",
+        "startLine": 223,
+        "endLine": 246,
+        "anchor": "void _onPermissionsChanged("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Tập workspace quyền của Hùng vừa thêm bb00...000b (hoặc của Lan vừa mất aa00...000a)",
+          "data": { "previousKeys": ["aa00...000a"], "currentKeys": ["aa00...000a", "bb00...000b"] }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra màn đang mở & làm mới danh sách WorkspaceSwitcher",
+            "detail": "enforcePermissionChange() kiểm tra route hiện tại theo activeWorkspaceId; so sánh setEquals(keys) thấy khác nhau sẽ gọi _activeWorkspaceCubit.refreshWorkspaces().",
+            "lines": [233, 245],
+            "diff": [
+              { "op": "add", "path": "switcherRefresh", "value": "_activeWorkspaceCubit.refreshWorkspaces()" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Danh sách khu trọ & màn hình luôn khớp 100% với quyền mới nhất",
+          "data": { "workspacesSyncedWithPermissions": true }
+        }
+      }
+    },
+    {
+      "id": "ws-routes",
+      "lane": "backend-entry",
+      "col": 0,
+      "row": 0,
+      "title": "WorkspaceRoutes: Auth, Nested Modules & Validate",
+      "symbol": "WorkspaceRoutes.initializeRoutes",
+      "kind": "route",
+      "summary": "Bảo vệ toàn bộ bằng authMiddleware, gắn các module con (/:workspaceId/rooms|service-fees|listings|staffs|roles|role-assignments|conversations) và validate createWorkspaceSchema / updateWorkspaceSchema.",
+      "miniIO": { "in": "HTTP + JWT", "out": "Validated DTO" },
+      "configItems": [
+        { "key": "GET /", "desc": "Lọc tự động theo tập workspaceId trong PermissionService.getUserPermissions(userId) (trừ ADMIN)." },
+        { "key": "POST /", "desc": "validate(createWorkspaceSchema) — ép code chữ hoa, kiểm regex /^[A-Z0-9]{1,6}$/ và icon/color hợp lệ." },
+        { "key": "PUT /:id & DELETE /:id", "desc": "Kiểm chủ sở hữu trong WorkspaceService (403 nếu không phải owner)." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/workspace/workspaceRoutes.ts",
+        "startLine": 37,
+        "endLine": 74,
+        "anchor": "private initializeRoutes(): void"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request /api/v1/workspaces từ Flutter",
+          "data": { "method": "POST | PUT | DELETE", "auth": "Bearer <accessToken>" }
+        },
+        "steps": [
+          {
+            "title": "Xác thực JWT và validate schema",
+            "detail": "authMiddleware giải mã req.user; validate() chuẩn hoá code.toUpperCase() và màu HEX.",
+            "lines": [38, 73],
+            "diff": [{ "op": "add", "path": "req.body.code", "value": "NTBA2" }]
+          }
+        ],
+        "after": {
+          "label": "Đi vào WorkspaceController",
+          "data": { "passed": true }
+        }
+      }
+    },
+    {
+      "id": "ws-controller",
+      "lane": "backend-entry",
+      "col": 1,
+      "row": 0,
+      "title": "WorkspaceController điều phối CRUD khu trọ",
+      "symbol": "WorkspaceController.createWorkspace / updateWorkspace / deleteWorkspace",
+      "kind": "controller",
+      "summary": "Parse UUID params (workspaceParamSchema), lấy userId/role từ req.user rồi gọi WorkspaceService tương ứng và trả về qua CustomResponse.success.",
+      "miniIO": { "in": "userId + dto", "out": "WorkspaceWithImages" },
+      "codeRef": {
+        "file": "_backend/src/modules/workspace/workspaceController.ts",
+        "startLine": 57,
+        "endLine": 115,
+        "anchor": "public createWorkspace = async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request đã validate",
+          "data": { "userId": "hung-id", "action": "create | update | delete" }
+        },
+        "steps": [
+          {
+            "title": "Gọi đúng method trên WorkspaceService",
+            "detail": "createWorkspace trả 201; updateWorkspace và deleteWorkspace trả 200.",
+            "lines": [64, 111],
+            "diff": [{ "op": "add", "path": "serviceCalled", "value": "WorkspaceService.*" }]
+          }
+        ],
+        "after": {
+          "label": "Phản hồi JSON chuẩn về Flutter",
+          "data": { "success": true }
+        }
+      }
+    },
+    {
+      "id": "ws-svc-create",
+      "lane": "backend-core",
+      "col": 0,
+      "row": 0,
+      "title": "Tạo khu trọ: Kiểm trùng mã, Seed 4 phí mặc định & Đồng bộ quyền chủ",
+      "symbol": "WorkspaceService.createWorkspace",
+      "kind": "transaction",
+      "summary": "Chặn role khác LANDLORD/ADMIN (403), kiểm trùng code duy nhất theo chủ trọ (ensureUniqueCode → 409), kiểm tỉnh/phường & ảnh tạm. Trong 1 transaction lưu Workspace và chèn sẵn 4 phí hệ thống (Điện, Nước, Wifi, Rác). Sau commit: đồng bộ ảnh, gọi notifyPermissionChanged([userId]) để cấp đủ ALL_PERMISSION_KEYS & join room ws:{id}, rồi phát WORKSPACE CREATED.",
+      "analogy": "Khai trương toà trọ mới: kiểm biển hiệu chưa trùng với toà cũ của mình, lắp sẵn đồng hồ điện/nước/wifi/rác rồi trao ngay chùm chìa khoá toàn quyền cho chủ trọ.",
+      "miniIO": { "in": "CreateWorkspaceDto", "out": "Workspace + 4 Fees + Owner Perms" },
+      "configItems": [
+        { "key": "DEFAULT_SERVICE_FEES", "default": "electricity, water, wifi, garbage", "desc": "4 phí isSystem=true tự động insert cùng transaction khi tạo workspace." },
+        { "key": "Unique code scope", "default": "(userId, code) WHERE deletedAt IS NULL", "desc": "Hai chủ trọ khác nhau được dùng cùng mã NT1; cùng 1 chủ trọ thì không được trùng." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/workspace/workspaceService.ts",
+        "startLine": 180,
+        "endLine": 280,
+        "anchor": "public async createWorkspace("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng tạo Nhà trọ Bình An 2 (mã NTBA2)",
+          "data": { "userId": "hung-id", "name": "Nhà trọ Bình An 2", "code": "NTBA2", "images": ["temp/ws-1.jpg"] }
+        },
+        "steps": [
+          {
+            "title": "Kiểm quyền LANDLORD, ensureUniqueCode(), tỉnh/phường & ảnh tạm",
+            "detail": "Kiểm user.isActive và role LANDLORD/ADMIN; ensureUniqueCode chặn trùng mã trong phạm vi khu trọ của Hùng (409); kiểm ward thuộc đúng province.",
+            "lines": [184, 215],
+            "diff": [{ "op": "add", "path": "codeUniqueForOwner", "value": true }]
+          },
+          {
+            "title": "Transaction: lưu Workspace & seed sẵn 4 DEFAULT_SERVICE_FEES",
+            "detail": "Lưu bản ghi workspace với numberOfRooms=0 và insert 4 phí mặc định (Tiền điện, Tiền nước, Wifi, Phí đổ rác) nguyên tử.",
+            "lines": [235, 254],
+            "diff": [
+              { "op": "add", "path": "workspace.id", "value": "bb00...000b" },
+              { "op": "add", "path": "service_fees", "value": "4 phí hệ thống (isSystem: true)" }
+            ]
+          },
+          {
+            "title": "Sync ảnh + notifyPermissionChanged([hung-id]) + phát WORKSPACE CREATED",
+            "detail": "Gọi notifyPermissionChanged([userId], result.id) TRƯỚC khi emit để cache quyền chủ sở hữu được xoá và socket của Hùng join ngay phòng ws:bb00...000b.",
+            "lines": [255, 279],
+            "diff": [
+              { "op": "add", "path": "ownerPermsSynced", "value": "ALL_PERMISSION_KEYS cho bb00...000b" },
+              { "op": "add", "path": "socketEvent", "value": "ws:bb00...000b ← workspace / created" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "WorkspaceWithImages trả về 201 Created",
+          "data": { "id": "bb00...000b", "code": "NTBA2", "numberOfRooms": 0, "status": 1 },
+          "sideEffects": [
+            "DB: INSERT workspaces + 4 rows service_fees",
+            "Cloudinary/DB: syncImages chuyển ảnh temp → active",
+            "Redis/Socket: xoá cache perm:hung-id, báo PERMISSION & join ws:bb00...000b"
+          ]
+        }
+      }
+    },
+    {
+      "id": "ws-svc-update",
+      "lane": "backend-core",
+      "col": 1,
+      "row": 0,
+      "title": "Cập nhật thông tin / mã / trạng thái khu trọ",
+      "symbol": "WorkspaceService.updateWorkspace",
+      "kind": "service",
+      "summary": "Kiểm chủ sở hữu (hoặc ADMIN), gọi ensureUniqueCode(excludeId) nếu đổi code, kiểm tỉnh/phường nếu thay đổi, lưu workspace + đồng bộ ảnh rồi phát WORKSPACE UPDATED tới phòng ws:{id} để các thiết bị đang mở cập nhật ngay.",
+      "miniIO": { "in": "id + UpdateWorkspaceDto", "out": "Updated Workspace + Realtime" },
+      "codeRef": {
+        "file": "_backend/src/modules/workspace/workspaceService.ts",
+        "startLine": 282,
+        "endLine": 361,
+        "anchor": "public async updateWorkspace("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng sửa mã NTBA2 → NTRB và cập nhật mô tả",
+          "data": { "id": "bb00...000b", "code": "NTRB", "status": 1 }
+        },
+        "steps": [
+          {
+            "title": "Kiểm chủ sở hữu, trùng mã (trừ chính nó) & lưu DB + syncImages",
+            "detail": "ensureUniqueCode(workspace.userId, dto.code, workspace.id) bỏ qua chính bản ghi đang sửa; chỉ gọi imageService.syncImages khi DTO có trường images.",
+            "lines": [294, 348],
+            "diff": [{ "op": "change", "path": "workspace.code", "from": "NTBA2", "to": "NTRB" }]
+          },
+          {
+            "title": "Phát WORKSPACE UPDATED kèm version updatedAt",
+            "detail": "ActiveWorkspaceCubit và WorkspaceBloc kiểm tra version mới hơn để tự tải lại bản ghi sạch.",
+            "lines": [352, 359],
+            "diff": [{ "op": "add", "path": "socketEvent", "value": "ws:bb00...000b ← workspace / updated" }]
+          }
+        ],
+        "after": {
+          "label": "Workspace sau cập nhật",
+          "data": { "id": "bb00...000b", "code": "NTRB" }
+        }
+      }
+    },
+    {
+      "id": "ws-svc-delete",
+      "lane": "backend-core",
+      "col": 2,
+      "row": 0,
+      "title": "Xoá mềm khu trọ & Thu hồi quyền hàng loạt",
+      "symbol": "WorkspaceService.deleteWorkspace",
+      "kind": "service",
+      "summary": "Chỉ chủ sở hữu được xoá (403). Đọc trước toàn bộ danh sách staffs và holders (nhân sự có vai trò chính/tạm tại khu trọ) TRƯỚC khi softRemove vì sau khi xoá mềm query join workspace sẽ không thấy nữa. Sau đó xoá mềm workspace + xoá ảnh, phát WORKSPACE DELETED và gọi notifyPermissionChanged cho toàn bộ chủ trọ + nhân sự + người giữ vai trò tạm.",
+      "miniIO": { "in": "workspaceId + ownerId", "out": "Soft-deleted + Mass Perm Revoke" },
+      "codeRef": {
+        "file": "_backend/src/modules/workspace/workspaceService.ts",
+        "startLine": 363,
+        "endLine": 402,
+        "anchor": "public async deleteWorkspace("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng xoá Nhà trọ A (đang có Lan là staff và Tuấn giữ vai trò tạm)",
+          "data": { "id": "aa00...000a", "ownerId": "hung-id" }
+        },
+        "steps": [
+          {
+            "title": "Gom danh sách mọi user chịu ảnh hưởng TRƯỚC khi softRemove",
+            "detail": "Song song lấy workspaceStaffRepository.findBy và roleAssignmentRepository.listByWorkspace để không bỏ sót nhân sự tạm từ khu trọ khác.",
+            "lines": [375, 378],
+            "diff": [{ "op": "add", "path": "affectedUsers", "value": "['hung-id', 'lan-id', 'tuan-id']" }]
+          },
+          {
+            "title": "Xoá mềm workspace, dọn ảnh, phát DELETED & thu hồi quyền hàng loạt",
+            "detail": "softRemove(workspace) + imageService.removeByEntity() → emit WORKSPACE DELETED → notifyPermissionChanged(affectedUsers) để xoá cache quyền & đẩy mọi người rời phòng ws:aa00...000a.",
+            "lines": [380, 399],
+            "diff": [
+              { "op": "remove", "path": "workspaces[aa00...000a]", "value": "deletedAt = NOW()" },
+              { "op": "add", "path": "permRevokedFor", "value": "['hung-id', 'lan-id', 'tuan-id']" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Hoàn tất xoá khu trọ & làm sạch quyền toàn bộ người liên quan",
+          "data": { "deleted": true, "notifiedUsersCount": 3 }
+        }
+      }
+    },
+    {
+      "id": "ws-realtime-perm",
+      "lane": "realtime-perm",
+      "col": 1,
+      "row": 0,
+      "title": "Đồng bộ quyền chủ sở hữu / nhân sự & Socket Rooms",
+      "symbol": "RealtimeService.notifyPermissionChanged → PermissionService.compute",
+      "kind": "realtime",
+      "summary": "Xoá cache `perm:{userId}`, phát thin event `permission / updated` tới `user:{id}` và chạy `syncRooms(id)`. Khi `PermissionService.compute()` tính lại, mọi workspace trong `ownedIds` tự nhận đủ `ALL_PERMISSION_KEYS` (`isOwner: true`), còn workspace bị xoá mềm biến mất khỏi `ownedIds` và `memberIds` nên socket tự rời phòng ngay.",
+      "miniIO": { "in": "affectedUserIds[]", "out": "Cache invalid + PERMISSION + Rooms" },
+      "codeRef": {
+        "file": "_backend/src/realtime/realtimeService.ts",
+        "startLine": 175,
+        "endLine": 189,
+        "anchor": "public async notifyPermissionChanged("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng vừa tạo Nhà trọ B (bb00...000b) hoặc xoá Nhà trọ A (aa00...000a)",
+          "data": { "userIds": ["hung-id"], "workspaceId": "bb00...000b" }
+        },
+        "steps": [
+          {
+            "title": "Xoá cache perm:{id}, báo PERMISSION & đồng bộ phòng socket",
+            "detail": "PermissionService.compute() cấp ALL_PERMISSION_KEYS cho mọi workspace thuộc ownedIds; syncRooms() tự join phòng ws:bb00...000b & ws:bb00...000b:chat (hoặc leave phòng đã xoá).",
+            "lines": [182, 188],
+            "diff": [
+              { "op": "add", "path": "perm['hung-id']['bb00...000b']", "value": "ALL_PERMISSION_KEYS (isOwner: true)" },
+              { "op": "add", "path": "socketRooms['hung-id']", "value": "join ws:bb00...000b & ws:bb00...000b:chat" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Client nhận thin event PERMISSION và tự cập nhật switcher + quyền",
+          "data": { "synced": true }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-name-suggest",
+      "from": "ws-form-submit",
+      "to": "ws-suggest-code",
+      "label": "_onNameChanged → suggestShortCode()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": { "file": "lib/features/workspace/presentation/screens/workspace_form_screen.dart", "line": 96, "anchor": "FunctionHelper.suggestShortCode(" },
+        "target": { "file": "lib/utils/function_helper.dart", "line": 96, "anchor": "static String suggestShortCode(" }
+      }
+    },
+    {
+      "id": "e-form-bloc",
+      "from": "ws-form-submit",
+      "to": "ws-bloc-crud",
+      "label": "WorkspaceCreate / UpdateEvent",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "callSite": { "file": "lib/features/workspace/presentation/screens/workspace_form_screen.dart", "line": 174, "anchor": "WorkspaceCreateEvent(" },
+        "target": { "file": "lib/features/workspace/presentation/bloc/workspace_bloc.dart", "line": 133, "anchor": "Future<void> _onWorkspaceCreateRequested(" }
+      }
+    },
+    {
+      "id": "e-bloc-routes",
+      "from": "ws-bloc-crud",
+      "to": "ws-routes",
+      "label": "POST / PUT / DELETE /workspaces",
+      "kind": "http",
+      "ref": {
+        "mechanism": "http",
+        "callSite": { "file": "lib/features/workspace/presentation/bloc/workspace_bloc.dart", "line": 139, "anchor": "_workspaceRepository.createWorkspace(" },
+        "target": { "file": "_backend/src/modules/workspace/workspaceRoutes.ts", "line": 63, "anchor": "this.router.post(" }
+      }
+    },
+    {
+      "id": "e-routes-ctrl",
+      "from": "ws-routes",
+      "to": "ws-controller",
+      "label": "auth + validate",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": { "file": "_backend/src/modules/workspace/workspaceRoutes.ts", "line": 66, "anchor": "this.workspaceController.createWorkspace" },
+        "target": { "file": "_backend/src/modules/workspace/workspaceController.ts", "line": 57, "anchor": "public createWorkspace = async" }
+      }
+    },
+    {
+      "id": "e-ctrl-create",
+      "from": "ws-controller",
+      "to": "ws-svc-create",
+      "label": "createWorkspace()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/workspace/workspaceController.ts", "line": 66, "anchor": "this.workspaceService.createWorkspace(" },
+        "target": { "file": "_backend/src/modules/workspace/workspaceService.ts", "line": 180, "anchor": "public async createWorkspace(" }
+      }
+    },
+    {
+      "id": "e-ctrl-update",
+      "from": "ws-controller",
+      "to": "ws-svc-update",
+      "label": "updateWorkspace()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/workspace/workspaceController.ts", "line": 86, "anchor": "this.workspaceService.updateWorkspace(" },
+        "target": { "file": "_backend/src/modules/workspace/workspaceService.ts", "line": 282, "anchor": "public async updateWorkspace(" }
+      }
+    },
+    {
+      "id": "e-ctrl-delete",
+      "from": "ws-controller",
+      "to": "ws-svc-delete",
+      "label": "deleteWorkspace()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/workspace/workspaceController.ts", "line": 107, "anchor": "this.workspaceService.deleteWorkspace(" },
+        "target": { "file": "_backend/src/modules/workspace/workspaceService.ts", "line": 363, "anchor": "public async deleteWorkspace(" }
+      }
+    },
+    {
+      "id": "e-create-perm",
+      "from": "ws-svc-create",
+      "to": "ws-realtime-perm",
+      "label": "notifyPermissionChanged([owner])",
+      "kind": "realtime",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/workspace/workspaceService.ts", "line": 270, "anchor": "this.realtimeService.notifyPermissionChanged(" },
+        "target": { "file": "_backend/src/realtime/realtimeService.ts", "line": 175, "anchor": "public async notifyPermissionChanged(" }
+      }
+    },
+    {
+      "id": "e-delete-perm",
+      "from": "ws-svc-delete",
+      "to": "ws-realtime-perm",
+      "label": "notifyPermissionChanged([owner, staffs, holders])",
+      "kind": "realtime",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/workspace/workspaceService.ts", "line": 392, "anchor": "this.realtimeService.notifyPermissionChanged(" },
+        "target": { "file": "_backend/src/realtime/realtimeService.ts", "line": 175, "anchor": "public async notifyPermissionChanged(" }
+      }
+    },
+    {
+      "id": "e-perm-myapp",
+      "from": "ws-realtime-perm",
+      "to": "app-perm-bridge",
+      "label": "Socket PERMISSION → PermissionCubit.refresh()",
+      "kind": "realtime"
+    },
+    {
+      "id": "e-myapp-activews",
+      "from": "app-perm-bridge",
+      "to": "active-ws-cubit",
+      "label": "refreshWorkspaces()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": { "file": "lib/main.dart", "line": 244, "anchor": "_activeWorkspaceCubit.refreshWorkspaces()" },
+        "target": { "file": "lib/core/bloc/active_workspace/active_workspace_cubit.dart", "line": 119, "anchor": "void refreshWorkspaces()" }
+      }
+    },
+    {
+      "id": "e-switcher-select",
+      "from": "ws-switcher-ui",
+      "to": "active-ws-cubit",
+      "label": "selectWorkspace(ws)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": { "file": "lib/core/screens/landlord_screen.dart", "line": 185, "anchor": "selectWorkspace(" },
+        "target": { "file": "lib/core/bloc/active_workspace/active_workspace_cubit.dart", "line": 253, "anchor": "Future<void> selectWorkspace(" }
+      }
+    },
+    {
+      "id": "e-activews-rebuild",
+      "from": "active-ws-cubit",
+      "to": "ws-switcher-ui",
+      "label": "watch() → Rebuild Sidebar & Tabs",
+      "kind": "return"
+    },
+    {
+      "id": "e-update-activews",
+      "from": "ws-svc-update",
+      "to": "active-ws-cubit",
+      "label": "Socket WORKSPACE UPDATED",
+      "kind": "realtime"
+    },
+    {
+      "id": "e-delete-activews",
+      "from": "ws-svc-delete",
+      "to": "active-ws-cubit",
+      "label": "Socket WORKSPACE DELETED",
+      "kind": "realtime"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "create-workspace-code-and-owner-perms",
+      "title": "1. Tạo khu trọ, sinh mã tự động & đồng bộ quyền chủ sở hữu",
+      "description": "Hùng tạo 'Nhà trọ Bình An 2': app gợi ý mã NTBA2, Backend kiểm trùng mã theo userId, seed sẵn 4 phí dịch vụ mặc định cùng transaction và đồng bộ toàn quyền chủ sở hữu qua Realtime/Permission.",
+      "steps": [
+        { "nodeId": "ws-suggest-code", "narration": "Khi Hùng gõ 'Nhà trọ Bình An 2', WorkspaceFormScreen tự gọi FunctionHelper.suggestShortCode() sinh mã 'NTBA2'." },
+        { "nodeId": "ws-form-submit", "narration": "Hùng chọn icon, màu, tỉnh/phường, tải ảnh rồi bấm Tạo → bắn WorkspaceCreateEvent." },
+        { "nodeId": "ws-bloc-crud", "viaEdge": "e-form-bloc", "narration": "WorkspaceBloc gửi POST /api/v1/workspaces kèm payload đã chuẩn hoá." },
+        { "nodeId": "ws-routes", "viaEdge": "e-bloc-routes", "narration": "WorkspaceRoutes xác thực JWT và validate createWorkspaceSchema (code regex A-Z0-9 tối đa 6 ký tự)." },
+        { "nodeId": "ws-controller", "viaEdge": "e-routes-ctrl", "narration": "WorkspaceController uỷ quyền cho WorkspaceService.createWorkspace." },
+        { "nodeId": "ws-svc-create", "viaEdge": "e-ctrl-create", "narration": "Kiểm role LANDLORD, kiểm ensureUniqueCode(hung-id, 'NTBA2'), chạy transaction lưu Workspace + seed 4 DEFAULT_SERVICE_FEES rồi đồng bộ ảnh." },
+        { "nodeId": "ws-realtime-perm", "viaEdge": "e-create-perm", "narration": "notifyPermissionChanged([hung-id]) xoá cache perm:hung-id, cấp ALL_PERMISSION_KEYS cho Nhà trọ mới và join ngay phòng ws:bb00...000b." },
+        { "nodeId": "app-perm-bridge", "viaEdge": "e-perm-myapp", "narration": "PermissionCubit nhận thin event PERMISSION, tải lại quyền → MyApp thấy tập workspaceId thay đổi nên gọi refreshWorkspaces()." },
+        { "nodeId": "active-ws-cubit", "viaEdge": "e-myapp-activews", "narration": "ActiveWorkspaceCubit làm mới danh sách khu trọ (gom nhịp 500ms) để NTBA2 xuất hiện ngay trong WorkspaceSwitcherSheet." }
+      ]
+    },
+    {
+      "id": "update-and-delete-workspace",
+      "title": "2. Sửa / Xoá khu trọ & Thu hồi quyền hàng loạt",
+      "description": "Hùng chỉnh sửa thông tin/mã khu trọ (emit WORKSPACE UPDATED) hoặc xoá khu trọ → Backend gom trước toàn bộ nhân sự và người giữ vai trò tạm để xoá cache quyền và đẩy khỏi phòng socket cùng lúc.",
+      "steps": [
+        { "nodeId": "ws-form-submit", "narration": "Hùng sửa mã/thông tin Nhà trọ Bình An 2 (hoặc bấm Xoá Nhà trọ A trên ListWorkspaceScreen)." },
+        { "nodeId": "ws-bloc-crud", "viaEdge": "e-form-bloc", "narration": "WorkspaceBloc gửi PUT /api/v1/workspaces/:id hoặc DELETE /api/v1/workspaces/:id." },
+        { "nodeId": "ws-routes", "viaEdge": "e-bloc-routes", "narration": "Đi qua authMiddleware và updateWorkspaceSchema (với PUT)." },
+        { "nodeId": "ws-svc-update", "viaEdge": "e-ctrl-update", "narration": "Với PUT: kiểm chủ sở hữu, ensureUniqueCode(excludeId), lưu DB + syncImages rồi phát WORKSPACE UPDATED kèm version." },
+        { "nodeId": "ws-svc-delete", "viaEdge": "e-ctrl-delete", "narration": "Với DELETE: gom sẵn danh sách staffs (Lan) + holders (Tuấn) TRƯỚC khi softRemove, xoá ảnh rồi phát WORKSPACE DELETED." },
+        { "nodeId": "ws-realtime-perm", "viaEdge": "e-delete-perm", "narration": "notifyPermissionChanged([hung-id, lan-id, tuan-id]) xoá cache quyền và đẩy cả 3 rời phòng ws:aa00...000a." },
+        { "nodeId": "active-ws-cubit", "viaEdge": "e-delete-activews", "narration": "Máy đang mở khu trọ vừa xoá tự chuyển activeWorkspace sang khu trọ kế tiếp trong danh sách và cập nhật SecureStorage." }
+      ]
+    },
+    {
+      "id": "switch-active-workspace-flutter",
+      "title": "3. Chuyển đổi khu trọ đang hoạt động trên Flutter",
+      "description": "Hùng chạm nút khu trọ trên Bottom Bar, chọn Nhà trọ Bình An 2 trong WorkspaceSwitcherSheet → ActiveWorkspaceCubit lưu active_workspace_id và LandlordScreen dựng lại sidebar + tab con theo ngữ cảnh & quyền mới.",
+      "steps": [
+        { "nodeId": "ws-switcher-ui", "narration": "Hùng chạm nút NTRA trên Bottom Bar → mở WorkspaceSwitcherSheet (hiện mã, trạng thái và badge tạm thời từ PermissionCubit)." },
+        { "nodeId": "active-ws-cubit", "viaEdge": "e-switcher-select", "narration": "ActiveWorkspaceCubit.selectWorkspace(NTBA2) emit ngay activeWorkspace mới và ghi 'active_workspace_id' vào FlutterSecureStorage." },
+        { "nodeId": "ws-switcher-ui", "viaEdge": "e-activews-rebuild", "narration": "LandlordScreen (watch ActiveWorkspaceCubit + PermissionCubit) tự tính lại _visibleSidebarItems theo quyền ở NTBA2, đổi badge trên AppBar/BottomBar và dựng lại các tab Phòng/Nhân sự/Phí nhờ ValueKey(activeWs.id)." }
+      ]
+    }
+  ]
+}

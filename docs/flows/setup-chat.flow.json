@@ -1,0 +1,453 @@
+{
+  "version": "1.0",
+  "id": "setup-chat",
+  "category": "setup",
+  "title": "Setup Chat: Routes, Rate Limit, Queue, Room & Flutter Wiring",
+  "subtitle": "Toàn bộ các điểm cắm hạ tầng đặc thù của riêng module Chat ở Backend (Routes, Permission, BullMQ, Socket Room) và Flutter (Global Badge, Route Bloc, Push Suppression)",
+  "module": "chat-setup",
+  "cast": [
+    { "id": "routes", "name": "3 Nhánh Router Chat", "role": "/chat (người thuê), /chat/internal (nội bộ), /workspaces/:wsId/conversations (khu trọ)", "theme": "server" },
+    { "id": "queue", "name": "chat-queue + ChatWorker", "role": "Hàng đợi BullMQ độc lập (concurrency 5, jobId chống trùng theo messageId)", "theme": "infra" },
+    { "id": "room", "name": "Room ws:{id}:chat", "role": "Phòng Socket riêng — chỉ nhân sự có quyền chat.view mới được join", "theme": "accent" },
+    { "id": "mobile", "name": "ChatBadgeCubit + ConversationBloc", "role": "Badge toàn cục ở MyApp, màn chat tạo theo route nhận realtimeClientOf(context)", "theme": "receiver" }
+  ],
+  "lanes": [
+    { "id": "be-http", "title": "1. Backend Routes & Limits", "subtitle": "Express · RBAC · Rate Limit", "theme": "server" },
+    { "id": "be-infra", "title": "2. Backend Async & Room", "subtitle": "BullMQ · Socket Room", "theme": "infra" },
+    { "id": "fl-wiring", "title": "3. Flutter Wiring", "subtitle": "MyApp · GoRouter · Push Guard", "theme": "receiver" }
+  ],
+  "nodes": [
+    {
+      "id": "sc-tenant-routes",
+      "lane": "be-http",
+      "col": 0,
+      "row": 0,
+      "title": "Router Người thuê & Chat nội bộ",
+      "symbol": "ChatRoutes.initializeRoutes",
+      "kind": "controller",
+      "summary": "Mount tại `/api/v1/chat` trong Routes.register. Toàn bộ nhánh đều yêu cầu authMiddleware; gắn nhánh con `/internal` (InternalChatRoutes), `/badge`, `/workspaces`, `/listings/:id/messages` và `/conversations/:id/*`.",
+      "miniIO": { "in": "/api/v1/chat", "out": "Tenant + Internal APIs" },
+      "configItems": [
+        { "key": "CHAT_MESSAGE_MAX_LENGTH", "default": "2000", "desc": "Độ dài tối đa của nội dung tin nhắn." },
+        { "key": "CHAT_MAX_PINS / PINNED_CONVERSATIONS", "default": "3 / 5", "desc": "Tối đa 3 tin ghim mỗi cuộc và 5 cuộc trò chuyện ghim mỗi người." },
+        { "key": "CHAT_RECALL_WINDOW_MINUTES", "default": "15 phút", "desc": "Cửa sổ thời gian cho phép thu hồi tin." },
+        { "key": "CHAT_MESSAGES_PAGE_SIZE", "default": "30", "desc": "Số tin nhắn mỗi trang phân trang (khớp với Flutter chatMessagesPageSize)." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatRoutes.ts",
+        "startLine": 30,
+        "endLine": 65,
+        "anchor": "this.router.use(\"/internal\""
+      },
+      "dataFlow": {
+        "before": { "label": "Điểm cắm tại src/routes.ts", "data": { "mountPath": "/api/v1/chat", "auth": "authMiddleware (tất cả)" } },
+        "steps": [
+          {
+            "title": "Áp dụng authMiddleware & tách nhánh /internal",
+            "detail": "Tách InternalChatRoutes vào /chat/internal để chat nội bộ (nhóm chung & 1-1) dùng bộ kiểm tra quyền riêng.",
+            "lines": [31, 35],
+            "diff": [{ "op": "add", "path": "subRouters", "value": ["/chat/internal", "/chat/badge", "/chat/conversations"] }]
+          },
+          {
+            "title": "Gắn rate limiter & Zod validator lên các điểm ghi",
+            "detail": "POST gửi tin dùng chatSendRateLimiter + validate(sendMessageSchema / sendTenantMessageSchema).",
+            "lines": [39, 60],
+            "diff": [{ "op": "add", "path": "guards", "value": "auth -> rateLimiter -> zod validate" }]
+          }
+        ],
+        "after": {
+          "label": "API phía người thuê & nội bộ sẵn sàng",
+          "data": { "endpoints": 15, "internalSubRouter": "/api/v1/chat/internal" }
+        }
+      }
+    },
+    {
+      "id": "sc-ws-routes",
+      "lane": "be-http",
+      "col": 1,
+      "row": 0,
+      "title": "Router Khu trọ (Gắn RBAC chat.view / chat.reply)",
+      "symbol": "ConversationRoutes.initializeRoutes",
+      "kind": "middleware",
+      "summary": "Mount lồng dưới `/api/v1/workspaces/:workspaceId/conversations` với `mergeParams: true`. Tách rõ 2 mức quyền: chỉ xem/ẩn tin cần `chat.view`, còn gửi/trả lời/thu hồi/ghim/thả cảm xúc bắt buộc `chat.reply`.",
+      "miniIO": { "in": "/workspaces/:wsId/conversations", "out": "RBAC-guarded APIs" },
+      "configItems": [
+        { "key": "chat.view", "desc": "Quyền tối thiểu để xem danh sách, đọc tin, tải tin ghim, ẩn tin phía mình và join room ws:{id}:chat." },
+        { "key": "chat.reply", "desc": "Quyền bắt buộc để gửi tin, viết ghi chú nội bộ, nhắc tên (@mention), thu hồi, ghim tin và thả cảm xúc." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/chat/conversationRoutes.ts",
+        "startLine": 21,
+        "endLine": 77,
+        "anchor": "Router({ mergeParams: true })"
+      },
+      "dataFlow": {
+        "before": { "label": "Yêu cầu từ nhân sự khu trọ", "data": { "mergeParams": true, "inheritedParam": "workspaceId" } },
+        "steps": [
+          {
+            "title": "Bọc toàn bộ endpoint đọc bằng requirePermission('chat.view')",
+            "detail": "Nhân sự không có quyền xem tin nhắn bị chặn 403 ngay tầng route.",
+            "lines": [30, 44],
+            "diff": [{ "op": "add", "path": "readGuard", "value": "requirePermission('chat.view')" }]
+          },
+          {
+            "title": "Bọc toàn bộ thao tác gửi/sửa bằng requirePermission('chat.reply')",
+            "detail": "Kết hợp chatSendRateLimiter và sendWorkspaceMessageSchema (cho phép thêm field isInternal).",
+            "lines": [45, 76],
+            "diff": [{ "op": "add", "path": "writeGuard", "value": "requirePermission('chat.reply') + chatSendRateLimiter" }]
+          }
+        ],
+        "after": {
+          "label": "Phân tách quyền đọc / trả lời hoàn chỉnh",
+          "data": { "readPermission": "chat.view", "writePermission": "chat.reply" }
+        }
+      }
+    },
+    {
+      "id": "sc-ratelimit",
+      "lane": "be-http",
+      "col": 2,
+      "row": 0,
+      "title": "Rate Limiters riêng cho Chat (theo userId)",
+      "symbol": "chatSendRateLimiter / chatTypingRateLimiter",
+      "kind": "config",
+      "summary": "Khác với auth rate limiter (tính theo IP), hai limiter của Chat đặt `keyGenerator: (req) => req.user!.sub` để nhiều người dùng chung Wi-Fi nhà trọ không bị ảnh hưởng lẫn nhau.",
+      "miniIO": { "in": "req.user.sub", "out": "30 send / 40 typing per min" },
+      "configItems": [
+        { "key": "chatSendRateLimiter", "default": "30 req / 60s / userId", "desc": "Chống spam gửi tin nhắn và ghim/bỏ ghim." },
+        { "key": "chatTypingRateLimiter", "default": "40 req / 60s / userId", "desc": "Cho phép dư so với nhịp throttle 3s/lần (tối đa 20 lần/phút) từ app." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/middlewares/rateLimitMiddleware.ts",
+        "startLine": 70,
+        "endLine": 81,
+        "anchor": "export const chatSendRateLimiter"
+      },
+      "dataFlow": {
+        "before": { "label": "Cấu hình rate limit", "data": { "keyBy": "req.user.sub (userId)" } },
+        "steps": [
+          {
+            "title": "Định mức gửi tin: 30 yêu cầu / phút / user",
+            "detail": "Vượt ngưỡng trả HTTP 429 Too Many Requests.",
+            "lines": [70, 74],
+            "diff": [{ "op": "add", "path": "sendLimit", "value": "30 / 60s per userId" }]
+          },
+          {
+            "title": "Định mức báo đang nhập: 40 yêu cầu / phút / user",
+            "detail": "Tránh spam socket typing event lên server.",
+            "lines": [77, 81],
+            "diff": [{ "op": "add", "path": "typingLimit", "value": "40 / 60s per userId" }]
+          }
+        ],
+        "after": {
+          "label": "Bảo vệ chống spam mà không chặn oan cùng Wi-Fi",
+          "data": { "send": "30/min", "typing": "40/min", "key": "userId" }
+        }
+      }
+    },
+    {
+      "id": "sc-queue-worker",
+      "lane": "be-infra",
+      "col": 0,
+      "row": 0,
+      "title": "BullMQ ChatQueue & ChatWorker (Chống trùng Job)",
+      "symbol": "ChatQueue.addPushJob / ChatWorker",
+      "kind": "queue",
+      "summary": "Queue tên `chat-queue` đặt `jobId = chat-push-${messageId}` để kể cả client gửi retry hay server chạy lại cũng không đẩy 2 thông báo giống nhau. ChatWorker chạy với concurrency = 5 và tự cắt nội dung preview ở 100 ký tự.",
+      "miniIO": { "in": "messageId", "out": "Deduped BullMQ Job" },
+      "configItems": [
+        { "key": "CHAT_QUEUE_NAME", "default": "'chat-queue'", "desc": "Tên hàng đợi Redis/BullMQ riêng của module Chat." },
+        { "key": "jobId", "default": "chat-push-{messageId}", "desc": "Khóa chống trùng job ở cấp BullMQ khi retry gửi tin." },
+        { "key": "concurrency", "default": "5", "desc": "Số job push xử lý song song trong ChatWorker." },
+        { "key": "CHAT_PUSH_PREVIEW_LENGTH", "default": "100 ký tự", "desc": "Độ dài tối đa đoạn trích tin nhắn trong push notification." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/queues/chat/chatQueue.ts",
+        "startLine": 4,
+        "endLine": 25,
+        "anchor": "jobId: `chat-push-${payload.messageId}`"
+      },
+      "dataFlow": {
+        "before": { "label": "Đăng ký tại queues/index.ts", "data": { "queue": "chat-queue", "worker": "ChatWorker (singleton)" } },
+        "steps": [
+          {
+            "title": "Đẩy job kèm jobId cố định theo messageId",
+            "detail": "BullMQ bỏ qua nếu jobId đã tồn tại, kết hợp BaseQueue retry 3 lần exponential backoff.",
+            "lines": [20, 24],
+            "diff": [{ "op": "add", "path": "jobId", "value": "chat-push-{messageId}" }]
+          }
+        ],
+        "after": {
+          "label": "Hàng đợi push chat độc lập & idempotent",
+          "data": { "queue": "chat-queue", "concurrency": 5, "dedup": "jobId per messageId" }
+        }
+      }
+    },
+    {
+      "id": "sc-socket-room",
+      "lane": "be-infra",
+      "col": 2,
+      "row": 0,
+      "title": "Phòng Socket riêng ws:{id}:chat (Gắn với chat.view)",
+      "symbol": "RealtimeService.resolveRooms",
+      "kind": "realtime",
+      "summary": "Khác với các module khác chỉ dùng `ws:{id}`, Chat có phòng con riêng `ws:{id}:chat`. Chỉ những user có quyền `chat.view` tại workspace mới được join, đảm bảo nhân sự không có quyền chat không nhận được gói tin nhắn realtime.",
+      "miniIO": { "in": "permissions.includes('chat.view')", "out": "ws:{id}:chat" },
+      "codeRef": {
+        "file": "_backend/src/realtime/realtimeService.ts",
+        "startLine": 114,
+        "endLine": 131,
+        "anchor": "permissions.includes(\"chat.view\")"
+      },
+      "dataFlow": {
+        "before": { "label": "Phân phòng lúc connect & khi đổi quyền", "data": { "workspaceId": "aa00...000a" } },
+        "steps": [
+          {
+            "title": "Chỉ thêm Rooms.workspaceModule(wsId, 'chat') khi có chat.view",
+            "detail": "Khi mất quyền chat.view, syncRooms() lập tức socket.leave('ws:{id}:chat').",
+            "lines": [120, 129],
+            "diff": [{ "op": "add", "path": "chatRoom", "value": "ws:aa00...000a:chat" }]
+          }
+        ],
+        "after": {
+          "label": "Cô lập hoàn toàn luồng tin nhắn theo quyền",
+          "data": { "tenantChatRoom": "ws:{id}:chat + user:{tenantId}", "internalDirectRooms": "user:{low} + user:{high}" }
+        }
+      }
+    },
+    {
+      "id": "sc-fl-badge",
+      "lane": "fl-wiring",
+      "col": 0,
+      "row": 0,
+      "title": "Global ChatBadgeCubit (Số đỏ tab Nhắn tin)",
+      "symbol": "ChatBadgeCubit",
+      "kind": "bloc",
+      "summary": "Tạo toàn cục ở MyApp để số đỏ tab Nhắn tin luôn sống xuyên suốt mọi màn hình. Nghe đồng thời 3 nguồn: thao tác cục bộ (`onLocalChange`), socket (`conversation` & `internal_conversation`) và `onResync` — gom nhịp 500ms.",
+      "miniIO": { "in": "3 event sources", "out": "(total, internal)" },
+      "configItems": [
+        { "key": "coalescerWindow", "default": "500ms", "desc": "Gom nhiều sự kiện cập nhật hội thoại liên tiếp thành 1 lệnh GET /chat/badge." }
+      ],
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/chat_badge_cubit.dart",
+        "startLine": 23,
+        "endLine": 55,
+        "anchor": "RealtimeEntity.internalConversation"
+      },
+      "dataFlow": {
+        "before": { "label": "Khởi tạo tại _MyAppState.initState()", "data": { "total": 0, "internal": 0 } },
+        "steps": [
+          {
+            "title": "Đăng ký nghe onLocalChange + 2 entity Socket + onResync",
+            "detail": "Tự load() khi Authenticated và clear() về 0 khi Unauthenticated.",
+            "lines": [28, 43],
+            "diff": [{ "op": "add", "path": "subscriptions", "value": ["onLocalChange", "conversation", "internal_conversation", "onResync"] }]
+          }
+        ],
+        "after": {
+          "label": "Badge tab Nhắn tin & mục Nội bộ luôn đồng bộ",
+          "data": { "state": "(total: int, internal: int)" }
+        }
+      }
+    },
+    {
+      "id": "sc-fl-router",
+      "lane": "fl-wiring",
+      "col": 1,
+      "row": 0,
+      "title": "GoRouter: Tạo ConversationBloc kèm realtimeClientOf",
+      "symbol": "createAppRouter (AppRoutes.conversation)",
+      "kind": "controller",
+      "summary": "Màn chi tiết cuộc trò chuyện không dùng Bloc global mà tạo mới theo từng route trong `app_router.dart`, bắt buộc truyền `realtimeClient: realtimeClientOf(context)` để nghe đúng tin nhắn, đã xem và đang nhập.",
+      "miniIO": { "in": "state.extra + context", "out": "BlocProvider<ConversationBloc>" },
+      "configItems": [
+        { "key": "realtimeClientOf(context)", "required": true, "desc": "Nếu quên truyền param này, ConversationBloc vẫn chạy nhưng âm thầm không nhận sự kiện socket." },
+        { "key": "AppRoutes.conversation / internalConversation", "desc": "Hai route riêng cho chat khách thuê và chat nội bộ; phía khu trọ được bảo vệ bởi permissionRedirect(chat.view)." }
+      ],
+      "codeRef": {
+        "file": "lib/core/router/app_router.dart",
+        "startLine": 558,
+        "endLine": 577,
+        "anchor": "realtimeClient: realtimeClientOf(context)"
+      },
+      "dataFlow": {
+        "before": { "label": "Điều hướng mở màn chat", "data": { "extra": { "conversationId": "c000...000c", "workspaceId": "aa00...000a" } } },
+        "steps": [
+          {
+            "title": "Đọc extra & cấp ConversationBloc với realtimeClientOf(context)",
+            "detail": "Tự động hủy toàn bộ subscription/timer trong close() khi rời màn hình.",
+            "lines": [566, 574],
+            "diff": [{ "op": "add", "path": "bloc.realtimeClient", "value": "IRealtimeClient from MyApp" }]
+          }
+        ],
+        "after": {
+          "label": "Màn chat hoạt động độc lập & tự dọn tài nguyên khi đóng",
+          "data": { "scope": "route-scoped BlocProvider" }
+        }
+      }
+    },
+    {
+      "id": "sc-fl-push-guard",
+      "lane": "fl-wiring",
+      "col": 2,
+      "row": 0,
+      "title": "Chặn Push Banner đè khi đang mở đúng màn Chat",
+      "symbol": "ConversationScreen.isShowing",
+      "kind": "ui",
+      "summary": "Hàm static `ConversationScreen.isShowing(conversationId)` được truyền vào `PushService` ngay trong `main.dart`. Nếu điện thoại nhận FCM cho đúng cuộc trò chuyện đang hiển thị trên cùng, app không bật banner thông báo gây phiền.",
+      "miniIO": { "in": "push.conversationId", "out": "suppress banner?" },
+      "codeRef": {
+        "file": "lib/features/chat/presentation/screens/conversation_screen.dart",
+        "startLine": 55,
+        "endLine": 62,
+        "anchor": "static bool isShowing(String? conversationId)"
+      },
+      "dataFlow": {
+        "before": { "label": "FCM tới khi app đang mở foreground", "data": { "incomingConversationId": "c000...000c", "topScreen": "ConversationScreen(c000...000c)" } },
+        "steps": [
+          {
+            "title": "Kiểm tra danh sách màn chat đang mở & route isCurrent",
+            "detail": "Trả về true nếu conversationId trùng khớp và màn đó đang là route trên cùng.",
+            "lines": [55, 61],
+            "diff": [{ "op": "add", "path": "isShowing", "value": true }]
+          }
+        ],
+        "after": {
+          "label": "Không hiện banner trùng lặp (tin đã hiện qua Socket)",
+          "data": { "suppressLocalNotification": true }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-sc-t-rl",
+      "from": "sc-tenant-routes",
+      "to": "sc-ratelimit",
+      "label": "chatSendRateLimiter",
+      "kind": "sync",
+      "description": "Gắn limiter tính theo userId cho các endpoint gửi tin & ghim tin phía người thuê.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Express Route Middleware",
+        "callSite": { "file": "_backend/src/modules/chat/chatRoutes.ts", "line": 41, "code": "chatSendRateLimiter,", "anchor": "chatSendRateLimiter" },
+        "via": "chatRoutes.ts:41 → rateLimitMiddleware.ts:70",
+        "target": { "file": "_backend/src/middlewares/rateLimitMiddleware.ts", "line": 70, "symbol": "chatSendRateLimiter", "anchor": "export const chatSendRateLimiter" }
+      }
+    },
+    {
+      "id": "e-sc-w-rl",
+      "from": "sc-ws-routes",
+      "to": "sc-ratelimit",
+      "label": "RBAC + Rate Limit",
+      "kind": "sync",
+      "description": "Nhánh khu trọ kiểm tra requirePermission('chat.reply') trước rồi mới đếm chatSendRateLimiter.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Express Route Middleware",
+        "callSite": { "file": "_backend/src/modules/chat/conversationRoutes.ts", "line": 53, "code": "chatSendRateLimiter,", "anchor": "chatSendRateLimiter" },
+        "via": "conversationRoutes.ts:53 → rateLimitMiddleware.ts:70",
+        "target": { "file": "_backend/src/middlewares/rateLimitMiddleware.ts", "line": 70, "symbol": "chatSendRateLimiter", "anchor": "export const chatSendRateLimiter" }
+      }
+    },
+    {
+      "id": "e-sc-r-queue",
+      "from": "sc-tenant-routes",
+      "to": "sc-queue-worker",
+      "label": "addPushJob(messageId)",
+      "kind": "async",
+      "description": "Mọi thao tác gửi tin thành công đều đẩy vào chat-queue qua ChatMessageService.",
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "BullMQ Producer",
+        "callSite": { "file": "_backend/src/modules/chat/chatMessageService.ts", "line": 253, "code": ".addPushJob({ messageId: result.messageId })", "anchor": ".addPushJob(" },
+        "via": "ChatMessageService → ChatQueue.addPushJob → Redis 'chat-queue' → ChatWorker",
+        "target": { "file": "_backend/src/queues/chat/chatQueue.ts", "line": 20, "symbol": "ChatQueue.addPushJob", "anchor": "public async addPushJob(" }
+      }
+    },
+    {
+      "id": "e-sc-w-room",
+      "from": "sc-ws-routes",
+      "to": "sc-socket-room",
+      "label": "Chung quyền chat.view",
+      "kind": "async",
+      "description": "Cùng điều kiện quyền 'chat.view' quyết định cả truy cập REST lẫn quyền join phòng Socket ws:{id}:chat.",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Đồng bộ quyền REST & Socket Room",
+        "callSite": { "file": "_backend/src/modules/chat/conversationRoutes.ts", "line": 31, "code": "requirePermission(\"chat.view\"),", "anchor": "requirePermission(\"chat.view\")" },
+        "via": "PermissionService.getUserPermissions → RealtimeService.resolveRooms → ws:{id}:chat",
+        "target": { "file": "_backend/src/realtime/realtimeService.ts", "line": 122, "symbol": "RealtimeService.resolveRooms", "anchor": "permissions.includes(\"chat.view\")" }
+      }
+    },
+    {
+      "id": "e-sc-room-badge",
+      "from": "sc-socket-room",
+      "to": "sc-fl-badge",
+      "label": "sync(conversation)",
+      "kind": "parallel",
+      "description": "Mọi tin mới phát thin event conversation / internal_conversation làm ChatBadgeCubit tải lại số đỏ.",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io → Global ChatBadgeCubit",
+        "callSite": { "file": "lib/features/chat/presentation/bloc/chat_badge_cubit.dart", "line": 34, "code": "realtimeClient.on(entity).listen((_) => _trigger())", "anchor": "realtimeClient.on(entity)" },
+        "via": "ws:{id}:chat → RealtimeClient → ChatBadgeCubit (RefreshCoalescer 500ms)",
+        "target": { "file": "lib/features/chat/presentation/bloc/chat_badge_cubit.dart", "line": 53, "symbol": "ChatBadgeCubit.refresh", "anchor": "Future<void> refresh()" }
+      }
+    },
+    {
+      "id": "e-sc-room-router",
+      "from": "sc-socket-room",
+      "to": "sc-fl-router",
+      "label": "realtimeClientOf(context)",
+      "kind": "parallel",
+      "description": "Màn chi tiết chat nhận IRealtimeClient từ MyApp thông qua helper realtimeClientOf(context) trong GoRouter.",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "RepositoryProvider → Route Bloc",
+        "callSite": { "file": "lib/core/router/app_router.dart", "line": 571, "code": "realtimeClient: realtimeClientOf(context),", "anchor": "realtimeClient: realtimeClientOf(context)" },
+        "via": "MyApp RepositoryProvider<IRealtimeClient> → app_router.dart:571 → ConversationBloc",
+        "target": { "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart", "line": 635, "symbol": "ConversationBloc._onMessageReceived", "anchor": "void _onMessageReceived(" }
+      }
+    },
+    {
+      "id": "e-sc-router-push",
+      "from": "sc-fl-router",
+      "to": "sc-fl-push-guard",
+      "label": "isConversationShowing",
+      "kind": "sync",
+      "description": "main.dart truyền ConversationScreen.isShowing vào PushService để tắt banner khi đang ở đúng màn chat đó.",
+      "ref": {
+        "mechanism": "callback",
+        "mechanismLabel": "Static Callback vào PushService",
+        "callSite": { "file": "lib/main.dart", "line": 80, "code": "isConversationShowing: ConversationScreen.isShowing,", "anchor": "ConversationScreen.isShowing" },
+        "via": "main.dart:80 → PushService → ConversationScreen.isShowing(conversationId)",
+        "target": { "file": "lib/features/chat/presentation/screens/conversation_screen.dart", "line": 55, "symbol": "ConversationScreen.isShowing", "anchor": "static bool isShowing(" }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "backend-wiring",
+      "title": "Đấu nối Backend Chat (Routes, RBAC, Limit, Queue, Room)",
+      "description": "Đi qua 5 điểm cắm hạ tầng của module Chat ở phía Backend.",
+      "steps": [
+        { "nodeId": "sc-tenant-routes", "note": "Mount /api/v1/chat (người thuê + nhánh con /internal) kèm authMiddleware." },
+        { "nodeId": "sc-ws-routes", "note": "Mount /workspaces/:wsId/conversations (mergeParams) tách 2 quyền chat.view và chat.reply." },
+        { "nodeId": "sc-ratelimit", "viaEdge": "e-sc-w-rl", "note": "Áp dụng chatSendRateLimiter (30/phút) & chatTypingRateLimiter (40/phút) theo userId." },
+        { "nodeId": "sc-queue-worker", "viaEdge": "e-sc-r-queue", "note": "Kết nối BullMQ chat-queue (jobId chống trùng) + ChatWorker (concurrency 5)." },
+        { "nodeId": "sc-socket-room", "viaEdge": "e-sc-w-room", "note": "Cô lập phòng Socket ws:{id}:chat chỉ dành cho nhân sự có quyền chat.view." }
+      ]
+    },
+    {
+      "id": "flutter-wiring",
+      "title": "Đấu nối Flutter Chat (Badge, Route Bloc & Chặn Push đè)",
+      "description": "Đi qua 3 điểm cắm quan trọng của module Chat trên ứng dụng Flutter.",
+      "steps": [
+        { "nodeId": "sc-fl-badge", "viaEdge": "e-sc-room-badge", "note": "ChatBadgeCubit chạy toàn cục trong MyApp, nghe cả local + socket + resync (gom nhịp 500ms)." },
+        { "nodeId": "sc-fl-router", "viaEdge": "e-sc-room-router", "note": "GoRouter dựng ConversationBloc theo route và bắt buộc truyền realtimeClientOf(context)." },
+        { "nodeId": "sc-fl-push-guard", "viaEdge": "e-sc-router-push", "note": "ConversationScreen.isShowing gắn vào PushService giúp không hiện banner khi đang xem đúng cuộc trò chuyện." }
+      ]
+    }
+  ]
+}

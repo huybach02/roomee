@@ -1,0 +1,305 @@
+{
+  "version": "1.0",
+  "id": "chat-presence",
+  "category": "feature",
+  "title": "Chat: Ảnh, Đã xem, Đang nhập & Tải bù (Resync)",
+  "subtitle": "Tải ảnh trước lưu imagePaths cho retry, đánh dấu đã xem (ẩn tên & chặn lộ ghi chú với khách), báo đang nhập 3s/6s và tải bù khi rớt mạng / cuộn tin cũ",
+  "module": "chat",
+  "cast": [
+    { "id": "toan", "name": "Toàn (Tenant)", "role": "Thấy chữ 'Đã xem' (ẩn tên nhân sự) và dòng 'Lan · Nhà trọ A đang nhập...'", "theme": "sender" },
+    { "id": "lan", "name": "Lan (Staff)", "role": "Đọc tin 102 sau 1 giây, gõ trả lời (báo thưa 3s) và tải bù tin khi nối lại mạng", "theme": "receiver" }
+  ],
+  "lanes": [
+    { "id": "mobile", "title": "1. Mobile Client", "subtitle": "Throttle · Debounce · Upload", "theme": "sender" },
+    { "id": "backend", "title": "2. Backend Logic", "subtitle": "markRead · emitRead · notifyTyping", "theme": "server" },
+    { "id": "sync", "title": "3. Đồng bộ & Tải bù", "subtitle": "Resync · Pagination", "theme": "receiver" }
+  ],
+  "nodes": [
+    {
+      "id": "pre-image-upload",
+      "lane": "mobile",
+      "col": 0,
+      "row": 0,
+      "title": "Gửi ảnh: Upload trước, giữ imagePaths cho Retry",
+      "symbol": "ConversationBloc._deliver (images)",
+      "kind": "api",
+      "summary": "Khi chọn tối đa 10 ảnh (nén max 1600px, quality 85% ở ChatComposer), lúc gửi BLoC tải ảnh lên Cloudinary trước qua `uploadImages(scope: 'message')`, lưu ngay `imagePaths` vào `PendingMessage` để nếu bước gửi tin bị lỗi mạng thì bấm thử lại KHÔNG phải tải ảnh lại từ đầu.",
+      "miniIO": { "in": "File[] (<=10)", "out": "imagePaths[] cached" },
+      "configItems": [
+        { "key": "chatImagesMax", "default": "10 ảnh / tin", "desc": "Nén tối đa 1600px, imageQuality 85% trước khi upload." }
+      ],
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+        "startLine": 693,
+        "endLine": 710,
+        "anchor": "uploadImages("
+      },
+      "dataFlow": {
+        "before": { "label": "Toàn chọn 2 ảnh phòng", "data": { "images": ["photo1.jpg", "photo2.jpg"], "imagePaths": [] } },
+        "steps": [
+          {
+            "title": "Chỉ upload nếu imagePaths đang rỗng",
+            "detail": "Tải lên Cloudinary với scope 'message' → nhận mảng đường dẫn imagePaths.",
+            "lines": [694, 700],
+            "diff": [{ "op": "add", "path": "imagePaths", "value": ["temp/msg/p1.jpg", "temp/msg/p2.jpg"] }]
+          },
+          {
+            "title": "Lưu imagePaths vào PendingMessage trước khi gọi gửi tin",
+            "detail": "Nếu request gửi tin ngay sau đó bị rớt mạng, lần retry thấy imagePaths đã có nên bỏ qua bước upload.",
+            "lines": [702, 708],
+            "diff": [{ "op": "add", "path": "pending[0].imagePaths", "value": "cached for retry" }]
+          }
+        ],
+        "after": {
+          "label": "Sẵn sàng gửi tin kèm imagePaths (Server gắn vào bảng images trong Transaction)",
+          "data": { "imagePaths": ["temp/msg/p1.jpg", "temp/msg/p2.jpg"] }
+        }
+      }
+    },
+    {
+      "id": "pre-seen-debounce",
+      "lane": "mobile",
+      "col": 1,
+      "row": 0,
+      "title": "Đánh dấu Đã xem (Debounce 1 giây)",
+      "symbol": "ConversationBloc._onSeen / _flushRead",
+      "kind": "bloc",
+      "summary": "Khi màn chat đang hiển thị và có tin mới hơn `_lastReadSeq`, BLoC chờ 1 giây gom nhiều tin đến liên tiếp rồi mới gọi 1 lệnh `markRead(newestSeq)`. Nếu rời màn hình trước 1 giây, `close()` tự xả lệnh cuối cùng.",
+      "miniIO": { "in": "ConversationSeenEvent", "out": "POST /read { seq }" },
+      "configItems": [
+        { "key": "_readDelay", "default": "1 giây", "desc": "Gom nhiều tin liên tiếp thành 1 lần gọi markRead với số seq lớn nhất." }
+      ],
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+        "startLine": 786,
+        "endLine": 811,
+        "anchor": "Future<void> _flushRead()"
+      },
+      "dataFlow": {
+        "before": { "label": "Lan vừa thấy tin 102 của Toàn", "data": { "_lastReadSeq": 0, "newestSeq": 102 } },
+        "steps": [
+          {
+            "title": "Hẹn Timer 1 giây (_readTimer ??= Timer)",
+            "detail": "Không gọi API liên tục khi khách bắn 5 tin liền nhau.",
+            "lines": [786, 788],
+            "diff": [{ "op": "add", "path": "_readTimer", "value": "1000ms" }]
+          },
+          {
+            "title": "Cập nhật _lastReadSeq & gọi POST /read; lỗi thì trả lại mốc cũ",
+            "detail": "Đảm bảo lần sau sẽ thử báo lại nếu request bị rớt mạng.",
+            "lines": [790, 810],
+            "diff": [{ "op": "change", "path": "_lastReadSeq", "from": 0, "to": 102 }]
+          }
+        ],
+        "after": { "label": "Gửi mốc đọc 102 lên server", "data": { "seq": "102" } }
+      }
+    },
+    {
+      "id": "pre-read-be",
+      "lane": "backend",
+      "col": 1,
+      "row": 0,
+      "title": "Bookmark Đã xem & Chặn lộ ghi chú nội bộ",
+      "symbol": "ChatMessageService.markRead / emitRead",
+      "kind": "service",
+      "summary": "Kẹp `readSeq = min(seq, maxSeq)` để không vượt quá tin cuối, ghi tiến `GREATEST(lastReadSeq, readSeq)`. Khi báo cho khách thuê: 1) kẹp theo `lastPublicMessageSeq` để khách không đoán ra có ghi chú nội bộ, 2) ẩn tên nhân sự (`userId: null, name: null`), 3) chỉ tính người có quyền `chat.reply`.",
+      "miniIO": { "in": "seq + isShared", "out": "chat_read (ẩn tên & nội bộ)" },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatMessageService.ts",
+        "startLine": 484,
+        "endLine": 576,
+        "anchor": "const visibleSeq = isTenantChat ? minSeq(seq, lastPublicMessageSeq) : seq;"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Lan đọc tới tin 103 (trong đó 103 là ghi chú nội bộ, 102 là tin công khai cuối)",
+          "data": { "userId": "Lan", "seq": "103", "lastPublicMessageSeq": "102", "isShared": true }
+        },
+        "steps": [
+          {
+            "title": "Dời bookmark GREATEST & báo tắt số đỏ cho máy khác của Lan",
+            "detail": "Phát CONVERSATION UPDATED vào Rooms.user(Lan) để máy tính bảng của Lan tắt số đỏ.",
+            "lines": [492, 509],
+            "diff": [{ "op": "change", "path": "conversation_reads(Lan).lastReadSeq", "from": "0", "to": "103" }]
+          },
+          {
+            "title": "Kẹp theo lastPublicMessageSeq & giấu danh tính khi báo Toàn",
+            "detail": "visibleSeq = min(103, 102) = 102. Gửi { userId: null, name: null, seq: '102' } vào Rooms.user(Toàn) để Toàn chỉ thấy 'Đã xem' ở tin 102.",
+            "lines": [545, 575],
+            "diff": [
+              { "op": "add", "path": "receiptForTenant", "value": "{ userId: null, name: null, seq: '102' }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Toàn thấy 'Đã xem' đúng ở tin 102 mà không biết có ghi chú 103",
+          "data": { "userId": null, "name": null, "seq": "102" }
+        }
+      }
+    },
+    {
+      "id": "pre-typing-mobile",
+      "lane": "mobile",
+      "col": 2,
+      "row": 0,
+      "title": "Đang nhập (Báo thưa 3s, tự tắt sau 6s)",
+      "symbol": "ConversationBloc._onTyping / _onTypingReceived",
+      "kind": "bloc",
+      "summary": "Khi gõ chữ (không phải tab ghi chú nội bộ), BLoC chặn throttle tối đa 3 giây mới gọi POST `/typing` 1 lần. Bên nhận mở Timer 6 giây cho từng `userId`: hết 6 giây không có tín hiệu mới (hoặc tin của người đó tới) thì tự tắt dòng 'đang nhập...'.",
+      "miniIO": { "in": "keystroke", "out": "throttle 3s / timeout 6s" },
+      "configItems": [
+        { "key": "chatTypingInterval", "default": "3 giây", "desc": "Khoảng cách tối thiểu giữa 2 lần gửi tín hiệu đang nhập." },
+        { "key": "chatTypingTimeout", "default": "6 giây", "desc": "Thời gian tự ẩn dòng 'đang nhập...' nếu đối phương ngừng gõ." }
+      ],
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+        "startLine": 537,
+        "endLine": 577,
+        "anchor": "Future<void> _onTyping("
+      },
+      "dataFlow": {
+        "before": { "label": "Lan bắt đầu gõ trả lời Toàn", "data": { "_typingThrottle": null } },
+        "steps": [
+          {
+            "title": "Throttle 3 giây ở phía gửi",
+            "detail": "Gửi POST /typing; hủy throttle ngay khi tin gửi xong để câu tiếp theo báo tức thì.",
+            "lines": [549, 558],
+            "diff": [{ "op": "add", "path": "_typingThrottle", "value": "Timer(3s)" }]
+          },
+          {
+            "title": "Hẹn tự tắt 6 giây theo từng userId ở phía nhận",
+            "detail": "Mỗi lần nhận chat_typing lại reset Timer 6s của userId đó.",
+            "lines": [560, 576],
+            "diff": [{ "op": "add", "path": "state.typing", "value": "['Lan · Nhà trọ A']" }]
+          }
+        ],
+        "after": { "label": "Hiển thị mượt mà, không ghi DB", "data": { "typing": ["Lan"], "autoHideAfter": "6s" } }
+      }
+    },
+    {
+      "id": "pre-typing-be",
+      "lane": "backend",
+      "col": 2,
+      "row": 0,
+      "title": "Server chuyển lời Đang nhập (không ghi DB / không Push)",
+      "symbol": "ChatMessageService.notifyTyping",
+      "kind": "realtime",
+      "summary": "Server không ghi bất kỳ dòng DB nào và không bắn push; chỉ lấy tên người gửi rồi phát thẳng event `CHAT_TYPING` sang phòng đối phương (lọc bỏ phòng riêng của chính người đang gõ).",
+      "miniIO": { "in": "POST /typing", "out": "CHAT_TYPING (ephemeral)" },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatMessageService.ts",
+        "startLine": 517,
+        "endLine": 542,
+        "anchor": "public async notifyTyping("
+      },
+      "dataFlow": {
+        "before": { "label": "Tín hiệu từ Lan", "data": { "userId": "Lan", "senderRole": "staff" } },
+        "steps": [
+          {
+            "title": "Phát CHAT_TYPING trừ phòng riêng của chính người gõ",
+            "detail": "Toàn nhận được { userId: Lan, name: 'Lan', senderRole: 'staff' }.",
+            "lines": [523, 541],
+            "diff": [{ "op": "add", "path": "event", "value": "CHAT_TYPING (0 DB writes)" }]
+          }
+        ],
+        "after": { "label": "Chuyển tiếp tức thì", "data": { "dbWrites": 0, "push": false } }
+      }
+    },
+    {
+      "id": "pre-resync",
+      "lane": "sync",
+      "col": 1,
+      "row": 0,
+      "title": "Mất mạng nối lại (Resync & chống đứt mạch hasGap)",
+      "symbol": "ConversationBloc._onRefresh",
+      "kind": "receiver",
+      "summary": "Khi Socket nối lại sau lúc mất mạng (`onResync`), BLoC chụp `newestSeq` hiện có rồi tải song song header + trang tin mới nhất (30 tin). Nếu lỡ nhiều hơn 1 trang (`hasGap == true`), chủ động bỏ phần tin cũ để không tạo khoảng trống bị mất tin ở giữa — khi cuộn lên `_onLoadMore` sẽ tải liền mạch lại.",
+      "miniIO": { "in": "onResync", "out": "mergeMessages / reset gap" },
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+        "startLine": 398,
+        "endLine": 445,
+        "anchor": "final hasGap ="
+      },
+      "dataFlow": {
+        "before": { "label": "Máy Lan rớt mạng 10 phút ở mốc seq 102, trong lúc đó có thêm 40 tin mới (tới seq 142)", "data": { "newestSeq": 102, "fetchedPage": "113..142 (30 tin)" } },
+        "steps": [
+          {
+            "title": "Phát hiện khoảng trống dữ liệu (hasGap)",
+            "detail": "Trang mới nhất có 30 tin (113..142) và tin cũ nhất trong trang (113) > newestSeq (102) → đã lỡ tin 103..112 ở giữa!",
+            "lines": [411, 415],
+            "diff": [{ "op": "add", "path": "hasGap", "value": true }]
+          },
+          {
+            "title": "Bỏ đoạn tin cũ để chống hiển thị đứt mạch & tải lại pins/reads",
+            "detail": "Chỉ giữ trang mới nhất 113..142 và đặt hasReachedMax = false để khi Lan cuộn lên, _onLoadMore(before: 113) tải lại đủ 103..112.",
+            "lines": [416, 437],
+            "diff": [
+              { "op": "change", "path": "messages", "from": "1..102", "to": "113..142 (liền mạch, không nhảy cóc)" },
+              { "op": "change", "path": "hasReachedMax", "from": true, "to": false }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Danh sách tin luôn liền mạch 100%, không bao giờ thiếu ngầm tin giữa",
+          "data": { "range": "113..142", "hasReachedMax": false }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-pre-seen-be",
+      "from": "pre-seen-debounce",
+      "to": "pre-read-be",
+      "label": "POST /read { seq }",
+      "kind": "sync",
+      "description": "Sau 1 giây nhìn thấy tin mới, Flutter gửi số seq lớn nhất lên endpoint markRead.",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP POST → ChatMessageService.markRead",
+        "callSite": { "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart", "line": 806, "code": "await _repository.markRead(conversationId, newestSeq, workspaceId: _workspaceId);", "anchor": "_repository.markRead(" },
+        "via": "POST .../read { seq } → ChatService.markWorkspaceRead → ChatMessageService.markRead",
+        "target": { "file": "_backend/src/modules/chat/chatMessageService.ts", "line": 489, "symbol": "ChatMessageService.markRead", "anchor": "public async markRead(" },
+        "bindings": [{ "arg": "newestSeq", "param": "seq", "sample": "\"103\"" }]
+      }
+    },
+    {
+      "id": "e-pre-typing-be",
+      "from": "pre-typing-mobile",
+      "to": "pre-typing-be",
+      "label": "POST /typing",
+      "kind": "sync",
+      "description": "Gửi tín hiệu đang nhập tối đa 3 giây/lần lên server để chuyển tiếp qua Socket.",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP POST → ChatMessageService.notifyTyping",
+        "callSite": { "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart", "line": 545, "code": "await _repository.sendTyping(conversationId, workspaceId: _workspaceId);", "anchor": "_repository.sendTyping(" },
+        "via": "POST .../typing (chatTypingRateLimiter) → ChatMessageService.notifyTyping",
+        "target": { "file": "_backend/src/modules/chat/chatMessageService.ts", "line": 517, "symbol": "ChatMessageService.notifyTyping", "anchor": "public async notifyTyping(" }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "read-and-typing",
+      "title": "Đã xem (giấu ghi chú) & Đang nhập (3s / 6s)",
+      "description": "Lan đọc tin sau 1 giây báo markRead (khách chỉ thấy 'Đã xem' tới tin công khai cuối, ẩn tên) và gõ trả lời với throttle 3s / tự tắt 6s.",
+      "steps": [
+        { "nodeId": "pre-seen-debounce", "note": "Lan nhìn thấy tin mới → chờ 1 giây gom số seq lớn nhất rồi gửi." },
+        { "nodeId": "pre-read-be", "viaEdge": "e-pre-seen-be", "note": "Dời bookmark GREATEST, kẹp theo lastPublicMessageSeq và giấu tên nhân sự khi báo Toàn." },
+        { "nodeId": "pre-typing-mobile", "note": "Lan gõ chữ → gửi POST /typing tối đa 3s/lần; máy Toàn tự tắt sau 6s." },
+        { "nodeId": "pre-typing-be", "viaEdge": "e-pre-typing-be", "note": "Server chuyển tiếp CHAT_TYPING qua Socket mà không ghi DB hay gửi push." }
+      ]
+    },
+    {
+      "id": "images-and-resync",
+      "title": "Gửi ảnh (giữ cache Retry) & Mất mạng tải bù (hasGap)",
+      "description": "Upload ảnh trước lưu lại imagePaths để retry không upload lại, và cơ chế chống đứt mạch dữ liệu khi rớt mạng lâu hơn 1 trang tin.",
+      "steps": [
+        { "nodeId": "pre-image-upload", "note": "Upload tối đa 10 ảnh trước và cất imagePaths vào PendingMessage phòng gửi lỗi." },
+        { "nodeId": "pre-resync", "note": "Khi mạng nối lại (onResync): nếu lỡ quá 30 tin (hasGap) thì cắt bỏ đoạn cũ để cuộn lên tải liền mạch." }
+      ]
+    }
+  ]
+}

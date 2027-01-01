@@ -1,0 +1,407 @@
+{
+  "version": "1.0",
+  "id": "chat-actions",
+  "category": "feature",
+  "title": "Chat: Thu hồi, Xóa, Cảm xúc, Ghim & Trích tin",
+  "subtitle": "Các thao tác nhấn giữ trên tin nhắn và cuộc trò chuyện: Thu hồi 15 phút kèm dọn ảnh Cloudinary, Xóa phía mình, Thả cảm xúc optimistic, Ghim tin, Ghim cuộc và Trích tin trả lời",
+  "module": "chat",
+  "cast": [
+    { "id": "toan", "name": "Toàn (Tenant)", "role": "Người thuê vừa gửi ảnh CCCD (tin 117) và muốn thu hồi trong 15 phút", "theme": "sender" },
+    { "id": "hung", "name": "Hùng (Landlord)", "role": "Chủ Nhà trọ A — ghim tin đặt cọc (tin 118) và ghim cuộc trò chuyện của Toàn", "theme": "accent" },
+    { "id": "lan", "name": "Lan (Staff)", "role": "Nhân sự thả cảm xúc, xóa tin phía mình và chạm khung trích để nhảy về tin gốc", "theme": "receiver" }
+  ],
+  "lanes": [
+    { "id": "mobile", "title": "1. Mobile BLoC", "subtitle": "Optimistic & Tìm tin gốc", "theme": "sender" },
+    { "id": "backend", "title": "2. Backend Service", "subtitle": "ChatMessageService · ChatService", "theme": "server" },
+    { "id": "async", "title": "3. Cleanup & Realtime", "subtitle": "ImageCleanupWorker · Socket", "theme": "infra" }
+  ],
+  "nodes": [
+    {
+      "id": "act-recall",
+      "lane": "backend",
+      "col": 0,
+      "row": 0,
+      "title": "Thu hồi tin (hạn 15 phút theo giờ DB)",
+      "symbol": "ChatMessageService.recall",
+      "kind": "service",
+      "summary": "Khóa cuộc trò chuyện, kiểm tra chính chủ và hạn 15 phút ngay trong SQL, gỡ ảnh ra khỏi tin, tính lại awaitingReply theo tin công khai gần nhất, phát socket UPDATED tới mọi phía và đẩy job xóa file Cloudinary.",
+      "analogy": "Rút lại lá thư đã gửi trong vòng 15 phút: xóa ruột thư ở cả hai phía, còn file ảnh thì giao cho đội dọn nền xóa sạch trên Cloudinary.",
+      "miniIO": { "in": "messageId", "out": "isRecalled: true + cleanupJob" },
+      "configItems": [
+        { "key": "CHAT_RECALL_WINDOW_MINUTES", "default": "15 phút", "desc": "Tính theo đồng hồ PostgreSQL để không bị lệ thuộc giờ máy client." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatMessageService.ts",
+        "startLine": 261,
+        "endLine": 318,
+        "anchor": "public async recall("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Tin ảnh 117 của Toàn gửi cách đây 2 phút",
+          "data": { "id": "msg-117", "senderId": "Toàn", "recalledAt": null, "images": ["img-2"] }
+        },
+        "steps": [
+          {
+            "title": "Khóa cuộc trò chuyện & kiểm tra quyền + hạn 15 phút",
+            "detail": "Chỉ chủ nhân tin nhắn loại TEXT/IMAGE mới thu hồi được; thu hồi lại tin đã thu hồi là idempotent (không báo lỗi).",
+            "lines": [266, 286],
+            "diff": [
+              { "op": "change", "path": "message.content", "from": "Ảnh phòng", "to": null },
+              { "op": "add", "path": "message.recalledAt", "value": "NOW()" }
+            ]
+          },
+          {
+            "title": "Gỡ liên kết ảnh & tính lại awaitingReply",
+            "detail": "detachFromMessage trả về danh sách imageIds cần xóa vật lý; cập nhật lại trạng thái chờ trả lời theo tin công khai cuối còn lại.",
+            "lines": [287, 302],
+            "diff": [
+              { "op": "add", "path": "removedImageIds", "value": ["img-2"] }
+            ]
+          },
+          {
+            "title": "Phát Socket UPDATED mọi phía & đẩy ImageCleanupQueue",
+            "detail": "Mọi máy đang mở sửa tin 117 tại chỗ thành 'Tin nhắn đã được thu hồi' (kể cả trong khung trích của tin khác).",
+            "lines": [306, 316],
+            "diff": [
+              { "op": "add", "path": "socketAction", "value": "UPDATED { isRecalled: true }" },
+              { "op": "add", "path": "cleanupJob", "value": "addCleanupJob(['img-2'])" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "MessageDto sau thu hồi",
+          "data": { "id": "msg-117", "isRecalled": true, "content": null, "images": [] },
+          "sideEffects": ["Đẩy job nền xóa file ảnh trên Cloudinary"]
+        }
+      }
+    },
+    {
+      "id": "act-cleanup-worker",
+      "lane": "async",
+      "col": 0,
+      "row": 0,
+      "title": "ImageCleanupWorker: Xóa file ảnh trên Cloudinary",
+      "symbol": "ImageCleanupWorker.handleJob",
+      "kind": "queue",
+      "summary": "Chạy nền độc lập (concurrency = 5) gọi ImageService.deleteTempImages(imageIds) để xóa file thật trên Cloudinary. Nếu mạng lỗi thì tự retry theo BaseQueue; hết lượt thì cron dọn ảnh tạm ban đêm xử lý tiếp.",
+      "miniIO": { "in": "job{imageIds}", "out": "Cloudinary deleted" },
+      "codeRef": {
+        "file": "_backend/src/queues/image/imageCleanupWorker.ts",
+        "startLine": 19,
+        "endLine": 23,
+        "anchor": "deleteTempImages(job.data.imageIds)"
+      },
+      "dataFlow": {
+        "before": { "label": "Job trong image-cleanup-queue", "data": { "imageIds": ["img-2"] } },
+        "steps": [
+          {
+            "title": "Xóa file vật lý trên Cloudinary & dọn record ảnh",
+            "detail": "Không chặn HTTP response của lệnh thu hồi tin nhắn.",
+            "lines": [20, 22],
+            "diff": [{ "op": "remove", "path": "cloudinary['img-2']", "value": "deleted" }]
+          }
+        ],
+        "after": { "label": "File ảnh đã xóa sạch", "data": { "deleted": ["img-2"] } }
+      }
+    },
+    {
+      "id": "act-hide",
+      "lane": "backend",
+      "col": 1,
+      "row": 0,
+      "title": "Xóa phía mình (chỉ ẩn với user gọi)",
+      "symbol": "ChatMessageService.hide",
+      "kind": "service",
+      "summary": "Ghi 1 dòng vào bảng `message_hides` (không xóa bảng `messages`). Chỉ phát socket DELETED vào đúng phòng riêng `user:{userId}` để các thiết bị khác của chính người đó ẩn tin theo — phía bên kia vẫn thấy nguyên vẹn.",
+      "miniIO": { "in": "userId + messageId", "out": "message_hides + user:{id}" },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatMessageService.ts",
+        "startLine": 430,
+        "endLine": 462,
+        "anchor": "public async hide("
+      },
+      "dataFlow": {
+        "before": { "label": "Lan chọn 'Xóa ở phía mình' tin 115", "data": { "userId": "Lan", "messageId": "msg-115" } },
+        "steps": [
+          {
+            "title": "Kiểm tra không phải tin hệ thống & ghi message_hides",
+            "detail": "Không cho phép ẩn tin SYSTEM; ghi cặp (messageId, userId) vào bảng message_hides.",
+            "lines": [436, 447],
+            "diff": [{ "op": "add", "path": "message_hides", "value": "(msg-115, Lan)" }]
+          },
+          {
+            "title": "Chỉ phát socket vào Rooms.user(userId)",
+            "detail": "Phát CHAT_MESSAGE DELETED + CONVERSATION UPDATED chỉ cho các máy của Lan; Toàn và Hùng không hề bị ảnh hưởng.",
+            "lines": [448, 461],
+            "diff": [{ "op": "add", "path": "rooms", "value": ["user:Lan (chỉ máy của Lan)"] }]
+          }
+        ],
+        "after": {
+          "label": "Ẩn hoàn toàn phía Lan",
+          "data": { "hiddenFor": "Lan", "visibleForOthers": true }
+        }
+      }
+    },
+    {
+      "id": "act-pin-msg",
+      "lane": "backend",
+      "col": 2,
+      "row": 0,
+      "title": "Ghim / Bỏ ghim tin (tối đa 3 tin + tin hệ thống)",
+      "symbol": "ChatMessageService.setPinned",
+      "kind": "service",
+      "summary": "Kiểm tra giới hạn tối đa 3 tin ghim theo từng visibility (ghim tin công khai tính riêng với ghim ghi chú nội bộ), cập nhật `pinnedAt` và tự sinh thêm 1 tin SYSTEM báo ai đã ghim có cùng visibility với tin gốc.",
+      "miniIO": { "in": "messageId + isPinned", "out": "[pinnedMsg, systemNotice]" },
+      "configItems": [
+        { "key": "CHAT_MAX_PINS", "default": "3 tin", "desc": "Đếm riêng theo visibility (công khai vs nội bộ) để khách không biết khu trọ đã ghim bao nhiêu ghi chú." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatMessageService.ts",
+        "startLine": 321,
+        "endLine": 395,
+        "anchor": "public async setPinned("
+      },
+      "dataFlow": {
+        "before": { "label": "Hùng ghim tin cọc 118", "data": { "messageId": "msg-118", "currentPins": 0, "max": 3 } },
+        "steps": [
+          {
+            "title": "Kiểm tra giới hạn CHAT_MAX_PINS (3) theo visibility",
+            "detail": "Đủ 3 tin ghim → trả 409 Conflict. Nếu trạng thái đã khớp (ghim lại tin đã ghim) → trả về không làm gì.",
+            "lines": [343, 356],
+            "diff": [{ "op": "change", "path": "msg-118.pinnedAt", "from": null, "to": "2027-01-01T19:40Z" }]
+          },
+          {
+            "title": "Ghi kèm 1 tin SYSTEM cùng visibility & phát 2 sự kiện",
+            "detail": "Ghim ghi chú nội bộ sinh tin SYSTEM visibility='internal' nên không lọt ra máy khách; trả về mảng [tin 118, tin hệ thống 119].",
+            "lines": [362, 394],
+            "diff": [
+              { "op": "add", "path": "systemNotice", "value": "seq=119 event='pinned' replyToId='msg-118'" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Trả về tin vừa ghim + dòng thông báo hệ thống",
+          "data": { "messages": ["msg-118 (pinned)", "msg-119 (Hùng đã ghim...)"] }
+        }
+      }
+    },
+    {
+      "id": "act-react-bloc",
+      "lane": "mobile",
+      "col": 0,
+      "row": 0,
+      "title": "Thả cảm xúc Optimistic (lỗi tự hoàn tác)",
+      "symbol": "ConversationBloc._onReact",
+      "kind": "bloc",
+      "summary": "Lưu cảm xúc cũ (`previous`), vẽ cảm xúc mới lên màn hình ngay lập tức để phản hồi 0ms, rồi mới gọi API PUT reaction. Nếu mạng lỗi hoặc tin vừa bị thu hồi → hoàn tác lại đúng `previous` và báo lỗi.",
+      "miniIO": { "in": "messageId + emoji?", "out": "Optimistic UI / Rollback" },
+      "configItems": [
+        { "key": "chatReactions", "default": "['👍','❤️','😂','😮','😢','🙏']", "desc": "6 emoji hợp lệ khớp giữa Flutter và Backend." }
+      ],
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+        "startLine": 572,
+        "endLine": 616,
+        "anchor": "Future<void> _onReact("
+      },
+      "dataFlow": {
+        "before": { "label": "Tin 118 chưa có cảm xúc của Lan", "data": { "previous": null, "nextEmoji": "👍" } },
+        "steps": [
+          {
+            "title": "Lưu cảm xúc cũ & emit cảm xúc mới ngay lập tức (0ms)",
+            "detail": "UI hiện ngay icon 👍 không chờ mạng.",
+            "lines": [589, 600],
+            "diff": [{ "op": "add", "path": "msg-118.reactions[Lan]", "value": "👍" }]
+          },
+          {
+            "title": "Gọi API PUT reaction; lỗi thì trả về previous",
+            "detail": "Thành công thì applyUpdate bằng bản chuẩn từ server; thất bại thì emit(withEmoji(previous)).",
+            "lines": [601, 615],
+            "diff": [{ "op": "keep", "path": "onFailure", "value": "rollback về previous (null)" }]
+          }
+        ],
+        "after": { "label": "Cảm xúc khớp với server", "data": { "reactions": [{ "userId": "Lan", "emoji": "👍" }] } }
+      }
+    },
+    {
+      "id": "act-react-be",
+      "lane": "async",
+      "col": 1,
+      "row": 0,
+      "title": "Backend Reaction (không push, không đổi thứ tự)",
+      "symbol": "ChatMessageService.react",
+      "kind": "service",
+      "summary": "Khóa conversation để không thả cảm xúc vào tin đang bị thu hồi, kiểm tra `isReplyable`, cập nhật bảng `message_reactions`, rồi chỉ phát `CHAT_MESSAGE UPDATED` (không gửi push FCM và không đẩy cuộc trò chuyện lên đầu).",
+      "miniIO": { "in": "emoji | null", "out": "CHAT_MESSAGE UPDATED" },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatMessageService.ts",
+        "startLine": 398,
+        "endLine": 427,
+        "anchor": "public async react("
+      },
+      "dataFlow": {
+        "before": { "label": "PUT reaction từ máy Lan", "data": { "messageId": "msg-118", "emoji": "👍" } },
+        "steps": [
+          {
+            "title": "Khóa cuộc trò chuyện, kiểm tra isReplyable & lưu reaction",
+            "detail": "Nếu emoji === null thì gỡ cảm xúc cũ của user khỏi message_reactions.",
+            "lines": [405, 420],
+            "diff": [{ "op": "add", "path": "message_reactions", "value": "(msg-118, Lan, '👍')" }]
+          },
+          {
+            "title": "Chỉ emitMessages UPDATED (không gọi emitWritten hay push)",
+            "detail": "Không đổi lastMessageSeq, không rung máy, không bật số đỏ.",
+            "lines": [422, 426],
+            "diff": [{ "op": "add", "path": "socket", "value": "CHAT_MESSAGE UPDATED" }]
+          }
+        ],
+        "after": { "label": "Máy đang mở cập nhật cảm xúc tại chỗ", "data": { "pushSent": false, "orderChanged": false } }
+      }
+    },
+    {
+      "id": "act-pin-conv",
+      "lane": "async",
+      "col": 2,
+      "row": 0,
+      "title": "Ghim cuộc trò chuyện (riêng từng người, tối đa 5)",
+      "symbol": "ChatService.pinConversation",
+      "kind": "service",
+      "summary": "Đếm số cuộc trò chuyện đang ghim của riêng `userId` (giới hạn 5), lưu cột `pinnedAt` ngay trong bảng `conversation_reads` (nằm cạnh bookmark đã đọc) và chỉ báo socket cho các thiết bị khác của chính `userId`.",
+      "miniIO": { "in": "conversationId + isPinned", "out": "conversation_reads.pinnedAt" },
+      "configItems": [
+        { "key": "CHAT_MAX_PINNED_CONVERSATIONS", "default": "5 cuộc", "desc": "Mỗi user ghim tối đa 5 cuộc trò chuyện trong cùng phạm vi." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatService.ts",
+        "startLine": 1002,
+        "endLine": 1030,
+        "anchor": "private async pinConversation("
+      },
+      "dataFlow": {
+        "before": { "label": "Hùng ghim cuộc trò chuyện của Toàn", "data": { "userId": "Hùng", "pinnedCount": 0, "limit": 5 } },
+        "steps": [
+          {
+            "title": "Kiểm tra giới hạn 5 cuộc đang ghim",
+            "detail": "Quá 5 cuộc khác → ném 409 Conflict.",
+            "lines": [1008, 1020],
+            "diff": [{ "op": "keep", "path": "othersPinned", "value": "0 < 5" }]
+          },
+          {
+            "title": "Lưu pinnedAt vào conversation_reads & báo máy khác của Hùng",
+            "detail": "Phát CONVERSATION UPDATED chỉ vào Rooms.user(Hùng); Toàn và Lan không thấy thay đổi gì.",
+            "lines": [1022, 1029],
+            "diff": [{ "op": "add", "path": "conversation_reads(Hùng).pinnedAt", "value": "NOW()" }]
+          }
+        ],
+        "after": { "label": "Cuộc của Toàn đứng đầu danh sách trên mọi máy của Hùng", "data": { "isPinned": true, "scope": "user:Hùng" } }
+      }
+    },
+    {
+      "id": "act-find-reply",
+      "lane": "mobile",
+      "col": 2,
+      "row": 0,
+      "title": "Chạm khung trích (Reply): Tải từng trang tìm tin gốc",
+      "symbol": "ConversationBloc._onFindMessage",
+      "kind": "bloc",
+      "summary": "Khi người dùng chạm vào khung trích của một tin trả lời mà tin gốc nằm sâu ở trang cũ chưa tải: lặp tải từng trang lớn (`chatFindPageSize = 100`) tới khi vượt qua `seq` của tin gốc; nếu đi qua rồi mà không thấy nghĩa là user đã xóa tin đó ở phía mình.",
+      "miniIO": { "in": "replyTo(id, seq)", "out": "messages loaded / deleted msg" },
+      "configItems": [
+        { "key": "chatFindPageSize", "default": "100 tin / lần", "desc": "Tải trang lớn hơn (100 thay vì 30) để tìm tin gốc nhanh với ít lần gọi mạng." }
+      ],
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+        "startLine": 359,
+        "endLine": 395,
+        "anchor": "Future<void> _onFindMessage("
+      },
+      "dataFlow": {
+        "before": { "label": "Lan chạm khung trích tin 45 (hiện mới tải tới tin 90)", "data": { "targetSeq": 45, "oldestLoadedSeq": 90 } },
+        "steps": [
+          {
+            "title": "Vòng lặp tải lùi từng trang 100 tin cho tới khi seq <= 45",
+            "detail": "Kiểm tra oldestSeq sau mỗi lượt để tránh gãy mạch nếu có refresh xảy ra giữa chừng.",
+            "lines": [369, 384],
+            "diff": [{ "op": "change", "path": "oldestLoadedSeq", "from": 90, "to": 1 }]
+          },
+          {
+            "title": "Tìm thấy → UI cuộn & nhấp nháy tin gốc; không thấy → báo đã xóa",
+            "detail": "Nếu đã tải qua seq 45 mà id không có trong list nghĩa là tin gốc nằm trong message_hides của người này.",
+            "lines": [385, 394],
+            "diff": [{ "op": "add", "path": "scrollTarget", "value": "msg-45 (highlighted)" }]
+          }
+        ],
+        "after": { "label": "Cuộn mượt tới đúng tin gốc", "data": { "found": true, "findingId": null } }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-recall-clean",
+      "from": "act-recall",
+      "to": "act-cleanup-worker",
+      "label": "addCleanupJob(imageIds)",
+      "kind": "async",
+      "description": "Sau khi commit DB thu hồi tin, đẩy danh sách imageIds vừa gỡ sang ImageCleanupQueue để xóa file trên Cloudinary.",
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "BullMQ ImageCleanupQueue → Worker",
+        "callSite": { "file": "_backend/src/modules/chat/chatMessageService.ts", "line": 308, "code": "this.imageCleanupQueue.addCleanupJob(result.removedImageIds)", "anchor": "this.imageCleanupQueue" },
+        "via": "ChatMessageService.recall → image-cleanup-queue → ImageCleanupWorker.handleJob",
+        "target": { "file": "_backend/src/queues/image/imageCleanupWorker.ts", "line": 19, "symbol": "ImageCleanupWorker.handleJob", "anchor": "protected async handleJob(" },
+        "bindings": [{ "arg": "result.removedImageIds", "param": "job.data.imageIds", "sample": "[\"img-2\"]" }]
+      }
+    },
+    {
+      "id": "e-react-http",
+      "from": "act-react-bloc",
+      "to": "act-react-be",
+      "label": "PUT /reaction",
+      "kind": "sync",
+      "description": "Sau khi cập nhật UI optimistic, Flutter gọi PUT .../messages/:messageId/reaction lên Backend.",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP PUT → ChatMessageService.react",
+        "callSite": { "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart", "line": 594, "code": "await _repository.react(conversationId, event.messageId, event.emoji, ...);", "anchor": "_repository.react(" },
+        "via": "PUT .../messages/:messageId/reaction → ChatMessageService.react",
+        "target": { "file": "_backend/src/modules/chat/chatMessageService.ts", "line": 398, "symbol": "ChatMessageService.react", "anchor": "public async react(" },
+        "bindings": [
+          { "arg": "event.messageId", "param": "messageId", "sample": "\"msg-118\"" },
+          { "arg": "event.emoji", "param": "emoji", "sample": "\"👍\" | null" }
+        ]
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "recall-image",
+      "title": "Thu hồi tin ảnh (15p + Xóa Cloudinary)",
+      "description": "Toàn thu hồi ảnh CCCD trong hạn 15 phút: DB xóa nội dung & gỡ ảnh, phát socket sửa tin tại chỗ ở mọi phía, và BullMQ xóa file trên Cloudinary.",
+      "steps": [
+        { "nodeId": "act-recall", "note": "Kiểm tra chính chủ & mốc 15 phút theo giờ DB, gỡ ảnh và phát UPDATED tới mọi phía." },
+        { "nodeId": "act-cleanup-worker", "viaEdge": "e-recall-clean", "note": "ImageCleanupWorker chạy nền xóa file ảnh thật trên Cloudinary." }
+      ]
+    },
+    {
+      "id": "react-hide",
+      "title": "Thả cảm xúc Optimistic & Xóa phía mình",
+      "description": "Lan thả cảm xúc hiện tức thì (0ms) có hoàn tác khi lỗi; xóa phía mình chỉ ẩn trên các thiết bị của riêng Lan.",
+      "steps": [
+        { "nodeId": "act-react-bloc", "note": "Lưu cảm xúc cũ, vẽ ngay cảm xúc mới trên UI trước khi gọi API." },
+        { "nodeId": "act-react-be", "viaEdge": "e-react-http", "note": "Lưu vào message_reactions, phát UPDATED không push và không đảo thứ tự cuộc trò chuyện." },
+        { "nodeId": "act-hide", "note": "Xóa phía mình ghi vào message_hides và chỉ phát DELETED vào phòng riêng user:{Lan}." }
+      ]
+    },
+    {
+      "id": "pin-and-reply",
+      "title": "Ghim tin, Ghim cuộc & Tìm tin gốc (Reply)",
+      "description": "Hùng ghim tin cọc (tối đa 3 tin + tin hệ thống), ghim cuộc trò chuyện (tối đa 5 cuộc), và Lan chạm khung trích để tải lùi tìm tin gốc.",
+      "steps": [
+        { "nodeId": "act-pin-msg", "note": "Ghim tin kiểm tra giới hạn 3 tin theo visibility và tự tạo tin hệ thống đi kèm." },
+        { "nodeId": "act-pin-conv", "note": "Ghim cuộc trò chuyện ghi pinnedAt vào conversation_reads của riêng Hùng (tối đa 5 cuộc)." },
+        { "nodeId": "act-find-reply", "note": "Chạm khung trích tải lùi từng trang 100 tin tới khi tìm thấy seq tin gốc để cuộn tới." }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2052 @@
+{
+  "version": "1.0",
+  "id": "chat-send",
+  "title": "Luồng gửi tin nhắn Chat",
+  "subtitle": "Theo dõi dữ liệu biến đổi từ Flutter UI → BLoC → Express → Postgres Transaction → Realtime & BullMQ/FCM",
+  "module": "chat",
+  "cast": [
+    {
+      "id": "toan",
+      "name": "Toàn (Tenant)",
+      "role": "Người thuê đang xem tin đăng P.101 của Nhà trọ A (id: 7a00...0001)",
+      "theme": "sender"
+    },
+    {
+      "id": "lan",
+      "name": "Lan (Staff)",
+      "role": "Nhân sự Nhà trọ A, đang mở màn hình chat của khu trọ (id: 1a00...0002)",
+      "theme": "receiver"
+    },
+    {
+      "id": "hung",
+      "name": "Hùng (Landlord)",
+      "role": "Chủ Nhà trọ A, có toàn quyền (id: 4b00...0003)",
+      "theme": "accent"
+    },
+    {
+      "id": "tuan",
+      "name": "Tuấn (Staff)",
+      "role": "Nhân sự được gán quyền tạm tại Nhà trọ A, hiện đang tắt app (id: 2c00...0004)",
+      "theme": "infra"
+    }
+  ],
+  "lanes": [
+    {
+      "id": "mobile-ui",
+      "title": "1. Mobile UI",
+      "subtitle": "Flutter Composer",
+      "theme": "sender"
+    },
+    {
+      "id": "mobile-logic",
+      "title": "2. Mobile Logic",
+      "subtitle": "ConversationBloc & Dio",
+      "theme": "sender"
+    },
+    {
+      "id": "backend-entry",
+      "title": "3. Backend Entry",
+      "subtitle": "Routes & Controller",
+      "theme": "server"
+    },
+    {
+      "id": "backend-core",
+      "title": "4. Backend Core",
+      "subtitle": "ChatService & Transaction",
+      "theme": "server"
+    },
+    {
+      "id": "infra",
+      "title": "5. Storage & Fan-out",
+      "subtitle": "Postgres · Socket · BullMQ",
+      "theme": "infra"
+    },
+    {
+      "id": "receiver",
+      "title": "6. Máy nhận & Xác nhận",
+      "subtitle": "UI cập nhật song song",
+      "theme": "receiver"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ui-composer",
+      "lane": "mobile-ui",
+      "col": 1,
+      "row": 0,
+      "title": "Ngón tay bấm Gửi",
+      "symbol": "ChatComposer._send",
+      "kind": "ui",
+      "summary": "Đọc chữ đã mã hóa (kèm mã @mention nếu có) và danh sách ảnh, đẩy ra callback onSend rồi xóa trắng ô nhập ngay lập tức.",
+      "analogy": "Toàn gõ xong rồi bấm Gửi. Ô nhập lập tức trống trơn để cảm giác gõ mượt, còn việc gửi thật giao cho BLoC lo.",
+      "miniIO": {
+        "in": "text + images",
+        "out": "onSend(content)"
+      },
+      "configItems": [
+        { "key": "chatImagesMax", "default": "10", "desc": "Số ảnh tối đa chọn cùng lúc trong 1 tin nhắn (lib/utils/constanst.dart)." },
+        { "key": "chatTypingInterval / Timeout", "default": "3s / 6s", "desc": "Báo 'đang nhập' tối đa 3 giây/lần; phía nhận tự tắt sau 6 giây không có tín hiệu." }
+      ],
+      "codeRef": {
+        "file": "lib/features/chat/presentation/widgets/chat_composer.dart",
+        "startLine": 175,
+        "endLine": 185,
+        "anchor": "_controller.encodedText.trim()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Trạng thái ô nhập của Toàn",
+          "data": {
+            "encodedText": "  Phòng còn không ạ?  ",
+            "mentions": [],
+            "images": []
+          }
+        },
+        "steps": [
+          {
+            "title": "Cắt khoảng trắng thừa & bắn callback onSend",
+            "detail": "Lấy encodedText (đã chuẩn hóa mention), trim hai đầu rồi chuyển sang màn hình cha để tạo ConversationSendEvent.",
+            "lines": [176, 180],
+            "diff": [
+              {
+                "op": "change",
+                "path": "content",
+                "from": "  Phòng còn không ạ?  ",
+                "to": "Phòng còn không ạ?"
+              }
+            ]
+          },
+          {
+            "title": "Xóa trắng ô nhập và danh sách ảnh chọn tạm",
+            "detail": "Xóa ngay trên UI không chờ server trả lời để người dùng có thể gõ tin tiếp theo luôn.",
+            "lines": [181, 182],
+            "diff": [
+              {
+                "op": "change",
+                "path": "_controller.text",
+                "from": "Phòng còn không ạ?",
+                "to": ""
+              },
+              {
+                "op": "keep",
+                "path": "_images",
+                "value": []
+              }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Dữ liệu truyền sang BLoC",
+          "data": {
+            "content": "Phòng còn không ạ?",
+            "mentions": [],
+            "images": [],
+            "isInternal": false
+          },
+          "sideEffects": [
+            "Ô nhập trên màn hình trở về rỗng",
+            "Phát ConversationSendEvent vào ConversationBloc"
+          ]
+        }
+      },
+      "scenarioOverrides": {
+        "internal-note": {
+          "title": "Lan gửi ở tab Ghi chú nội bộ",
+          "symbol": "WorkspaceComposer._buildComposer",
+          "summary": "Khu trọ có 2 tab riêng (Trả lời khách / Ghi chú nội bộ) giữ 2 bản nháp độc lập; ở tab Ghi chú sẽ gắn isInternal = true và tắt hẳn sự kiện đang nhập (onTyping: null).",
+          "analogy": "Lan viết giấy note dán riêng trong phòng nhân viên, không để khách thấy cả dấu 'đang nhập...'.",
+          "codeRef": {
+            "file": "lib/features/chat/presentation/widgets/workspace_composer.dart",
+            "startLine": 35,
+            "endLine": 51,
+            "anchor": "isInternal: isNote"
+          },
+          "dataFlow": {
+            "before": {
+              "label": "Tab Ghi chú nội bộ trên máy Lan",
+              "data": {
+                "isNoteMode": true,
+                "encodedText": "@[Tuấn](2c00...0004) khách hỏi P.101, nhớ báo giá mới nhé",
+                "onTyping": null
+              }
+            },
+            "steps": [
+              {
+                "title": "Tắt báo 'đang nhập' khi đang viết ghi chú",
+                "detail": "Truyền onTyping: null để khách không thấy dòng 'Lan đang nhập...' rồi lại không nhận được tin nào.",
+                "lines": [43, 44],
+                "diff": [
+                  {
+                    "op": "keep",
+                    "path": "onTyping",
+                    "value": null
+                  }
+                ]
+              },
+              {
+                "title": "Đóng cờ isInternal = true khi gọi onSend",
+                "detail": "Gắn cờ nội bộ ngay từ tầng UI để truyền thẳng xuống BLoC và Backend.",
+                "lines": [46, 48],
+                "diff": [
+                  {
+                    "op": "add",
+                    "path": "isInternal",
+                    "value": true
+                  }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Dữ liệu truyền sang BLoC của Lan",
+              "data": {
+                "content": "@[Tuấn](2c00...0004) khách hỏi P.101, nhớ báo giá mới nhé",
+                "mentions": [
+                  { "userId": "2c00...0004", "name": "Tuấn" }
+                ],
+                "isInternal": true
+              },
+              "sideEffects": [
+                "Không phát tín hiệu typing tới Toàn",
+                "Phát ConversationSendEvent(isInternal: true)"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "bloc-optimistic",
+      "lane": "mobile-logic",
+      "col": 1,
+      "row": 0,
+      "title": "Tạo tin chờ & gắn clientId",
+      "symbol": "ConversationBloc._onSend",
+      "kind": "bloc",
+      "summary": "Sinh mã UUID clientId duy nhất trên máy, đẩy ngay 1 PendingMessage vào state.pending để hiện bong bóng mờ 'Đang gửi...' rồi xếp vào hàng đợi tuần tự _sendQueue.",
+      "analogy": "Đóng tem mã vận đơn (clientId) lên phong bì ngay khi bỏ vào giỏ, hiện ngay trên màn hình để người dùng không thấy bị khựng.",
+      "miniIO": {
+        "in": "SendEvent",
+        "out": "pending[] + queue"
+      },
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+        "startLine": 649,
+        "endLine": 670,
+        "anchor": "PendingMessage("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "ConversationState trước khi gửi",
+          "data": {
+            "conversationId": null,
+            "attachedListing": { "listingId": "1500...0101", "title": "Phòng 101" },
+            "pending": []
+          }
+        },
+        "steps": [
+          {
+            "title": "Sinh clientId & tạo PendingMessage",
+            "detail": "Tạo UUID ngẫu nhiên trên điện thoại để chống gửi trùng ở server nếu mạng chập chờn. Gắn kèm thẻ tin đăng (attachedListing) nếu có.",
+            "lines": [653, 661],
+            "diff": [
+              { "op": "add", "path": "pending[0].clientId", "value": "d100...00d1" },
+              { "op": "add", "path": "pending[0].content", "value": "Phòng còn không ạ?" },
+              { "op": "add", "path": "pending[0].listing", "value": "P.101" }
+            ]
+          },
+          {
+            "title": "Emit state mới & xếp vào hàng đợi tuần tự",
+            "detail": "Thêm vào state.pending, gỡ attachedListing để tin sau không gửi lại thẻ P.101 nữa, rồi gọi _enqueue để các tin đi ra đúng thứ tự.",
+            "lines": [662, 669],
+            "diff": [
+              { "op": "change", "path": "attachedListing", "from": "P.101", "to": null },
+              { "op": "add", "path": "_sendQueue", "value": "queued(d100...00d1)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "ConversationState ngay sau 1ms",
+          "data": {
+            "conversationId": null,
+            "attachedListing": null,
+            "pending": [
+              {
+                "clientId": "d100...00d1",
+                "content": "Phòng còn không ạ?",
+                "isFailed": false
+              }
+            ]
+          },
+          "sideEffects": [
+            "UI vẽ ngay bong bóng mờ 'Đang gửi...'",
+            "Xếp hàng gọi _deliver('d100...00d1')"
+          ]
+        }
+      },
+      "scenarioOverrides": {
+        "internal-note": {
+          "dataFlow": {
+            "before": {
+              "label": "ConversationState trên máy Lan",
+              "data": {
+                "conversationId": "c000...000c",
+                "pending": []
+              }
+            },
+            "steps": [
+              {
+                "title": "Tạo PendingMessage với cờ isInternal = true",
+                "detail": "BLoC đánh dấu tin chờ là ghi chú nội bộ để UI vẽ khung màu vàng ghi chú ngay lập tức.",
+                "lines": [653, 661],
+                "diff": [
+                  { "op": "add", "path": "pending[0].clientId", "value": "n200...00n2" },
+                  { "op": "add", "path": "pending[0].isInternal", "value": true }
+                ]
+              },
+              {
+                "title": "Đẩy vào hàng đợi _sendQueue",
+                "detail": "Chuyển sang _deliver để gửi qua endpoint phía khu trọ.",
+                "lines": [662, 669],
+                "diff": [
+                  { "op": "add", "path": "_sendQueue", "value": "queued(n200...00n2)" }
+                ]
+              }
+            ],
+            "after": {
+              "label": "ConversationState trên máy Lan",
+              "data": {
+                "conversationId": "c000...000c",
+                "pending": [
+                  {
+                    "clientId": "n200...00n2",
+                    "content": "@[Tuấn](2c00...0004) khách hỏi P.101, nhớ báo giá mới nhé",
+                    "isInternal": true
+                  }
+                ]
+              },
+              "sideEffects": [
+                "UI Lan hiện ngay bong bóng ghi chú vàng đang gửi"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "bloc-deliver",
+      "lane": "mobile-logic",
+      "col": 2,
+      "row": 0,
+      "title": "Chọn cửa HTTP & gửi đi",
+      "symbol": "ConversationBloc._deliver",
+      "kind": "api",
+      "summary": "Nếu có ảnh thì tải ảnh lên trước (lưu lại imagePaths để retry không upload lại). Sau đó rẽ nhánh: chưa có conversationId thì gọi sendFromListing, đã có thì gọi sendMessage.",
+      "analogy": "Người giao hàng nhìn địa chỉ: khách nhắn lần đầu từ tin đăng thì đi cửa 'Listings', đã có phòng chat rồi thì đi thẳng cửa 'Conversations'.",
+      "miniIO": {
+        "in": "PendingMessage",
+        "out": "HTTP POST / error"
+      },
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+        "startLine": 685,
+        "endLine": 760,
+        "anchor": "conversationId == null"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Trạng thái trước khi gọi HTTP",
+          "data": {
+            "conversationId": null,
+            "_listingId": "1500...0101",
+            "clientId": "d100...00d1",
+            "imagePaths": []
+          }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra ảnh đính kèm (nếu có thì upload trước)",
+            "detail": "Tin chữ thuần nên bỏ qua bước upload ảnh. Nếu có ảnh, ảnh upload xong sẽ lưu ngay vào PendingMessage để retry không phải upload lại.",
+            "lines": [694, 709],
+            "diff": [
+              { "op": "keep", "path": "imagePaths", "value": [] }
+            ]
+          },
+          {
+            "title": "Rẽ nhánh chọn endpoint gửi tin",
+            "detail": "Vì conversationId == null (Toàn chưa từng nhắn Nhà trọ A), app gọi _repository.sendFromListing(_listingId).",
+            "lines": [711, 728],
+            "diff": [
+              { "op": "add", "path": "httpMethod", "value": "POST /api/v1/chat/listings/1500...0101/messages" },
+              { "op": "add", "path": "header.X-Socket-Id", "value": "sock-toan-1" }
+            ]
+          },
+          {
+            "title": "Nếu lỗi mạng/server: đánh dấu tin thất bại",
+            "detail": "Khối catch giữ nguyên tin trong state.pending với error message (không xóa đi) để người dùng chạm gửi lại bằng đúng clientId cũ.",
+            "lines": [742, 757],
+            "diff": [
+              { "op": "keep", "path": "onError", "value": "pending[0].error = message (chuyển sang nhánh Retry)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Request đang gửi lên server",
+          "data": {
+            "endpoint": "POST /chat/listings/1500...0101/messages",
+            "body": {
+              "content": "Phòng còn không ạ?",
+              "clientId": "d100...00d1",
+              "imagePaths": []
+            }
+          },
+          "sideEffects": [
+            "AuthInterceptor tự gắn Authorization Bearer token & X-Socket-Id"
+          ]
+        }
+      },
+      "scenarioOverrides": {
+        "internal-note": {
+          "dataFlow": {
+            "before": {
+              "label": "Máy Lan đã có sẵn conversationId & workspaceId",
+              "data": {
+                "conversationId": "c000...000c",
+                "_workspaceId": "aa00...000a",
+                "isInternal": true
+              }
+            },
+            "steps": [
+              {
+                "title": "Đi vào nhánh sendMessage với workspaceId & isInternal",
+                "detail": "Vì đã có conversationId và _workspaceId, Dio gọi POST /workspaces/{wsId}/conversations/{id}/messages kèm isInternal: true.",
+                "lines": [718, 728],
+                "diff": [
+                  {
+                    "op": "add",
+                    "path": "endpoint",
+                    "value": "POST /workspaces/aa00...000a/conversations/c000...000c/messages"
+                  },
+                  { "op": "add", "path": "body.isInternal", "value": true }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Request ghi chú nội bộ gửi lên server",
+              "data": {
+                "endpoint": "POST /workspaces/aa00...000a/conversations/c000...000c/messages",
+                "body": {
+                  "content": "@[Tuấn](2c00...0004) khách hỏi P.101, nhớ báo giá mới nhé",
+                  "clientId": "n200...00n2",
+                  "isInternal": true
+                }
+              },
+              "sideEffects": [
+                "Gửi lên endpoint dành riêng cho nhân sự khu trọ"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "bloc-retry",
+      "lane": "mobile-logic",
+      "col": 0,
+      "row": 0,
+      "title": "Gửi lỗi & Chạm gửi lại",
+      "symbol": "ConversationBloc._onRetry",
+      "kind": "error",
+      "theme": "error",
+      "summary": "Khi HTTP timeout (có thể server thực ra đã lưu rồi nhưng phản hồi bị rớt giữa đường), tin hiện dấu đỏ. Người dùng chạm vào tin sẽ gọi _onRetry với NGUYÊN clientId cũ.",
+      "analogy": "Bưu điện báo mất sóng chưa biết thư tới chưa. Toàn bấm gửi lại đúng chiếc phong bì có mã vận đơn d100...00d1 đó.",
+      "miniIO": {
+        "in": "failed pending",
+        "out": "re-enqueue(clientId)"
+      },
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+        "startLine": 672,
+        "endLine": 683,
+        "anchor": "_onRetry("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Tin đang bị báo lỗi đỏ trên máy Toàn",
+          "data": {
+            "pending": [
+              {
+                "clientId": "d100...00d1",
+                "content": "Phòng còn không ạ?",
+                "isFailed": true,
+                "error": "Không có kết nối mạng"
+              }
+            ]
+          }
+        },
+        "steps": [
+          {
+            "title": "Tìm đúng tin bị lỗi theo clientId",
+            "detail": "Kiểm tra tin vẫn nằm trong pending và đang ở trạng thái isFailed để tránh bấm đúp khi đang gửi.",
+            "lines": [676, 677],
+            "diff": [
+              { "op": "keep", "path": "clientId", "value": "d100...00d1" }
+            ]
+          },
+          {
+            "title": "Xóa thông báo lỗi & xếp hàng gửi lại",
+            "detail": "Gọi _updatePending(..., error: null) để bong bóng chuyển lại 'Đang gửi...', rồi gọi _enqueue với đúng clientId cũ.",
+            "lines": [678, 679],
+            "diff": [
+              { "op": "change", "path": "pending[0].error", "from": "Không có kết nối mạng", "to": null },
+              { "op": "change", "path": "pending[0].isFailed", "from": true, "to": false }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Tin quay lại hàng đợi gửi đi",
+          "data": {
+            "clientId": "d100...00d1",
+            "isFailed": false,
+            "error": null
+          },
+          "sideEffects": [
+            "UI đổi dấu đỏ thành 'Đang gửi...'",
+            "Gọi lại _deliver('d100...00d1') với đúng clientId ban đầu"
+          ]
+        }
+      }
+    },
+    {
+      "id": "be-gate",
+      "lane": "backend-entry",
+      "col": 1,
+      "row": 0,
+      "title": "Qua các lớp gác & Controller",
+      "symbol": "ChatRoutes → ChatController.sendFromListing",
+      "kind": "controller",
+      "summary": "Yêu cầu đi qua authMiddleware (xác thực JWT), chatSendRateLimiter (chống spam), validate(sendMessageSchema) bằng Zod rồi vào Controller bóc listingId & req.user.sub.",
+      "analogy": "Lễ tân kiểm tra thẻ cư dân (JWT), xem có gửi quá nhanh không, soi mẫu đơn có hợp lệ không rồi mới chuyển hồ sơ vào phòng nghiệp vụ.",
+      "miniIO": {
+        "in": "HTTP req",
+        "out": "userId + dto"
+      },
+      "configItems": [
+        { "key": "chatSendRateLimiter", "default": "30 req / 60s / userId", "desc": "Giới hạn gửi tin & ghim theo userId (req.user.sub) trong rateLimitMiddleware.ts." },
+        { "key": "CHAT_MESSAGE_MAX_LENGTH", "default": "2000 ký tự", "desc": "Giới hạn độ dài nội dung tin nhắn kiểm tra qua Zod sendMessageSchema." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatRoutes.ts",
+        "startLine": 31,
+        "endLine": 46,
+        "anchor": "sendFromListing"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Raw HTTP Request tới Express",
+          "data": {
+            "path": "/api/v1/chat/listings/1500...0101/messages",
+            "headers": {
+              "Authorization": "Bearer eyJ...",
+              "X-Socket-Id": "sock-toan-1"
+            },
+            "body": {
+              "content": "Phòng còn không ạ?",
+              "clientId": "d100...00d1"
+            }
+          }
+        },
+        "steps": [
+          {
+            "title": "authMiddleware giải mã JWT & kiểm tra phiên",
+            "detail": "Gắn req.user = { sub: '7a00...0001', role: 'tenant', sid } và kiểm tra session không nằm trong Redis blacklist.",
+            "lines": [31, 31],
+            "diff": [
+              { "op": "add", "path": "req.user", "value": "{ sub: '7a00...0001', role: 'tenant' }" }
+            ]
+          },
+          {
+            "title": "Rate limit & Zod validate chuẩn hóa req.body",
+            "detail": "Chặn spam quá tần suất; Zod đảm bảo clientId là UUID hợp lệ, có content hoặc imagePaths, rồi gán mặc định imagePaths: [].",
+            "lines": [40, 45],
+            "diff": [
+              { "op": "add", "path": "req.body.imagePaths", "value": [] }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Tham số sạch truyền vào ChatService",
+          "data": {
+            "tenantId": "7a00...0001",
+            "userRole": "tenant",
+            "listingId": "1500...0101",
+            "dto": {
+              "content": "Phòng còn không ạ?",
+              "clientId": "d100...00d1",
+              "imagePaths": []
+            }
+          },
+          "sideEffects": [
+            "RequestContext lưu X-Socket-Id = 'sock-toan-1' để lát nữa trừ máy Toàn khi broadcast socket"
+          ]
+        }
+      }
+    },
+    {
+      "id": "svc-tenant-prep",
+      "lane": "backend-core",
+      "col": 0,
+      "row": 0,
+      "title": "Chuẩn bị cuộc trò chuyện & thẻ tin đăng",
+      "symbol": "ChatService.sendFromListing",
+      "kind": "service",
+      "summary": "Kiểm tra vai trò tenant, kiểm tra nhanh xem clientId đã từng gửi chưa (nếu retry thì bỏ qua bước check tin đăng còn mở), dựng thẻ listingCard và giao cho ChatMessageService.",
+      "analogy": "Phòng nghiệp vụ kiểm tra tin đăng P.101 còn đang cho thuê không để đóng gói kèm một tấm danh thiếp phòng P.101 chèn trước tin nhắn đầu tiên.",
+      "miniIO": {
+        "in": "listingId + dto",
+        "out": "listingCard + ensureConv"
+      },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatService.ts",
+        "startLine": 219,
+        "endLine": 252,
+        "anchor": "findConversationIdByClientId"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Input vào sendFromListing",
+          "data": {
+            "tenantId": "7a00...0001",
+            "listingId": "1500...0101",
+            "clientId": "d100...00d1"
+          }
+        },
+        "steps": [
+          {
+            "title": "Đường tắt chống trùng khi gửi lại (Retry)",
+            "detail": "Tìm xem clientId này đã có trong bảng messages chưa. Nếu đã có thì nhảy thẳng về cuộc trò chuyện cũ, không bắt tin đăng phải còn công khai.",
+            "lines": [227, 239],
+            "diff": [
+              { "op": "keep", "path": "sentConversationId", "value": null }
+            ]
+          },
+          {
+            "title": "Tải tin đăng P.101 & dựng listingCard",
+            "detail": "Kiểm tra tin đăng còn public, lấy ảnh đại diện, tên phòng, giá thuê để chèn thành tin nhắn loại LISTING_CARD (seq 101) ngay trước câu hỏi của Toàn.",
+            "lines": [241, 243],
+            "diff": [
+              { "op": "add", "path": "listingCard", "value": "{ listingId: '1500...0101', title: 'Phòng 101', price: 3500000 }" }
+            ]
+          },
+          {
+            "title": "Giao hàm ensure conversation vào sendAsTenant",
+            "detail": "Chưa ghi DB ngay; truyền callback conversationRepository.ensure(...) để thực thi an toàn bên trong transaction.",
+            "lines": [244, 250],
+            "diff": [
+              { "op": "add", "path": "resolveConversationId", "value": "ensure(workspace: 'aa00...000a', tenant: '7a00...0001')" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Nguyên liệu sẵn sàng vào Transaction",
+          "data": {
+            "senderRole": "tenant",
+            "visibility": "all",
+            "listingCard": {
+              "listingId": "1500...0101",
+              "title": "Phòng 101"
+            }
+          },
+          "sideEffects": [
+            "Gọi tiếp ChatMessageService.sendMessage()"
+          ]
+        }
+      },
+      "scenarioOverrides": {
+        "retry-idempotent": {
+          "summary": "Toàn gửi lại bằng clientId cũ sau khi rớt mạng: hàm tìm thấy ngay conversationId đã lưu từ lần trước và đi đường tắt không cần check lại tin đăng.",
+          "dataFlow": {
+            "before": {
+              "label": "Retry request mang clientId đã tồn tại",
+              "data": {
+                "tenantId": "7a00...0001",
+                "clientId": "d100...00d1"
+              }
+            },
+            "steps": [
+              {
+                "title": "Tìm thấy cuộc trò chuyện cũ qua clientId",
+                "detail": "findConversationIdByClientId trả về 'c000...000c'. Không cần kiểm tra tin đăng P.101 nữa (kể cả lúc này chủ trọ đã ẩn tin đăng).",
+                "lines": [227, 239],
+                "diff": [
+                  { "op": "add", "path": "sentConversationId", "value": "c000...000c" },
+                  { "op": "keep", "path": "listingCard", "value": null }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Đi thẳng vào ChatMessageService với conversationId cũ",
+              "data": {
+                "conversationId": "c000...000c",
+                "clientId": "d100...00d1",
+                "listingCard": null
+              },
+              "sideEffects": [
+                "Chuyển vào ChatMessageService.sendMessage() để trả lại đúng bộ tin cũ"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "svc-workspace-prep",
+      "lane": "backend-core",
+      "col": 2,
+      "row": 0,
+      "title": "Đóng dấu Ghi chú nội bộ & kiểm @mention",
+      "symbol": "ChatService.sendWorkspaceMessage",
+      "kind": "service",
+      "theme": "accent",
+      "summary": "Kiểm tra quyền nhắn của nhân sự, tách danh sách @mention hợp lệ, đóng dấu visibility = INTERNAL nếu là ghi chú nội bộ và đặc biệt KHÔNG tự thêm thành viên (tránh lộ tin hệ thống ra máy khách).",
+      "analogy": "Phòng nghiệp vụ đóng con dấu đỏ 'NỘI BỘ' lên lá thư của Lan và kiểm tra xem Tuấn có thật sự thuộc khu trọ A mới cho phép nhắc tên.",
+      "miniIO": {
+        "in": "wsId + isInternal",
+        "out": "visibility: internal"
+      },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatService.ts",
+        "startLine": 495,
+        "endLine": 561,
+        "anchor": "MessageVisibility.INTERNAL"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Ghi chú nội bộ của Lan gửi tới",
+          "data": {
+            "workspaceId": "aa00...000a",
+            "userId": "1a00...0002 (Lan)",
+            "content": "@[Tuấn](2c00...0004) khách hỏi P.101, nhớ báo giá mới nhé",
+            "isInternal": true
+          }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra quyền & tách danh sách @mention",
+            "detail": "assertCanSend xác nhận Lan có quyền trong Nhà trọ A; parseMentionIds trích ra userId của Tuấn và xác minh Tuấn thuộc danh sách được phép nhắc.",
+            "lines": [507, 518],
+            "diff": [
+              { "op": "add", "path": "mentionedIds", "value": ["2c00...0004 (Tuấn)"] }
+            ]
+          },
+          {
+            "title": "Đóng dấu visibility = INTERNAL & bỏ qua beforeSave",
+            "detail": "Ghi chú nội bộ không gọi addSelfMember hay assignMembers vì việc thêm thành viên sẽ sinh tin hệ thống hiển thị trước mặt khách thuê.",
+            "lines": [520, 540],
+            "diff": [
+              { "op": "add", "path": "visibility", "value": "internal" },
+              { "op": "add", "path": "senderRole", "value": "staff" },
+              { "op": "keep", "path": "beforeSave", "value": "{} (không đổi thành viên)" }
+            ]
+          },
+          {
+            "title": "Gửi thông báo nhắc tên riêng cho Tuấn",
+            "detail": "Sau khi lưu xong, bắn thông báo loại chat.mention tới Tuấn (thông báo báo tin, không biến thành giao việc).",
+            "lines": [542, 558],
+            "diff": [
+              { "op": "add", "path": "notification", "value": "chat.mention -> Tuấn" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Dữ liệu truyền vào ChatMessageService",
+          "data": {
+            "senderRole": "staff",
+            "visibility": "internal",
+            "mentionedIds": ["2c00...0004"]
+          },
+          "sideEffects": [
+            "Gọi ChatMessageService.sendMessage() với visibility = internal",
+            "Phát thông báo chat.mention cho Tuấn sau khi commit"
+          ]
+        }
+      }
+    },
+    {
+      "id": "svc-tx",
+      "lane": "backend-core",
+      "col": 1,
+      "row": 0,
+      "title": "Transaction: Khóa, chống trùng & ghi tin",
+      "symbol": "ChatMessageService.sendMessage",
+      "kind": "service",
+      "summary": "Trái tim của module Chat: mở transaction Postgres, khóa hàng conversation (SELECT FOR UPDATE), kiểm tra clientId chống trùng, lưu tin + mentions + cập nhật bookmark đã đọc trong cùng 1 giao dịch nguyên tử.",
+      "analogy": "Khóa cửa kho sổ sách lại rồi mới đánh số thứ tự seq 101, 102 để hai người gửi cùng lúc không bao giờ bị trùng số hay nhảy lộn thứ tự.",
+      "miniIO": {
+        "in": "dto + visibility",
+        "out": "committed WriteResult"
+      },
+      "configItems": [
+        { "key": "CHAT_RECALL_WINDOW_MINUTES", "default": "15 phút", "desc": "Thời hạn cho phép thu hồi tin nhắn (tính theo giờ DB Postgres)." },
+        { "key": "CHAT_MAX_PINS / PINNED_CONVERSATIONS", "default": "3 tin / 5 cuộc", "desc": "Tối đa 3 tin ghim mỗi cuộc trò chuyện và 5 cuộc trò chuyện ghim mỗi người." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatMessageService.ts",
+        "startLine": 152,
+        "endLine": 258,
+        "anchor": "AppDataSource.transaction"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Trạng thái DB trước Transaction",
+          "data": {
+            "conversation": { "id": "c000...000c", "lastMessageSeq": "0", "awaitingReply": false },
+            "existingByClientId": null,
+            "incoming": { "content": "Phòng còn không ạ?", "clientId": "d100...00d1" }
+          }
+        },
+        "steps": [
+          {
+            "title": "Khóa row cuộc trò chuyện (lockOrFail)",
+            "detail": "Đảm bảo cuộc trò chuyện đã tồn tại (ensure) và khóa độc quyền trong transaction để cấp số seq tuần tự.",
+            "lines": [153, 156],
+            "diff": [
+              { "op": "add", "path": "dbLock", "value": "FOR UPDATE conversations(c000...000c)" }
+            ]
+          },
+          {
+            "title": "Kiểm tra idempotency theo clientId SAU KHI KHÓA",
+            "detail": "Nếu hai request retry chạy song song tới server, request sau phải chờ khóa mở rồi thấy ngay tin đã lưu ở request đầu và trả lại luôn — tuyệt đối không ghi đúp!",
+            "lines": [158, 173],
+            "diff": [
+              { "op": "keep", "path": "sentByClientId", "value": null }
+            ]
+          },
+          {
+            "title": "Ghi mảng tin nhắn (thẻ P.101 + tin của Toàn) & gắn ảnh/mentions",
+            "detail": "saveMessages ghi tuần tự để thẻ P.101 nhận seq=101, tin Toàn nhận seq=102, rồi cập nhật lastMessageSeq và awaitingReply.",
+            "lines": [191, 221],
+            "diff": [
+              { "op": "add", "path": "messages[0]", "value": "seq=101, type=listing_card (P.101)" },
+              { "op": "add", "path": "messages[1]", "value": "seq=102, type=text ('Phòng còn không ạ?')" }
+            ]
+          },
+          {
+            "title": "Tự động cập nhật bookmark đã đọc cho người gửi",
+            "detail": "Người gửi tin 102 đương nhiên đã đọc tới 102, nên markRead ngay trong transaction để máy của Toàn không bao giờ hiện số đỏ tin của chính mình.",
+            "lines": [222, 234],
+            "diff": [
+              { "op": "change", "path": "conversation_reads(Toàn).lastReadSeq", "from": "0", "to": "102" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Kết quả sau khi Postgres COMMIT thành công",
+          "data": {
+            "conversationId": "c000...000c",
+            "messageId": "msg-102",
+            "messages": [
+              { "seq": "101", "type": "listing_card", "visibility": "all" },
+              { "seq": "102", "type": "text", "content": "Phòng còn không ạ?", "clientId": "d100...00d1" }
+            ]
+          },
+          "sideEffects": [
+            "Postgres đã commit chắc chắn: 2 dòng messages + cập nhật conversations + cập nhật conversation_reads",
+            "Bắt đầu tỏa 3 nhánh sau commit: Realtime, BullMQ Push, và trả HTTP Response"
+          ]
+        }
+      },
+      "scenarioOverrides": {
+        "retry-idempotent": {
+          "title": "Transaction: Phát hiện clientId đã lưu → trả tin cũ",
+          "summary": "Ngay sau khi khóa row conversation, findByClientId tìm thấy tin 102 đã lưu ở lần gửi trước. Transaction kết thúc ngay lập tức mà KHÔNG ghi thêm dòng nào!",
+          "dataFlow": {
+            "before": {
+              "label": "Lần gửi lại mang đúng clientId cũ",
+              "data": {
+                "conversationId": "c000...000c",
+                "clientId": "d100...00d1",
+                "db_messages_existing": ["seq 101 (listing_card)", "seq 102 (clientId: d100...00d1)"]
+              }
+            },
+            "steps": [
+              {
+                "title": "Khóa row conversation & tìm thấy tin đã lưu",
+                "detail": "findByClientId khớp ngay với msg-102. Không INSERT mới, không tăng seq!",
+                "lines": [159, 165],
+                "diff": [
+                  { "op": "add", "path": "sent", "value": "msg-102 (đã tồn tại)" }
+                ]
+              },
+              {
+                "title": "Lấy lại bộ tin đã gửi kèm (101 + 102) và return sớm",
+                "detail": "findSentTogether gom cả thẻ tin đăng đi kèm để response giống hệt lần gửi đầu tiên.",
+                "lines": [165, 173],
+                "diff": [
+                  { "op": "keep", "path": "dbWrites", "value": "0 dòng mới (Idempotent!)" },
+                  { "op": "add", "path": "returnedMessages", "value": "[seq 101, seq 102]" }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Trả về y hệt lần gửi thành công đầu tiên",
+              "data": {
+                "conversationId": "c000...000c",
+                "messages": [
+                  { "seq": "101", "type": "listing_card" },
+                  { "seq": "102", "type": "text", "clientId": "d100...00d1" }
+                ]
+              },
+              "sideEffects": [
+                "0 tin bị trùng trong Postgres",
+                "Vẫn phát lại realtime phòng trường hợp lần trước server chết ngay sau commit (app gộp theo id)"
+              ]
+            }
+          }
+        },
+        "internal-note": {
+          "title": "Transaction: Lưu ghi chú nội bộ (giữ nguyên mốc khách thấy)",
+          "summary": "Lưu tin seq=103 với visibility='internal' và ghi dòng message_mentions cho Tuấn. Cột lastPublicMessageSeq và awaitingReply của cuộc trò chuyện KHÔNG đổi.",
+          "dataFlow": {
+            "before": {
+              "label": "Trạng thái conversation trước khi Lan ghi chú",
+              "data": {
+                "lastMessageSeq": "102",
+                "lastPublicMessageSeq": "102",
+                "awaitingReply": true
+              }
+            },
+            "steps": [
+              {
+                "title": "Lưu tin seq=103 với visibility = 'internal'",
+                "detail": "Ghi 1 dòng vào messages và 1 dòng vào message_mentions cho Tuấn.",
+                "lines": [191, 221],
+                "diff": [
+                  { "op": "add", "path": "messages[0]", "value": "seq=103, visibility='internal'" },
+                  { "op": "add", "path": "message_mentions", "value": "userId=Tuấn, seq=103" }
+                ]
+              },
+              {
+                "title": "Cập nhật bìa cuộc trò chuyện nhưng giữ nguyên mốc công khai",
+                "detail": "lastMessageSeq tiến lên 103 (để khu trọ thấy), nhưng lastPublicMessageSeq vẫn là 102 và awaitingReply vẫn là true vì Lan chưa trả lời Toàn.",
+                "lines": [222, 234],
+                "diff": [
+                  { "op": "change", "path": "lastMessageSeq", "from": "102", "to": "103" },
+                  { "op": "keep", "path": "lastPublicMessageSeq", "value": "102 (không đổi!)" },
+                  { "op": "keep", "path": "awaitingReply", "value": "true (vẫn nợ khách!)" }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Trạng thái sau commit",
+              "data": {
+                "lastMessageSeq": "103",
+                "lastPublicMessageSeq": "102",
+                "awaitingReply": true,
+                "message": { "seq": "103", "visibility": "internal" }
+              },
+              "sideEffects": [
+                "Postgres lưu tin 103 ở chế độ internal",
+                "Toàn không hề biết có tin 103"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "db-save-meta",
+      "lane": "infra",
+      "col": 0,
+      "row": 0,
+      "title": "Postgres: Lưu tin & tách mốc Public/Internal",
+      "symbol": "ChatMessageService.saveMessages",
+      "kind": "db",
+      "summary": "Ghi từng tin theo đúng thứ tự mảng để đảm bảo seq tăng dần, sau đó tách riêng lastMessageSeq (mọi tin) và lastPublicMessageSeq (chỉ tin công khai) khi cập nhật bảng conversations.",
+      "analogy": "Sổ cái có 2 chiếc kẹp trang: 1 kẹp ở trang cuối cùng cho nhân viên, và 1 kẹp riêng chỉ đánh dấu trang khách được phép đọc.",
+      "miniIO": {
+        "in": "NewMessage[]",
+        "out": "INSERT + UPDATE"
+      },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatMessageService.ts",
+        "startLine": 578,
+        "endLine": 621,
+        "anchor": "lastPublicMessageSeq"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Bảng conversations trước UPDATE",
+          "data": {
+            "lastMessageSeq": "0",
+            "lastPublicMessageSeq": "0",
+            "awaitingReply": false
+          }
+        },
+        "steps": [
+          {
+            "title": "INSERT tuần tự từng tin vào bảng messages",
+            "detail": "Dùng vòng for-of await (không Promise.all) để đảm bảo thẻ P.101 luôn có seq nhỏ hơn câu hỏi của Toàn.",
+            "lines": [584, 595],
+            "diff": [
+              { "op": "add", "path": "messages(101)", "value": "type=listing_card, visibility=all" },
+              { "op": "add", "path": "messages(102)", "value": "type=text, visibility=all" }
+            ]
+          },
+          {
+            "title": "Tính lại 3 cột trên bìa conversations",
+            "detail": "Chỉ cập nhật lastPublicMessageSeq khi có tin visibility=ALL, và chỉ đổi awaitingReply theo tin thật của người dùng (bỏ qua tin hệ thống & ghi chú nội bộ).",
+            "lines": [597, 620],
+            "diff": [
+              { "op": "change", "path": "lastMessageSeq", "from": "0", "to": "102" },
+              { "op": "change", "path": "lastPublicMessageSeq", "from": "0", "to": "102" },
+              { "op": "change", "path": "awaitingReply", "from": false, "to": true }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Bảng conversations sau UPDATE",
+          "data": {
+            "lastMessageSeq": "102",
+            "lastPublicMessageSeq": "102",
+            "awaitingReply": true
+          },
+          "sideEffects": [
+            "Danh sách chat bên khu trọ thấy ngay nhãn 'Đang chờ trả lời'"
+          ]
+        }
+      },
+      "scenarioOverrides": {
+        "internal-note": {
+          "dataFlow": {
+            "before": {
+              "label": "Bảng conversations trước ghi chú",
+              "data": {
+                "lastMessageSeq": "102",
+                "lastPublicMessageSeq": "102",
+                "awaitingReply": true
+              }
+            },
+            "steps": [
+              {
+                "title": "lastPublic và lastByUser đều là undefined",
+                "detail": "Vì tin 103 có visibility='internal', điều kiện lọc visibility === ALL bỏ qua tin này, nên câu UPDATE chỉ cập nhật lastMessageSeq = 103.",
+                "lines": [599, 619],
+                "diff": [
+                  { "op": "change", "path": "lastMessageSeq", "from": "102", "to": "103" },
+                  { "op": "keep", "path": "lastPublicMessageSeq", "value": "102" },
+                  { "op": "keep", "path": "awaitingReply", "value": true }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Bảng conversations sau ghi chú nội bộ",
+              "data": {
+                "lastMessageSeq": "103",
+                "lastPublicMessageSeq": "102",
+                "awaitingReply": true
+              },
+              "sideEffects": [
+                "Bên máy Toàn danh sách cuộc trò chuyện không bị nhảy thứ tự hay hiện số đỏ"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "rt-emit",
+      "lane": "infra",
+      "col": 1,
+      "row": 0,
+      "title": "Realtime: Chọn phòng phát & trừ máy gửi",
+      "symbol": "ChatMessageService.emitWritten / roomsFor",
+      "kind": "realtime",
+      "summary": "Chỉ chạy SAU KHI commit DB. Tính danh sách phòng Socket.io: tin công khai phát vào cả phòng khu trọ lẫn phòng khách thuê; ghi chú nội bộ CHỈ phát phòng khu trọ. Tự động trừ socket của máy vừa gửi qua X-Socket-Id.",
+      "analogy": "Phát thanh viên chọn đúng kênh bộ đàm: tin thường phát cả kênh khu trọ lẫn kênh của Toàn; ghi chú nội bộ thì tắt kênh của Toàn.",
+      "miniIO": {
+        "in": "MessageDto[]",
+        "out": "sync → rooms"
+      },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatMessageService.ts",
+        "startLine": 635,
+        "endLine": 698,
+        "anchor": "roomsFor("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Tin đã dựng DTO sau khi commit",
+          "data": {
+            "messages": [
+              { "seq": "101", "visibility": "all" },
+              { "seq": "102", "visibility": "all" }
+            ],
+            "exceptSocketId": "sock-toan-1"
+          }
+        },
+        "steps": [
+          {
+            "title": "Tính danh sách phòng được phép nghe (roomsFor / roomsOf)",
+            "detail": "Tin có visibility='all' nên includeTenant = true → phát vào cả phòng khu trọ 'ws:aa00...000a:chat' lẫn phòng riêng của Toàn 'user:7a00...0001' (để máy khác của Toàn cũng cập nhật).",
+            "lines": [669, 697],
+            "diff": [
+              { "op": "add", "path": "rooms", "value": ["ws:aa00...000a:chat", "user:7a00...0001"] }
+            ]
+          },
+          {
+            "title": "Phát event 'sync' cho từng tin + 1 event cập nhật danh sách",
+            "detail": "Phát CHAT_MESSAGE (kèm data DTO để máy đang mở vẽ ngay) và 1 thin-event CONVERSATION (không data) để danh sách & số đỏ tự làm mới.",
+            "lines": [635, 661],
+            "diff": [
+              { "op": "add", "path": "event1", "value": "sync { entity: 'chat_message', action: 'created', data: msg102 }" },
+              { "op": "add", "path": "event2", "value": "sync { entity: 'conversation', action: 'created', id: 'c000...000c' }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Các phong bì Socket đã phát ra",
+          "data": {
+            "rooms": ["ws:aa00...000a:chat", "user:7a00...0001"],
+            "except": "sock-toan-1",
+            "events": ["chat_message (seq 101)", "chat_message (seq 102)", "conversation (created)"]
+          },
+          "sideEffects": [
+            "Máy Lan đang mở màn chat nhận ngay tin 101 và 102",
+            "Máy Toàn vừa gửi bị trừ bởi .except('sock-toan-1') vì sẽ nhận qua HTTP response"
+          ]
+        }
+      },
+      "scenarioOverrides": {
+        "internal-note": {
+          "title": "Realtime: Cắt hoàn toàn phòng của Toàn",
+          "summary": "Vì message.visibility === 'internal', roomsFor truyền includeTenant = false → chỉ còn duy nhất phòng 'ws:aa00...000a:chat'. Máy của Toàn hoàn toàn không nhận được gói socket nào.",
+          "dataFlow": {
+            "before": {
+              "label": "Ghi chú nội bộ đã commit",
+              "data": {
+                "message": { "seq": "103", "visibility": "internal" }
+              }
+            },
+            "steps": [
+              {
+                "title": "roomsFor trả includeTenant = false",
+                "detail": "messages.some(m => m.visibility === 'all') ra false nên roomsOf loại bỏ Rooms.user(tenantId).",
+                "lines": [669, 697],
+                "diff": [
+                  { "op": "remove", "path": "rooms.tenant", "value": "user:7a00...0001 (BỊ CẮT!)" },
+                  { "op": "add", "path": "rooms", "value": ["ws:aa00...000a:chat"] }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Chỉ phát nội bộ khu trọ",
+              "data": {
+                "rooms": ["ws:aa00...000a:chat"],
+                "events": ["chat_message (seq 103, internal)", "conversation (updated)"]
+              },
+              "sideEffects": [
+                "Đồng nghiệp trong Nhà trọ A thấy ngay ghi chú vàng",
+                "Khách thuê Toàn hoàn toàn không nhận được bất kỳ event nào"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "queue-push",
+      "lane": "infra",
+      "col": 2,
+      "row": 0,
+      "title": "BullMQ Worker: Lọc người nhận Push FCM",
+      "symbol": "ChatWorker.handleJob",
+      "kind": "queue",
+      "summary": "Chạy nền độc lập sau khi HTTP đã xong. Bỏ qua ngay nếu tin là ghi chú nội bộ hoặc đã thu hồi; ngược lại lọc đúng nhân sự có quyền ở Nhà trọ A và bắn thông báo đẩy FCM.",
+      "analogy": "Nhân viên giao báo chạy nền: nếu thấy con dấu NỘI BỘ thì hủy đơn giao báo ngay, còn tin khách hỏi thì rung chuông máy của nhân sự khu trọ.",
+      "miniIO": {
+        "in": "job{messageId}",
+        "out": "FCM push / skip"
+      },
+      "configItems": [
+        { "key": "CHAT_QUEUE_NAME", "default": "'chat-queue'", "desc": "Tên hàng đợi BullMQ riêng cho push chat, concurrency = 5, jobId = chat-push-{messageId} chống trùng." },
+        { "key": "CHAT_PUSH_PREVIEW_LENGTH", "default": "100 ký tự", "desc": "Độ dài nội dung cắt gọn hiển thị trên banner thông báo đẩy FCM." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/queues/chat/chatWorker.ts",
+        "startLine": 55,
+        "endLine": 77,
+        "anchor": "message.visibility === MessageVisibility.INTERNAL"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Job trong hàng đợi BullMQ",
+          "data": {
+            "queue": "chat",
+            "jobData": { "messageId": "msg-102" }
+          }
+        },
+        "steps": [
+          {
+            "title": "Đọc tin từ DB & kiểm tra chốt chặn an toàn",
+            "detail": "Kiểm tra pushService bật, tin không phải INTERNAL và chưa bị thu hồi (recalledAt == null).",
+            "lines": [56, 63],
+            "diff": [
+              { "op": "keep", "path": "visibility", "value": "all (được phép push)" },
+              { "op": "keep", "path": "recalledAt", "value": null }
+            ]
+          },
+          {
+            "title": "Chọn danh sách người nhận & gửi FCM",
+            "detail": "Cuộc trò chuyện chưa có ai nhận phụ trách nên buildWorkspacePush chọn chủ trọ + nhân sự có quyền xem/trả lời (Lan, Hùng, Tuấn) rồi gọi PushService.",
+            "lines": [65, 76],
+            "diff": [
+              { "op": "add", "path": "push.type", "value": "chat.message" },
+              { "op": "add", "path": "push.userIds", "value": ["Lan", "Hùng", "Tuấn"] }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Thông báo đẩy gửi sang Firebase FCM",
+          "data": {
+            "type": "chat.message",
+            "title": "Toàn · Nhà trọ A",
+            "body": "Phòng còn không ạ?",
+            "recipients": ["Lan", "Hùng", "Tuấn"]
+          },
+          "sideEffects": [
+            "Điện thoại của Tuấn (đang tắt app) rung thông báo",
+            "Lỗi FCM không làm ảnh hưởng HTTP response đã trả cho Toàn"
+          ]
+        }
+      },
+      "scenarioOverrides": {
+        "internal-note": {
+          "title": "BullMQ Worker: Chặn push cho Ghi chú nội bộ",
+          "summary": "Ngay dòng 62, ChatWorker thấy message.visibility === INTERNAL liền return sớm — tuyệt đối không bắn push chat thông thường (Tuấn đã có thông báo chat.mention riêng).",
+          "dataFlow": {
+            "before": {
+              "label": "Job kiểm tra tin seq 103",
+              "data": {
+                "messageId": "msg-103",
+                "visibility": "internal"
+              }
+            },
+            "steps": [
+              {
+                "title": "Chốt chặn visibility === INTERNAL → dừng ngay",
+                "detail": "Return ngay lập tức, không chạy buildPush hay gọi Firebase.",
+                "lines": [61, 63],
+                "diff": [
+                  { "op": "remove", "path": "fcmPush", "value": "BỊ CHẶN (return sớm)" }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Không gửi FCM chat thường",
+              "data": {
+                "skipped": true,
+                "reason": "visibility === internal"
+              },
+              "sideEffects": [
+                "Chốt chặn thứ 2 đảm bảo ghi chú nội bộ không bao giờ lọt ra thông báo đẩy của khách"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "sender-confirm",
+      "lane": "receiver",
+      "col": 0,
+      "row": 0,
+      "title": "Máy người gửi: Tin chờ → Tin thật",
+      "symbol": "ConversationBloc._deliver (response)",
+      "kind": "receiver",
+      "theme": "sender",
+      "summary": "HTTP response trả về conversationId mới và danh sách tin thật (101, 102). BLoC gộp vào state.messages, tự gỡ tin chờ khớp clientId, và cập nhật _lastReadSeq.",
+      "analogy": "Toàn nhận giấy biên nhận: bong bóng mờ 'Đang gửi...' lập tức biến thành bong bóng thật có giờ 19:02 và số thứ tự 102.",
+      "miniIO": {
+        "in": "SendMessageResult",
+        "out": "pending: []"
+      },
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+        "startLine": 729,
+        "endLine": 741,
+        "anchor": "mergeMessages(result.messages)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "State máy Toàn lúc đang chờ HTTP",
+          "data": {
+            "conversationId": null,
+            "messages": [],
+            "pending": [
+              { "clientId": "d100...00d1", "content": "Phòng còn không ạ?" }
+            ]
+          }
+        },
+        "steps": [
+          {
+            "title": "Hủy bộ đếm throttle typing & cập nhật _lastReadSeq",
+            "detail": "Để lần gõ tiếp theo báo 'đang nhập' ngay và không gọi thừa API markRead cho tin mình vừa gửi.",
+            "lines": [729, 735],
+            "diff": [
+              { "op": "change", "path": "_lastReadSeq", "from": 0, "to": 102 }
+            ]
+          },
+          {
+            "title": "Gán conversationId & gộp tin thật, xóa tin chờ theo clientId",
+            "detail": "mergeMessages khớp clientId = 'd100...00d1' để thay bong bóng mờ bằng tin thật, không bao giờ hiện 2 bong bóng giống nhau.",
+            "lines": [736, 740],
+            "diff": [
+              { "op": "change", "path": "conversationId", "from": null, "to": "c000...000c" },
+              { "op": "remove", "path": "pending[0]", "value": "clientId: d100...00d1" },
+              { "op": "add", "path": "messages", "value": "[seq 102, seq 101]" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "State máy Toàn sau khi xong",
+          "data": {
+            "conversationId": "c000...000c",
+            "pending": [],
+            "messages": [
+              { "seq": 102, "content": "Phòng còn không ạ?" },
+              { "seq": 101, "type": "listing_card", "title": "Phòng 101" }
+            ]
+          },
+          "sideEffects": [
+            "Màn hình Toàn hiển thị thẻ P.101 + tin thật hết mờ"
+          ]
+        }
+      }
+    },
+    {
+      "id": "receiver-socket",
+      "lane": "receiver",
+      "col": 1,
+      "row": 0,
+      "title": "Máy Lan: Mở phong bì Realtime trên màn chat",
+      "symbol": "ConversationBloc._onMessageReceived",
+      "kind": "receiver",
+      "summary": "Socket nhận sự kiện sync { entity: 'chat_message' }, parse thành ChatMessageModel. Nếu đúng cuộc trò chuyện đang mở thì gộp vào messages và tắt dòng 'Toàn đang nhập...'.",
+      "analogy": "Bộ đàm của Lan reo lên, câu hỏi của Toàn bật ngay trên màn hình mà Lan không cần kéo tải lại.",
+      "miniIO": {
+        "in": "sync(chat_message)",
+        "out": "messages[] + UI"
+      },
+      "codeRef": {
+        "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+        "startLine": 635,
+        "endLine": 647,
+        "anchor": "_onMessageReceived("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "State màn chat đang mở trên máy Lan",
+          "data": {
+            "conversationId": "c000...000c",
+            "messages": [],
+            "typing": ["Toàn"]
+          }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra đúng cuộc trò chuyện đang mở",
+            "detail": "Bỏ qua nếu tin thuộc cuộc trò chuyện khác (màn danh sách sẽ tự lo phần số đỏ).",
+            "lines": [639, 639],
+            "diff": [
+              { "op": "keep", "path": "conversationId", "value": "c000...000c (khớp)" }
+            ]
+          },
+          {
+            "title": "Gộp tin mới theo id & tắt trạng thái đang nhập",
+            "detail": "mergeMessages khử trùng theo id (an toàn cả khi server phát lại sau retry), đồng thời removeTyping xóa dòng 'Toàn đang nhập...'.",
+            "lines": [640, 646],
+            "diff": [
+              { "op": "add", "path": "messages[0]", "value": "seq=102 ('Phòng còn không ạ?')" },
+              { "op": "remove", "path": "typing[0]", "value": "Toàn" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Màn hình Lan hiển thị tức thì (< 200ms)",
+          "data": {
+            "messages": [
+              { "seq": 102, "sender": "Toàn", "content": "Phòng còn không ạ?" }
+            ],
+            "typing": []
+          },
+          "sideEffects": [
+            "Bong bóng tin mới hiện lên trên màn hình Lan",
+            "Sau 1 giây nhìn thấy tin, máy Lan tự gửi markRead(102)"
+          ]
+        }
+      },
+      "scenarioOverrides": {
+        "internal-note": {
+          "title": "Máy đồng nghiệp: Hiện ghi chú màu vàng nội bộ",
+          "summary": "Hùng hoặc đồng nghiệp đang mở cuộc trò chuyện nhận gói socket có visibility = internal và vẽ thành khung ghi chú màu vàng; máy Toàn không nhận gói này.",
+          "dataFlow": {
+            "before": {
+              "label": "Màn chat của Hùng đang mở cuộc trò chuyện của Toàn",
+              "data": {
+                "messages": [{ "seq": 102, "content": "Phòng còn không ạ?" }]
+              }
+            },
+            "steps": [
+              {
+                "title": "Gộp ghi chú nội bộ seq=103 vào màn hình khu trọ",
+                "detail": "Widget thấy visibility === 'internal' nên vẽ bằng thẻ nền vàng có biểu tượng ổ khóa.",
+                "lines": [640, 646],
+                "diff": [
+                  { "op": "add", "path": "messages[0]", "value": "seq=103, visibility='internal' (thẻ vàng)" }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Màn hình Hùng thấy thêm ghi chú của Lan",
+              "data": {
+                "messages": [
+                  { "seq": 103, "visibility": "internal", "content": "@Tuấn khách hỏi P.101..." },
+                  { "seq": 102, "visibility": "all", "content": "Phòng còn không ạ?" }
+                ]
+              },
+              "sideEffects": [
+                "Chỉ phía khu trọ thấy tin 103"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "receiver-push",
+      "lane": "receiver",
+      "col": 2,
+      "row": 0,
+      "title": "Máy Tuấn: Rung thông báo đẩy (FCM)",
+      "symbol": "PushService → OS Notification",
+      "kind": "receiver",
+      "summary": "Điện thoại đang tắt app hoặc chạy nền nhận push từ Firebase, hiển thị thông báo kèm tên khách và nội dung rút gọn; chạm vào sẽ điều hướng mở thẳng đúng cuộc trò chuyện.",
+      "analogy": "Tuấn đang để điện thoại trong túi, máy rung lên hiện 'Toàn · Nhà trọ A: Phòng còn không ạ?'.",
+      "miniIO": {
+        "in": "FCM payload",
+        "out": "Banner thông báo"
+      },
+      "codeRef": {
+        "file": "_backend/src/queues/chat/chatWorker.ts",
+        "startLine": 124,
+        "endLine": 144,
+        "anchor": "buildTenantPush("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "FCM Payload tới thiết bị Tuấn",
+          "data": {
+            "notification": {
+              "title": "Toàn · Nhà trọ A",
+              "body": "Phòng còn không ạ?"
+            },
+            "data": {
+              "type": "chat.message",
+              "conversationId": "c000...000c",
+              "workspaceId": "aa00...000a"
+            }
+          }
+        },
+        "steps": [
+          {
+            "title": "Hệ điều hành hiển thị thông báo theo ngôn ngữ máy",
+            "detail": "Nội dung đã được ChatWorker render sẵn theo locale đã lưu trên phiên đăng nhập của người nhận.",
+            "lines": [134, 143],
+            "diff": [
+              { "op": "add", "path": "osBanner", "value": "Toàn · Nhà trọ A — Phòng còn không ạ?" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Kết quả trên máy Tuấn",
+          "data": {
+            "status": "Thông báo đã hiển thị",
+            "tapTarget": "/workspaces/aa00...000a/conversations/c000...000c"
+          },
+          "sideEffects": [
+            "Tuấn chạm vào thông báo sẽ nhảy thẳng tới đúng cuộc trò chuyện của Toàn"
+          ]
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-ui-bloc",
+      "from": "ui-composer",
+      "to": "bloc-optimistic",
+      "label": "SendEvent",
+      "kind": "sync",
+      "description": "Widget bắn callback onSend → màn hình gọi context.read<ConversationBloc>().add(ConversationSendEvent(...)).",
+      "payload": {
+        "content": "Phòng còn không ạ?",
+        "mentions": [],
+        "images": [],
+        "isInternal": false
+      },
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "Callback → BLoC Event",
+        "callSite": {
+          "file": "lib/features/chat/presentation/widgets/chat_composer.dart",
+          "line": 176,
+          "code": "widget.onSend(_controller.encodedText.trim(), ...)",
+          "anchor": "widget.onSend("
+        },
+        "via": "ChatComposer.onSend → ConversationScreen → bloc.add(ConversationSendEvent) → on<ConversationSendEvent>(_onSend)",
+        "target": {
+          "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "line": 649,
+          "symbol": "ConversationBloc._onSend",
+          "anchor": "Future<void> _onSend("
+        },
+        "bindings": [
+          { "arg": "_controller.encodedText.trim()", "param": "event.content", "sample": "\"Phòng còn không ạ?\"" },
+          { "arg": "_controller.mentions", "param": "event.mentions", "sample": "[]" },
+          { "arg": "isNote", "param": "event.isInternal", "sample": "false / true" }
+        ]
+      }
+    },
+    {
+      "id": "e-bloc-deliver",
+      "from": "bloc-optimistic",
+      "to": "bloc-deliver",
+      "label": "_enqueue → _deliver",
+      "kind": "sync",
+      "description": "Chạy tuần tự trong chuỗi Future _sendQueue để tin sau không vượt mặt tin trước.",
+      "payload": {
+        "clientId": "d100...00d1",
+        "content": "Phòng còn không ạ?"
+      },
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Direct call qua hàng đợi tuần tự Future",
+        "callSite": {
+          "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "line": 669,
+          "code": "return _enqueue(message.clientId, emit);",
+          "anchor": "_enqueue(message.clientId"
+        },
+        "via": "_enqueue(clientId, emit) → _sendQueue = _sendQueue.then((_) => _deliver(clientId, emit))",
+        "target": {
+          "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "line": 685,
+          "symbol": "ConversationBloc._deliver",
+          "anchor": "Future<void> _deliver("
+        },
+        "bindings": [
+          { "arg": "message.clientId", "param": "clientId", "sample": "\"d100...00d1\"" },
+          { "arg": "emit", "param": "emit", "sample": "Emitter<ConversationState>" }
+        ]
+      }
+    },
+    {
+      "id": "e-deliver-fail",
+      "from": "bloc-deliver",
+      "to": "bloc-retry",
+      "label": "Lỗi mạng / Timeout",
+      "kind": "error",
+      "description": "Khi HTTP lỗi hoặc rớt mạng, BLoC không xóa tin mà gắn error lên PendingMessage để người dùng chạm gửi lại.",
+      "payload": {
+        "clientId": "d100...00d1",
+        "isFailed": true,
+        "error": "TimeoutException"
+      },
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "Catch Error → User chạm Retry → BLoC Event",
+        "callSite": {
+          "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "line": 748,
+          "code": "_updatePending(failed, emit, ..., error: e.message)",
+          "anchor": "_updatePending("
+        },
+        "via": "UI hiện nút Thử lại → bloc.add(ConversationRetryEvent(clientId)) → on<ConversationRetryEvent>(_onRetry)",
+        "target": {
+          "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "line": 672,
+          "symbol": "ConversationBloc._onRetry",
+          "anchor": "Future<void> _onRetry("
+        },
+        "bindings": [
+          { "arg": "failed.clientId", "param": "event.clientId", "sample": "\"d100...00d1\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-retry-deliver",
+      "from": "bloc-retry",
+      "to": "bloc-deliver",
+      "label": "Retry (cùng clientId)",
+      "kind": "error",
+      "description": "Người dùng chạm vào tin lỗi → xếp lại vào _sendQueue với NGUYÊN clientId cũ.",
+      "payload": {
+        "clientId": "d100...00d1",
+        "isFailed": false
+      },
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Direct call xếp lại vào _sendQueue",
+        "callSite": {
+          "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "line": 679,
+          "code": "await _enqueue(event.clientId, emit);",
+          "anchor": "await _enqueue(event.clientId"
+        },
+        "via": "_enqueue(event.clientId) → _deliver(clientId, emit)",
+        "target": {
+          "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "line": 685,
+          "symbol": "ConversationBloc._deliver",
+          "anchor": "Future<void> _deliver("
+        },
+        "bindings": [
+          { "arg": "event.clientId", "param": "clientId", "sample": "\"d100...00d1\" (giữ nguyên)" }
+        ]
+      }
+    },
+    {
+      "id": "e-http-post",
+      "from": "bloc-deliver",
+      "to": "be-gate",
+      "label": "HTTP POST",
+      "kind": "sync",
+      "description": "Dio gửi request kèm JWT token và header X-Socket-Id của máy đang mở.",
+      "payload": {
+        "headers": {
+          "Authorization": "Bearer <access_token>",
+          "X-Socket-Id": "sock-toan-1"
+        },
+        "body": {
+          "content": "Phòng còn không ạ?",
+          "clientId": "d100...00d1",
+          "imagePaths": []
+        }
+      },
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP POST qua Dio → Express Router",
+        "callSite": {
+          "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "line": 711,
+          "code": "await _repository.sendFromListing(_listingId!, ...)",
+          "anchor": "_repository.sendFromListing("
+        },
+        "via": "ChatRemoteDataSource.sendFromListing → POST /api/v1/chat/listings/:listingId/messages → chatRoutes.ts:40",
+        "target": {
+          "file": "_backend/src/modules/chat/chatRoutes.ts",
+          "line": 40,
+          "symbol": "ChatRoutes → POST /listings/:listingId/messages",
+          "anchor": "\"/listings/:listingId/messages\""
+        },
+        "bindings": [
+          { "arg": "_listingId!", "param": "req.params.listingId", "sample": "\"1500...0101\"" },
+          { "arg": "message.content", "param": "req.body.content", "sample": "\"Phòng còn không ạ?\"" },
+          { "arg": "clientId", "param": "req.body.clientId", "sample": "\"d100...00d1\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-gate-tenant",
+      "from": "be-gate",
+      "to": "svc-tenant-prep",
+      "label": "Nhánh khách thuê",
+      "kind": "branch",
+      "description": "ChatRoutes dẫn tới ChatController.sendFromListing, sau đó gọi ChatService.sendFromListing qua DI (tsyringe).",
+      "payload": {
+        "tenantId": "7a00...0001",
+        "listingId": "1500...0101",
+        "clientId": "d100...00d1"
+      },
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "Route Handler → Controller → DI Service",
+        "callSite": {
+          "file": "_backend/src/modules/chat/chatController.ts",
+          "line": 324,
+          "code": "await this.chatService.sendFromListing(req.user.sub, ...)",
+          "anchor": "this.chatService.sendFromListing("
+        },
+        "via": "chatRoutes.ts:44 → ChatController.sendFromListing (tsyringe inject ChatService)",
+        "target": {
+          "file": "_backend/src/modules/chat/chatService.ts",
+          "line": 220,
+          "symbol": "ChatService.sendFromListing",
+          "anchor": "public async sendFromListing("
+        },
+        "bindings": [
+          { "arg": "req.user.sub", "param": "tenantId", "sample": "\"7a00...0001\"" },
+          { "arg": "listingId", "param": "listingId", "sample": "\"1500...0101\"" },
+          { "arg": "req.body", "param": "dto", "sample": "{ content, clientId }" }
+        ]
+      }
+    },
+    {
+      "id": "e-gate-workspace",
+      "from": "be-gate",
+      "to": "svc-workspace-prep",
+      "label": "Nhánh khu trọ / Ghi chú",
+      "kind": "branch",
+      "description": "Endpoint /workspaces/:wsId/conversations/:id/messages chuyển vào ChatService.sendWorkspaceMessage.",
+      "payload": {
+        "workspaceId": "aa00...000a",
+        "userId": "1a00...0002 (Lan)",
+        "isInternal": true
+      },
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "Workspace Route → Controller → DI Service",
+        "callSite": {
+          "file": "_backend/src/modules/chat/chatRoutes.ts",
+          "line": 59,
+          "code": "this.chatController.sendMessage (phía khu trọ qua ConversationController)",
+          "anchor": "this.chatController.sendMessage"
+        },
+        "via": "POST /api/v1/workspaces/:workspaceId/conversations/:id/messages → ChatService.sendWorkspaceMessage",
+        "target": {
+          "file": "_backend/src/modules/chat/chatService.ts",
+          "line": 500,
+          "symbol": "ChatService.sendWorkspaceMessage",
+          "anchor": "public async sendWorkspaceMessage("
+        },
+        "bindings": [
+          { "arg": "req.params.workspaceId", "param": "workspaceId", "sample": "\"aa00...000a\"" },
+          { "arg": "req.user.sub", "param": "userId", "sample": "\"1a00...0002 (Lan)\"" },
+          { "arg": "req.body.isInternal", "param": "dto.isInternal", "sample": "true" }
+        ]
+      }
+    },
+    {
+      "id": "e-tenant-tx",
+      "from": "svc-tenant-prep",
+      "to": "svc-tx",
+      "label": "sendMessage(all)",
+      "kind": "sync",
+      "description": "sendFromListing gọi sendAsTenant → gọi DI chatMessageService.sendMessage, truyền kèm 2 callback (resolveConversationId & beforeSave).",
+      "payload": {
+        "senderRole": "tenant",
+        "visibility": "all",
+        "before": ["listing_card(P.101)"]
+      },
+      "ref": {
+        "mechanism": "callback",
+        "mechanismLabel": "DI Call + truyền 2 Callback vào Transaction",
+        "callSite": {
+          "file": "_backend/src/modules/chat/chatService.ts",
+          "line": 245,
+          "code": "return this.sendAsTenant(tenantId, dto, listingCard, (manager) => ensure(...))",
+          "anchor": "return this.sendAsTenant("
+        },
+        "via": "ChatService.sendFromListing:245 → ChatService.sendAsTenant:916 → this.chatMessageService.sendMessage(...)",
+        "target": {
+          "file": "_backend/src/modules/chat/chatMessageService.ts",
+          "line": 135,
+          "symbol": "ChatMessageService.sendMessage",
+          "anchor": "public async sendMessage("
+        },
+        "bindings": [
+          { "arg": "tenantId", "param": "input.senderId", "sample": "\"7a00...0001\"" },
+          { "arg": "MessageSenderRole.TENANT", "param": "input.senderRole", "sample": "\"tenant\"" },
+          { "arg": "(m) => ensure(...)", "param": "input.resolveConversationId", "sample": "callback chạy trong tx" },
+          { "arg": "listingCard", "param": "input.beforeSave → before[]", "sample": "[listing_card P.101]" }
+        ]
+      }
+    },
+    {
+      "id": "e-ws-tx",
+      "from": "svc-workspace-prep",
+      "to": "svc-tx",
+      "label": "sendMessage(internal)",
+      "kind": "sync",
+      "description": "Truyền visibility = 'internal' và danh sách mentionedIds vào lõi ghi tin dùng chung ChatMessageService.",
+      "payload": {
+        "senderRole": "staff",
+        "visibility": "internal",
+        "mentionedIds": ["2c00...0004"]
+      },
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "DI Call với visibility = INTERNAL",
+        "callSite": {
+          "file": "_backend/src/modules/chat/chatService.ts",
+          "line": 526,
+          "code": "await this.chatMessageService.sendMessage({ visibility: INTERNAL, ... })",
+          "anchor": "this.chatMessageService.sendMessage("
+        },
+        "via": "ChatService.sendWorkspaceMessage:526 → this.chatMessageService.sendMessage(...)",
+        "target": {
+          "file": "_backend/src/modules/chat/chatMessageService.ts",
+          "line": 135,
+          "symbol": "ChatMessageService.sendMessage",
+          "anchor": "public async sendMessage("
+        },
+        "bindings": [
+          { "arg": "dto.isInternal ? INTERNAL : ALL", "param": "input.visibility", "sample": "\"internal\"" },
+          { "arg": "mentionedIds", "param": "input.mentionedIds", "sample": "[\"2c00...0004\"]" },
+          { "arg": "async () => ({})", "param": "input.beforeSave", "sample": "không đổi thành viên" }
+        ]
+      }
+    },
+    {
+      "id": "e-tx-db",
+      "from": "svc-tx",
+      "to": "db-save-meta",
+      "label": "this.saveMessages()",
+      "kind": "sync",
+      "description": "Gọi trực tiếp private method saveMessages trong cùng EntityManager transaction để ghi tuần tự seq và cập nhật bìa conversations.",
+      "payload": {
+        "tables": ["messages", "conversations", "conversation_reads", "message_mentions"]
+      },
+      "ref": {
+        "mechanism": "sql",
+        "mechanismLabel": "Direct Call trong Postgres Transaction",
+        "callSite": {
+          "file": "_backend/src/modules/chat/chatMessageService.ts",
+          "line": 192,
+          "code": "const messages = await this.saveMessages(manager, conversation.id, [...])",
+          "anchor": "await this.saveMessages("
+        },
+        "via": "Chia sẻ cùng EntityManager (tx) đã khóa SELECT FOR UPDATE trên conversations",
+        "target": {
+          "file": "_backend/src/modules/chat/chatMessageService.ts",
+          "line": 579,
+          "symbol": "ChatMessageService.saveMessages",
+          "anchor": "private async saveMessages("
+        },
+        "bindings": [
+          { "arg": "manager", "param": "manager", "sample": "EntityManager(tx)" },
+          { "arg": "conversation.id", "param": "conversationId", "sample": "\"c000...000c\"" },
+          { "arg": "[...before, msg, ...after]", "param": "inputs", "sample": "[listing_card, text]" }
+        ]
+      }
+    },
+    {
+      "id": "e-tx-rt",
+      "from": "svc-tx",
+      "to": "rt-emit",
+      "label": "this.emitWritten()",
+      "kind": "parallel",
+      "description": "Nhánh song song #1 sau khi commit DB: gọi trực tiếp emitWritten để phát gói sync tới đúng các phòng Socket.io.",
+      "payload": {
+        "entity": "chat_message",
+        "action": "created",
+        "exceptSocketId": "sock-toan-1"
+      },
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Direct Call sau khi COMMIT DB",
+        "callSite": {
+          "file": "_backend/src/modules/chat/chatMessageService.ts",
+          "line": 241,
+          "code": "this.emitWritten(result.conversation, messages);",
+          "anchor": "this.emitWritten("
+        },
+        "via": "ChatMessageService.sendMessage:241 → emitWritten() → roomsFor() → RealtimeService.emit()",
+        "target": {
+          "file": "_backend/src/modules/chat/chatMessageService.ts",
+          "line": 640,
+          "symbol": "ChatMessageService.emitWritten",
+          "anchor": "private emitWritten("
+        },
+        "bindings": [
+          { "arg": "result.conversation", "param": "conversation", "sample": "{ id, workspaceId, tenantId }" },
+          { "arg": "messages", "param": "messages", "sample": "MessageDto[101, 102]" }
+        ]
+      }
+    },
+    {
+      "id": "e-tx-queue",
+      "from": "svc-tx",
+      "to": "queue-push",
+      "label": "chatQueue.addPushJob()",
+      "kind": "parallel",
+      "description": "Nhánh song song #2 (fire-and-forget): đẩy job vào Redis/BullMQ để ChatWorker chạy nền gửi push.",
+      "payload": {
+        "queue": "chat",
+        "messageId": "msg-102"
+      },
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "BullMQ Producer → Redis Queue → Worker",
+        "callSite": {
+          "file": "_backend/src/modules/chat/chatMessageService.ts",
+          "line": 252,
+          "code": "this.chatQueue.addPushJob({ messageId: result.messageId })",
+          "anchor": "this.chatQueue"
+        },
+        "via": "ChatQueue.addPushJob() → Redis queue 'chat' (jobId = messageId) → ChatWorker.handleJob(job)",
+        "target": {
+          "file": "_backend/src/queues/chat/chatWorker.ts",
+          "line": 54,
+          "symbol": "ChatWorker.handleJob",
+          "anchor": "protected async handleJob("
+        },
+        "bindings": [
+          { "arg": "result.messageId", "param": "job.data.messageId", "sample": "\"msg-102\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-tx-http-back",
+      "from": "svc-tx",
+      "to": "sender-confirm",
+      "label": "return → HTTP 200",
+      "kind": "parallel",
+      "description": "Nhánh song song #3: return SendMessageResult qua CustomResponse.success(200) về thẳng Future đang await trong ConversationBloc._deliver.",
+      "payload": {
+        "conversationId": "c000...000c",
+        "messages": ["seq 101", "seq 102"]
+      },
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP 200 Response → Resume await trên Flutter",
+        "callSite": {
+          "file": "_backend/src/modules/chat/chatMessageService.ts",
+          "line": 257,
+          "code": "return { conversationId: result.conversation.id, messages };",
+          "anchor": "return { conversationId: result.conversation.id, messages };"
+        },
+        "via": "ChatController:330 CustomResponse.success() → HTTP 200 JSON → SendMessageResult.fromJson() → ConversationBloc._deliver:736",
+        "target": {
+          "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "line": 736,
+          "symbol": "ConversationBloc._deliver (mergeMessages)",
+          "anchor": "mergeMessages(result.messages)"
+        },
+        "bindings": [
+          { "arg": "result.conversation.id", "param": "result.conversationId", "sample": "\"c000...000c\"" },
+          { "arg": "messages", "param": "result.messages", "sample": "[seq 101, seq 102]" }
+        ]
+      }
+    },
+    {
+      "id": "e-rt-lan",
+      "from": "rt-emit",
+      "to": "receiver-socket",
+      "label": "ws sync event",
+      "kind": "async",
+      "description": "Socket.io server phát event 'sync' vào phòng ws:{id}:chat → máy Lan nghe trên RealtimeClient và đẩy vào ConversationBloc._onMessageReceived.",
+      "payload": {
+        "event": "sync",
+        "entity": "chat_message",
+        "seq": "102"
+      },
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io Room Broadcast → Stream Listener → BLoC",
+        "callSite": {
+          "file": "_backend/src/modules/chat/chatMessageService.ts",
+          "line": 663,
+          "code": "this.realtimeService.emit(rooms, { entity: CHAT_MESSAGE, data: message })",
+          "anchor": "RealtimeEntity.CHAT_MESSAGE"
+        },
+        "via": "Room 'ws:aa00...000a:chat' → socket.on('sync') → ConversationBloc._messageSub → ConversationMessageReceivedEvent",
+        "target": {
+          "file": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "line": 635,
+          "symbol": "ConversationBloc._onMessageReceived",
+          "anchor": "void _onMessageReceived("
+        },
+        "bindings": [
+          { "arg": "payload.data (MessageDto)", "param": "event.message (ChatMessageModel)", "sample": "{ seq: 102, content: '...' }" },
+          { "arg": "action === 'updated'", "param": "event.isUpdate", "sample": "false" }
+        ]
+      }
+    },
+    {
+      "id": "e-queue-fcm",
+      "from": "queue-push",
+      "to": "receiver-push",
+      "label": "Firebase FCM",
+      "kind": "async",
+      "description": "ChatWorker gọi PushService gửi multicast tới các thiết bị đăng ký FCM của nhân sự Nhà trọ A.",
+      "payload": {
+        "title": "Toàn · Nhà trọ A",
+        "body": "Phòng còn không ạ?"
+      },
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "ChatWorker → Firebase Admin Multicast → OS",
+        "callSite": {
+          "file": "_backend/src/queues/chat/chatWorker.ts",
+          "line": 64,
+          "code": "await this.send(message.conversationId, await this.buildPush(message));",
+          "anchor": "await this.buildPush(message)"
+        },
+        "via": "ChatWorker.send() → PushService.sendToUsers() → Firebase Cloud Messaging → PushService (Flutter)",
+        "target": {
+          "file": "_backend/src/queues/chat/chatWorker.ts",
+          "line": 132,
+          "symbol": "ChatWorker.buildTenantPush / buildWorkspacePush",
+          "anchor": "private async buildTenantPush("
+        },
+        "bindings": [
+          { "arg": "message.conversationId", "param": "data.conversationId", "sample": "\"c000...000c\"" },
+          { "arg": "buildContent(locale)", "param": "notification.{title, body}", "sample": "\"Toàn · Nhà trọ A\"" }
+        ]
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "happy-path",
+      "title": "Gửi tin mới thành công",
+      "description": "Toàn mở chat từ tin đăng P.101, hỏi 'Phòng còn không ạ?' — tạo cuộc trò chuyện, lưu 2 tin (101, 102), rồi tỏa 3 nhánh song song tới Toàn, Lan và Tuấn.",
+      "steps": [
+        { "nodeId": "ui-composer", "note": "Toàn gõ 'Phòng còn không ạ?' rồi bấm Gửi; ô nhập xóa trắng ngay." },
+        { "nodeId": "bloc-optimistic", "viaEdge": "e-ui-bloc", "note": "BLoC sinh clientId = d100...00d1 và vẽ ngay bong bóng mờ 'Đang gửi...'." },
+        { "nodeId": "bloc-deliver", "viaEdge": "e-bloc-deliver", "note": "Chưa có conversationId nên BLoC chọn cửa POST /chat/listings/:id/messages." },
+        { "nodeId": "be-gate", "viaEdge": "e-http-post", "note": "Server kiểm tra JWT, rate limit, validate Zod và ghi nhớ X-Socket-Id." },
+        { "nodeId": "svc-tenant-prep", "viaEdge": "e-gate-tenant", "note": "Kiểm tra tin đăng P.101 còn công khai và dựng thẻ listingCard đi kèm." },
+        { "nodeId": "svc-tx", "viaEdge": "e-tenant-tx", "note": "Mở Transaction Postgres: khóa row conversation, kiểm tra chống trùng và ghi tin." },
+        { "nodeId": "db-save-meta", "viaEdge": "e-tx-db", "note": "INSERT seq 101 (thẻ P.101) và seq 102 (câu hỏi), đặt awaitingReply = true." },
+        { "nodeId": "sender-confirm", "viaEdge": "e-tx-http-back", "note": "Nhánh 1 (HTTP 200): Máy Toàn thay bong bóng chờ (khớp clientId) bằng tin thật." },
+        { "nodeId": "rt-emit", "viaEdge": "e-tx-rt", "note": "Nhánh 2 (Realtime): Phát vào phòng khu trọ + phòng Toàn, tự trừ sock-toan-1." },
+        { "nodeId": "receiver-socket", "viaEdge": "e-rt-lan", "note": "Máy Lan đang mở nhận ngay câu hỏi qua Socket và tắt dòng 'đang nhập'." },
+        { "nodeId": "queue-push", "viaEdge": "e-tx-queue", "note": "Nhánh 3 (Nền): BullMQ Worker lọc ra nhân sự khu trọ A cần được báo." },
+        { "nodeId": "receiver-push", "viaEdge": "e-queue-fcm", "note": "Điện thoại của Tuấn (đang tắt app) rung thông báo đẩy từ Firebase." }
+      ]
+    },
+    {
+      "id": "retry-idempotent",
+      "title": "Mất mạng & Retry chống trùng",
+      "description": "Gửi lần 1 bị rớt mạng sau khi server đã kịp lưu. Toàn chạm gửi lại bằng đúng clientId cũ — server nhận ra và trả lại đúng tin cũ, không tạo tin trùng!",
+      "steps": [
+        { "nodeId": "bloc-deliver", "note": "Lần gửi 1 bị timeout mạng (nhưng gói tin trước đó thực ra đã tới server)." },
+        { "nodeId": "bloc-retry", "viaEdge": "e-deliver-fail", "note": "Bong bóng hiện lỗi đỏ nhưng vẫn giữ nguyên clientId = d100...00d1. Toàn chạm gửi lại." },
+        { "nodeId": "bloc-deliver", "viaEdge": "e-retry-deliver", "note": "Tin quay lại hàng đợi gửi HTTP lần 2 với NGUYÊN clientId ban đầu." },
+        { "nodeId": "be-gate", "viaEdge": "e-http-post", "note": "Yêu cầu retry đi qua các lớp gác vào lại server." },
+        { "nodeId": "svc-tenant-prep", "viaEdge": "e-gate-tenant", "note": "Tìm thấy ngay conversationId cũ qua clientId — đi đường tắt không cần check tin đăng." },
+        { "nodeId": "svc-tx", "viaEdge": "e-tenant-tx", "note": "Sau khi khóa row, findByClientId phát hiện tin 102 đã tồn tại → trả luôn tin cũ, 0 dòng ghi mới!" },
+        { "nodeId": "sender-confirm", "viaEdge": "e-tx-http-back", "note": "Máy Toàn nhận lại đúng tin 101 & 102, gỡ dấu lỗi đỏ mà không bị trùng bong bóng." }
+      ]
+    },
+    {
+      "id": "internal-note",
+      "title": "Ghi chú nội bộ (chặn lọt khách)",
+      "description": "Lan viết ghi chú nội bộ nhắc tên Tuấn ngay trong cuộc trò chuyện với Toàn — theo dõi 3 chốt chặn (DB, Realtime, BullMQ) đảm bảo Toàn không thấy bất kỳ dấu vết nào.",
+      "steps": [
+        { "nodeId": "ui-composer", "note": "Lan chuyển sang tab Ghi chú nội bộ: tắt onTyping và gắn cờ isInternal = true." },
+        { "nodeId": "bloc-optimistic", "viaEdge": "e-ui-bloc", "note": "BLoC vẽ ngay bong bóng ghi chú màu vàng với clientId riêng." },
+        { "nodeId": "bloc-deliver", "viaEdge": "e-bloc-deliver", "note": "Gọi endpoint phía khu trọ kèm body.isInternal = true." },
+        { "nodeId": "be-gate", "viaEdge": "e-http-post", "note": "Kiểm tra JWT, quyền khu trọ và validate dữ liệu đầu vào." },
+        { "nodeId": "svc-workspace-prep", "viaEdge": "e-gate-workspace", "note": "Đóng dấu visibility = INTERNAL, kiểm tra @Tuấn hợp lệ, không đổi thành viên." },
+        { "nodeId": "svc-tx", "viaEdge": "e-ws-tx", "note": "Ghi tin seq=103 ở chế độ internal + lưu dòng message_mentions cho Tuấn." },
+        { "nodeId": "db-save-meta", "viaEdge": "e-tx-db", "note": "Chốt chặn 1 (DB): lastMessageSeq lên 103, nhưng lastPublicMessageSeq & awaitingReply GIỮ NGUYÊN." },
+        { "nodeId": "rt-emit", "viaEdge": "e-tx-rt", "note": "Chốt chặn 2 (Socket): roomsFor cắt hoàn toàn phòng của Toàn, chỉ phát phòng khu trọ." },
+        { "nodeId": "receiver-socket", "viaEdge": "e-rt-lan", "note": "Chỉ đồng nghiệp trong Nhà trọ A thấy thẻ ghi chú vàng hiện lên." },
+        { "nodeId": "queue-push", "viaEdge": "e-tx-queue", "note": "Chốt chặn 3 (Worker): ChatWorker thấy visibility === INTERNAL liền return sớm, không bắn FCM." }
+      ]
+    }
+  ]
+}

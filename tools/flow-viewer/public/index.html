@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roomee Visualizer</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app" class="app layout-2col mode-flow">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand" title="Roomee Flow &amp; Code Reference Viewer">
+          <svg class="brand-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="1.5" y="2" width="4.5" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.4"/>
+            <rect x="10" y="2" width="4.5" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.4"/>
+            <rect x="10" y="9.5" width="4.5" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M6 4.25H10M8 4.25V11.75H10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="brand-name">Roomee</span>
+        </div>
+
+        <span class="v-sep"></span>
+
+        <div class="mode-switch" role="tablist" aria-label="Chế độ xem">
+          <button type="button" id="mode-btn-flow" class="mode-btn active" role="tab" aria-selected="true">
+            Flow &amp; Data
+          </button>
+          <button type="button" id="mode-btn-explore" class="mode-btn" role="tab" aria-selected="false">
+            Code Explorer
+          </button>
+        </div>
+
+        <select id="flow-select" class="flow-select flow-only" aria-label="Chọn luồng module"></select>
+        <span id="health-badge" class="status-pill flow-only" title="Trạng thái đối chiếu dòng code thật trong repo"></span>
+        <span id="explore-stats" class="status-pill ok explore-only hidden"></span>
+      </div>
+
+      <div class="topbar-center flow-only">
+        <div class="search-box">
+          <svg class="search-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="7.2" cy="7.2" r="5" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M11 11L14.2 14.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <input id="search-input" type="search" placeholder="Tìm hàm, file, bảng DB, field…" autocomplete="off">
+          <kbd class="search-kbd">/</kbd>
+          <div id="search-results" class="search-results hidden"></div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button type="button" id="btn-callsites" class="btn btn-ghost btn-toggle active flow-only" title="Hiển thị các dòng code gọi hàm trên thẻ Node">Dòng gọi</button>
+        <button type="button" id="btn-cast" class="btn btn-ghost flow-only" title="Xem nhân vật &amp; ngữ cảnh dữ liệu mẫu">Ngữ cảnh</button>
+        <button type="button" id="btn-layout" class="btn btn-ghost flow-only" title="Chuyển bố cục 2 cột / 3 cột (Canvas | Data | Code)">3 cột</button>
+        <button type="button" id="btn-reload" class="btn btn-ghost" title="Đọc lại dữ liệu &amp; quét lại code thật từ đĩa">Tải lại</button>
+      </div>
+    </header>
+
+    <!-- LAYER 1: FLOW & DATA MODE -->
+    <div id="flow-mode-root" class="mode-root">
+      <div class="subbar">
+        <div class="scenario-wrap">
+          <span class="subbar-label">Kịch bản</span>
+          <div id="scenario-chips" class="scenario-chips" role="group" aria-label="Chọn kịch bản"></div>
+        </div>
+        <div id="breadcrumb" class="breadcrumb" aria-label="Đường đi hiện tại"></div>
+      </div>
+
+      <div class="workspace" id="workspace">
+        <!-- Left: Interactive 2D Flow Canvas -->
+        <section class="canvas-pane" id="canvas-pane" aria-label="Sơ đồ luồng tương tác">
+          <div class="canvas-viewport" id="canvas-viewport">
+            <div class="canvas-world" id="canvas-world">
+              <div class="lanes-layer" id="lanes-layer"></div>
+              <svg class="edges-layer" id="edges-layer"></svg>
+              <div class="edge-labels-layer" id="edge-labels-layer"></div>
+              <div class="nodes-layer" id="nodes-layer"></div>
+            </div>
+          </div>
+
+          <!-- Unified Bottom Dock: Step Caption + Controls -->
+          <div class="canvas-dock">
+            <div class="step-banner" id="step-banner"></div>
+            <div class="player-bar" id="player-bar">
+              <div class="player-step-controls">
+                <button type="button" id="btn-prev" class="btn btn-sm btn-ghost" title="Bước trước (←)">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  Trước
+                </button>
+                <span id="step-counter" class="step-counter">1 / 1</span>
+                <button type="button" id="btn-next" class="btn btn-sm btn-primary" title="Bước tiếp (→)">
+                  Sau
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+              </div>
+              <div id="step-dots" class="step-dots" role="group" aria-label="Các bước trong kịch bản"></div>
+              <span class="v-sep"></span>
+              <div class="player-view-controls">
+                <button type="button" id="btn-autopan" class="btn btn-sm btn-ghost btn-toggle active" title="Tự đưa camera tới node đang xem">Theo bước</button>
+                <div class="zoom-group">
+                  <button type="button" id="btn-zoom-out" class="btn btn-sm btn-ghost btn-icon" title="Thu nhỏ">−</button>
+                  <span id="zoom-label" class="zoom-label">100%</span>
+                  <button type="button" id="btn-zoom-in" class="btn btn-sm btn-ghost btn-icon" title="Phóng to">+</button>
+                </div>
+                <button type="button" id="btn-fit" class="btn btn-sm btn-ghost" title="Căn vừa toàn bộ sơ đồ (phím F)">Fit</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Drag Resizer -->
+        <div class="resizer" id="resizer" title="Kéo để chỉnh độ rộng"></div>
+
+        <!-- Right: DevTools-style Inspector -->
+        <aside class="inspector-pane" id="inspector-pane" aria-label="Chi tiết dữ liệu và mã nguồn">
+          <div class="inspector-header" id="inspector-header"></div>
+          <div class="inspector-tabs" id="inspector-tabs">
+            <button type="button" class="tab-btn active" data-tab="data">Dữ liệu &amp; Reference</button>
+            <button type="button" class="tab-btn" data-tab="code">Mã nguồn</button>
+          </div>
+          <div class="inspector-body" id="inspector-body">
+            <div class="panel-data" id="panel-data"></div>
+            <div class="panel-code" id="panel-code"></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- LAYER 2: CODE REFERENCE EXPLORER MODE -->
+    <div id="explore-mode-root" class="mode-root hidden">
+      <div class="explore-workspace">
+        <aside class="explore-sidebar">
+          <div class="explore-sidebar-head">
+            <div class="search-box">
+              <svg class="search-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="7.2" cy="7.2" r="5" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M11 11L14.2 14.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <input id="explore-search" type="search" placeholder="Tìm class, hàm, file…" autocomplete="off">
+            </div>
+            <div class="explore-filters" id="explore-filters">
+              <button type="button" class="filter-tab active" data-lang="all">Tất cả</button>
+              <button type="button" class="filter-tab" data-lang="ts">Backend TS</button>
+              <button type="button" class="filter-tab" data-lang="dart">Flutter Dart</button>
+            </div>
+          </div>
+          <div id="explore-list" class="explore-list"></div>
+        </aside>
+
+        <section class="canvas-pane explore-canvas-pane" aria-label="Canvas khám phá reference mã nguồn">
+          <div class="canvas-viewport" id="explore-viewport">
+            <div class="canvas-world" id="explore-world">
+              <svg class="edges-layer" id="explore-edges"></svg>
+              <div class="edge-labels-layer" id="explore-edge-labels"></div>
+              <div class="nodes-layer" id="explore-cards"></div>
+            </div>
+          </div>
+
+          <div id="explore-empty" class="explore-empty">
+            <h3>Code Reference Explorer</h3>
+            <p>Chọn một hàm ở cột trái hoặc lối vào nhanh bên dưới. Bấm trực tiếp vào liên kết trên từng dòng code để mở hàm đích, và bấm vào thẻ code hoặc dây nối để xem ví dụ dữ liệu &amp; giải thích từng bước.</p>
+            <div id="explore-quick-starts" class="explore-quick-starts"></div>
+          </div>
+
+          <div class="canvas-dock">
+            <div class="player-bar">
+              <div class="player-view-controls">
+                <div class="zoom-group">
+                  <button type="button" id="ex-zoom-out" class="btn btn-sm btn-ghost btn-icon" title="Thu nhỏ">−</button>
+                  <span id="ex-zoom-label" class="zoom-label">100%</span>
+                  <button type="button" id="ex-zoom-in" class="btn btn-sm btn-ghost btn-icon" title="Phóng to">+</button>
+                </div>
+                <button type="button" id="ex-fit" class="btn btn-sm btn-ghost" title="Căn vừa tất cả thẻ code (phím F)">Fit</button>
+                <span class="v-sep"></span>
+                <button type="button" id="ex-toggle-insp" class="btn btn-sm btn-ghost btn-toggle active" title="Ẩn/hiện panel giải thích &amp; dữ liệu bên phải">Chi tiết</button>
+                <button type="button" id="ex-clear" class="btn btn-sm btn-ghost" title="Đóng toàn bộ thẻ trên canvas">Dọn canvas</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="resizer" id="explore-resizer" title="Kéo để chỉnh độ rộng"></div>
+        <aside class="inspector-pane explore-inspector" id="explore-inspector" aria-label="Giải thích logic và dữ liệu truyền giữa các hàm">
+          <div class="inspector-header" id="ex-insp-header"></div>
+          <div class="ex-insp-body" id="ex-insp-body"></div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Context / Cast Modal -->
+    <div id="cast-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Ngữ cảnh dữ liệu mẫu">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3>Ngữ cảnh &amp; Nhân vật minh họa</h3>
+          <button type="button" id="btn-close-cast" class="btn btn-sm btn-ghost">Đóng</button>
+        </div>
+        <div id="cast-body" class="modal-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

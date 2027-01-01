@@ -24,3 +24,6 @@ npm run clean:redis:prod
 # Chạy flutter bằng web server
 flutter run -d web-server --web-port 8080
 => Truy cập http://localhost:8080
+
+# Chạy flow
+node tools/flow-viewer/server.mjs

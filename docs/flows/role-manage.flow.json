@@ -1,0 +1,635 @@
+{
+  "version": "1.0",
+  "id": "role-manage",
+  "category": "feature",
+  "title": "Role: Tạo, Sửa đồng bộ quyền & Tắt/Xoá an toàn",
+  "subtitle": "Từ bảng tick quyền Flutter (auto-view) qua RoleBloc, RoleService đến đồng bộ quyền giữ nguyên tùy chỉnh riêng của từng nhân sự và cơ chế 409 ROLE_IN_USE trước khi force",
+  "module": "role",
+  "cast": [
+    { "id": "hung", "name": "Hùng (Chủ trọ)", "role": "Chủ Nhà trọ A — người duy nhất được tạo/sửa/xoá vai trò (requireWorkspaceOwner)", "theme": "sender" },
+    { "id": "lan", "name": "Lan (Staff chính)", "role": "Giữ vai trò 'Quản lý phòng' nhưng đã được chỉnh riêng chat.reply = true (custom: true)", "theme": "receiver" },
+    { "id": "tuan", "name": "Tuấn (Staff tạm)", "role": "Giữ vai trò 'Quản lý phòng' dạng tạm đến cuối tuần (có job BullMQ hẹn giờ hết hạn)", "theme": "accent" }
+  ],
+  "lanes": [
+    { "id": "mobile-ui", "title": "1. Mobile UI", "subtitle": "PermissionMatrix & RoleFormScreen", "theme": "sender" },
+    { "id": "mobile-bloc", "title": "2. Mobile BLoC", "subtitle": "RoleBloc & RealtimeListSync", "theme": "sender" },
+    { "id": "backend-entry", "title": "3. Backend Entry", "subtitle": "RoleRoutes & RoleController", "theme": "server" },
+    { "id": "backend-core", "title": "4. Backend Core", "subtitle": "RoleService & syncAssignmentWithRole", "theme": "server" },
+    { "id": "sync", "title": "5. Queue & Realtime", "subtitle": "PermissionQueue & RealtimeService", "theme": "infra" }
+  ],
+  "nodes": [
+    {
+      "id": "perm-matrix",
+      "lane": "mobile-ui",
+      "col": 0,
+      "row": 0,
+      "title": "Tick quyền theo luật Auto-View",
+      "symbol": "PermissionMatrix.toggle",
+      "kind": "ui",
+      "summary": "Khi Hùng tick bất kỳ action ghi nào (create/edit/delete), bảng quyền tự động tick luôn 'view' của module đó. Ngược lại nếu bỏ 'view' thì tự tắt toàn bộ action còn lại.",
+      "analogy": "Không thể cấp chìa khóa 'Sửa phòng' mà lại cấm 'Xem phòng' — bật quyền sửa thì quyền xem tự bật theo.",
+      "miniIO": { "in": "room.create=true", "out": "room.{view:true,create:true}" },
+      "codeRef": {
+        "file": "lib/features/role/presentation/widgets/permission_matrix.dart",
+        "startLine": 31,
+        "endLine": 48,
+        "anchor": "static RolePermissions toggle("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Ma trận quyền Hùng đang chọn",
+          "data": { "room": { "view": false, "create": false, "edit": false, "delete": false } }
+        },
+        "steps": [
+          {
+            "title": "Bỏ view → tắt hết; bật action khác → tự bật view",
+            "detail": "Tạo bản sao bất biến (_copy) rồi áp quy tắc view để UI không bao giờ gửi trạng thái mâu thuẫn lên Backend.",
+            "lines": [38, 46],
+            "diff": [
+              { "op": "change", "path": "room.create", "from": false, "to": true },
+              { "op": "change", "path": "room.view", "from": false, "to": true }
+            ]
+          }
+        ],
+        "after": {
+          "label": "State _permissions mới trong Form",
+          "data": { "room": { "view": true, "create": true, "edit": false, "delete": false } }
+        }
+      }
+    },
+    {
+      "id": "role-form-submit",
+      "lane": "mobile-ui",
+      "col": 1,
+      "row": 0,
+      "title": "Gửi Form tạo / sửa vai trò",
+      "symbol": "RoleFormScreen._submitForm",
+      "kind": "ui",
+      "summary": "Validate tên vai trò, gom name/description/permissions rồi bắn RoleCreateEvent (tạo mới) hoặc RoleUpdateEvent (chỉnh sửa) sang RoleBloc.",
+      "miniIO": { "in": "Form fields", "out": "RoleCreate/UpdateEvent" },
+      "codeRef": {
+        "file": "lib/features/role/presentation/screens/role_form_screen.dart",
+        "startLine": 59,
+        "endLine": 88,
+        "anchor": "void _submitForm()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng nhập form vai trò 'Quản lý phòng'",
+          "data": { "name": "Quản lý phòng", "description": "Phụ trách thêm & xem phòng", "isEditMode": false }
+        },
+        "steps": [
+          {
+            "title": "Validate form và chuẩn hóa payload",
+            "detail": "Trim tên & mô tả (rỗng chuyển thành null), đính kèm map _permissions.",
+            "lines": [60, 72],
+            "diff": [{ "op": "add", "path": "data.permissions", "value": "{ room: { view: true, create: true } }" }]
+          },
+          {
+            "title": "Phát Event sang RoleBloc theo chế độ Tạo / Sửa",
+            "detail": "Edit mode bắn RoleUpdateEvent kèm role.id; Create mode bắn RoleCreateEvent.",
+            "lines": [74, 87],
+            "diff": [{ "op": "add", "path": "blocEvent", "value": "RoleCreateEvent / RoleUpdateEvent" }]
+          }
+        ],
+        "after": {
+          "label": "Event đã vào RoleBloc",
+          "data": { "workspaceId": "aa00...000a", "name": "Quản lý phòng" }
+        }
+      }
+    },
+    {
+      "id": "role-bloc-crud",
+      "lane": "mobile-bloc",
+      "col": 0,
+      "row": 0,
+      "title": "RoleBloc gọi API Tạo / Sửa",
+      "symbol": "RoleBloc._onRoleCreateRequested / _onRoleUpdateRequested",
+      "kind": "bloc",
+      "summary": "Đẩy trạng thái RoleLoading, gọi IRoleRepository (POST / PUT) và phát RoleCreateSuccess hoặc RoleUpdateSuccess để màn form đóng lại.",
+      "miniIO": { "in": "Create/UpdateEvent", "out": "HTTP POST / PUT" },
+      "codeRef": {
+        "file": "lib/features/role/presentation/bloc/role_bloc.dart",
+        "startLine": 141,
+        "endLine": 178,
+        "anchor": "_onRoleCreateRequested("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Event từ RoleFormScreen",
+          "data": { "workspaceId": "aa00...000a", "data": { "name": "Quản lý phòng", "permissions": { "room": { "view": true, "create": true } } } }
+        },
+        "steps": [
+          {
+            "title": "Gọi API tạo mới hoặc cập nhật vai trò",
+            "detail": "POST /workspaces/:wsId/roles hoặc PUT /workspaces/:wsId/roles/:id; bắt ApiException để hiện thông báo lỗi (ví dụ 409 trùng tên).",
+            "lines": [146, 177],
+            "diff": [{ "op": "add", "path": "state", "value": "RoleCreateSuccess / RoleUpdateSuccess" }]
+          }
+        ],
+        "after": {
+          "label": "RoleModel đã lưu từ server",
+          "data": { "id": "role-01", "name": "Quản lý phòng", "assignmentCount": 0 }
+        }
+      }
+    },
+    {
+      "id": "role-bloc-guard",
+      "lane": "mobile-bloc",
+      "col": 2,
+      "row": 0,
+      "title": "RoleBloc bắt 409 ROLE_IN_USE khi Tắt / Xoá",
+      "symbol": "RoleBloc._onRoleToggleStatusRequested / _onRoleDeleteRequested",
+      "kind": "bloc",
+      "summary": "Khi Hùng tắt kích hoạt (isActive=false) hoặc xoá vai trò đang có người giữ, API trả 409 kèm danh sách holders. BLoC phát RoleDeactivateInUse / RoleDeleteInUse để hiện dialog liệt kê Lan & Tuấn trước khi gửi lại với force=true.",
+      "analogy": "Hỏi xác nhận kèm danh sách đích danh ai sẽ bị mất quyền trước khi thực sự bấm nút xoá.",
+      "miniIO": { "in": "Toggle/DeleteEvent", "out": "409 InUse -> force=true" },
+      "codeRef": {
+        "file": "lib/features/role/presentation/bloc/role_bloc.dart",
+        "startLine": 178,
+        "endLine": 272,
+        "anchor": "_onRoleToggleStatusRequested("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng bấm Xoá vai trò 'Quản lý phòng' lần 1",
+          "data": { "id": "role-01", "force": false }
+        },
+        "steps": [
+          {
+            "title": "Gửi DELETE /roles/:id?force=false (hoặc PUT isActive:false)",
+            "detail": "Nếu server trả 409 với errors.code == 'ROLE_IN_USE' → parse RoleHoldersModel (primary + temporary) và phát RoleDeleteInUse / RoleDeactivateInUse.",
+            "lines": [204, 224],
+            "diff": [
+              { "op": "add", "path": "dialogHolders.primary", "value": "[Lan]" },
+              { "op": "add", "path": "dialogHolders.temporary", "value": "[Tuấn (đến Chủ Nhật)]" }
+            ]
+          },
+          {
+            "title": "Sau khi Hùng bấm 'Vẫn xoá', gửi lại với force: true",
+            "detail": "Lần 2 server xoá mềm vai trò cùng toàn bộ assignment liên quan và trả revokedCount.",
+            "lines": [231, 250],
+            "diff": [{ "op": "add", "path": "state", "value": "RoleDeleteSuccess(revokedCount: 2)" }]
+          }
+        ],
+        "after": {
+          "label": "UI hiện thông báo đã xoá & thu hồi quyền",
+          "data": { "revokedCount": 2, "primaryRevokedCount": 1 }
+        }
+      }
+    },
+    {
+      "id": "role-routes",
+      "lane": "backend-entry",
+      "col": 0,
+      "row": 0,
+      "title": "Chốt chủ khu trọ & Validate Zod Schema",
+      "symbol": "RoleRoutes.initializeRoutes",
+      "kind": "route",
+      "summary": "Toàn bộ route /workspaces/:workspaceId/roles đi qua requireWorkspaceOwner() (chỉ chủ sở hữu workspace hoặc ADMIN) và validate(createRoleSchema / updateRoleSchema) — nơi rolePermissionsSchema.strict() tự loại key lạ và chuẩn hoá đủ mọi module/action.",
+      "miniIO": { "in": "HTTP + JWT", "out": "Normalized DTO" },
+      "configItems": [
+        { "key": "requireWorkspaceOwner()", "desc": "Chặn mọi nhân sự tự sửa vai trò của chính mình — chỉ chủ trọ hoặc ADMIN qua được." },
+        { "key": "rolePermissionsSchema.strict()", "desc": "Gửi module/action không có trong PERMISSION_CATALOG → 400 Bad Request; thiếu key tự điền false; bật action tự bật view." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/role/roleRoutes.ts",
+        "startLine": 17,
+        "endLine": 34,
+        "anchor": "this.router.use(requireWorkspaceOwner())"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Body thô từ Mobile",
+          "data": { "name": "Quản lý phòng", "permissions": { "room": { "create": true } } }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra chủ sở hữu workspace & chuẩn hóa permissions",
+            "detail": "Zod transform gọi normalize() điền đủ 5 module (room, staff, serviceFee, listing, chat) và ép room.view = true.",
+            "lines": [18, 31],
+            "diff": [
+              { "op": "add", "path": "dto.permissions.room.view", "value": true },
+              { "op": "add", "path": "dto.permissions.chat", "value": "{ view: false, reply: false }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "DTO sạch đi vào RoleController",
+          "data": { "name": "Quản lý phòng", "permissions": { "room": { "view": true, "create": true, "edit": false, "delete": false }, "chat": { "view": false, "reply": false } } }
+        }
+      }
+    },
+    {
+      "id": "role-controller",
+      "lane": "backend-entry",
+      "col": 1,
+      "row": 0,
+      "title": "Controller tách params, query & gọi Service",
+      "symbol": "RoleController.createRole / updateRole / deleteRole",
+      "kind": "controller",
+      "summary": "Parse UUID params (workspaceId, id), parse query ?force=true khi xoá, uỷ quyền toàn bộ nghiệp vụ cho RoleService và đóng gói CustomResponse.",
+      "miniIO": { "in": "req.params + dto", "out": "200 / 201 JSON" },
+      "codeRef": {
+        "file": "_backend/src/modules/role/roleController.ts",
+        "startLine": 57,
+        "endLine": 123,
+        "anchor": "public createRole = async"
+      },
+      "dataFlow": {
+        "before": { "label": "Request đã qua middleware", "data": { "workspaceId": "aa00...000a", "userId": "hung-id", "role": "landlord" } },
+        "steps": [
+          {
+            "title": "Gọi RoleService tương ứng theo hành động",
+            "detail": "createRole trả 201; updateRole trả 200; deleteRole đổi message thành role.deletedWithRevoke nếu revokedCount > 0.",
+            "lines": [63, 121],
+            "diff": [{ "op": "add", "path": "responseCode", "value": "201 / 200" }]
+          }
+        ],
+        "after": { "label": "JSON trả về Flutter", "data": { "status": "success", "data": "RoleItem | DeleteRoleResult" } }
+      }
+    },
+    {
+      "id": "role-svc-create",
+      "lane": "backend-core",
+      "col": 0,
+      "row": 0,
+      "title": "Tạo vai trò & chống trùng tên trong khu trọ",
+      "symbol": "RoleService.createRole",
+      "kind": "service",
+      "summary": "Kiểm tra tên vai trò duy nhất trong workspace (ensureUniqueName → 409 nếu trùng), lưu vào bảng roles rồi phát thin event RealtimeEntity.ROLE (CREATED) cho phòng ws:{workspaceId}.",
+      "miniIO": { "in": "CreateRoleDto", "out": "RoleItem + WS event" },
+      "codeRef": {
+        "file": "_backend/src/modules/role/roleService.ts",
+        "startLine": 209,
+        "endLine": 235,
+        "anchor": "public async createRole("
+      },
+      "dataFlow": {
+        "before": { "label": "DTO tạo vai trò mới", "data": { "workspaceId": "aa00...000a", "name": "Quản lý phòng", "isActive": true } },
+        "steps": [
+          {
+            "title": "Chống trùng tên & lưu bảng roles",
+            "detail": "existsByName kiểm tra bản ghi chưa xoá mềm trong cùng workspaceId; trùng tên ném 409 role.nameExists.",
+            "lines": [215, 224],
+            "diff": [{ "op": "add", "path": "roles.id", "value": "role-01" }]
+          },
+          {
+            "title": "Phát sự kiện ROLE CREATED tới phòng workspace",
+            "detail": "Các máy đang mở danh sách vai trò của Nhà trọ A tự cập nhật mà không cần kéo làm mới.",
+            "lines": [226, 232],
+            "diff": [{ "op": "add", "path": "socketEmit", "value": "ws:aa00...000a ← role / created" }]
+          }
+        ],
+        "after": { "label": "RoleItem trả về", "data": { "id": "role-01", "name": "Quản lý phòng", "assignmentCount": 0 } }
+      }
+    },
+    {
+      "id": "role-svc-update",
+      "lane": "backend-core",
+      "col": 1,
+      "row": 0,
+      "title": "Sửa vai trò & Transaction đồng bộ nhân sự",
+      "symbol": "RoleService.updateRole",
+      "kind": "transaction",
+      "summary": "Nếu tắt kích hoạt (isActive: false) mà còn người giữ và chưa force → trả 409 ROLE_IN_USE kèm groupHolders. Khi lưu trong transaction: đồng bộ permissions mới xuống mọi RoleAssignment của vai trò đó, rồi báo đổi quyền realtime cho toàn bộ user bị ảnh hưởng.",
+      "analogy": "Sửa khuôn chìa khóa mẫu 'Quản lý phòng' → hệ thống tự dập lại khóa cho Lan và Tuấn, nhưng vẫn tôn trọng chiếc khóa riêng Lan được cấp thêm.",
+      "miniIO": { "in": "UpdateRoleDto", "out": "Saved Role + Synced Assignments" },
+      "codeRef": {
+        "file": "_backend/src/modules/role/roleService.ts",
+        "startLine": 237,
+        "endLine": 310,
+        "anchor": "public async updateRole("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng thêm quyền room.edit = true vào 'Quản lý phòng'",
+          "data": { "id": "role-01", "permissions": { "room": { "view": true, "create": true, "edit": true, "delete": false }, "chat": { "view": false, "reply": false } } }
+        },
+        "steps": [
+          {
+            "title": "Chặn tắt kích hoạt nếu còn người giữ & chưa force",
+            "detail": "Nếu isDeactivating && !force && holders.length > 0 → ném 409 ROLE_IN_USE kèm danh sách primary + temporary từ groupHolders().",
+            "lines": [248, 263],
+            "diff": [{ "op": "keep", "path": "isDeactivating", "value": false }]
+          },
+          {
+            "title": "Transaction: lưu Role & gọi syncAssignmentWithRole cho từng nhân sự",
+            "detail": "Với mỗi RoleAssignment đang giữ role-01, cập nhật các ô custom=false theo vai trò mới và gom userId vào affectedUserIds.",
+            "lines": [271, 292],
+            "diff": [
+              { "op": "add", "path": "affectedUserIds", "value": "['lan-id', 'tuan-id']" },
+              { "op": "change", "path": "lan.permissions.room.edit", "from": "{ allowed: false, custom: false }", "to": "{ allowed: true, custom: false }" }
+            ]
+          },
+          {
+            "title": "Xóa cache quyền + phát socket sau khi commit",
+            "detail": "Gọi notifyPermissionChanged(affectedUserIds) để máy Lan & Tuấn tự refresh quyền ngay lập tức, sau đó phát ROLE UPDATED tới phòng workspace.",
+            "lines": [294, 305],
+            "diff": [{ "op": "add", "path": "notifiedUsers", "value": "Lan, Tuấn" }]
+          }
+        ],
+        "after": {
+          "label": "Vai trò & toàn bộ nhân sự đã đồng bộ",
+          "data": { "id": "role-01", "affectedUserIds": ["lan-id", "tuan-id"] },
+          "sideEffects": ["Lan vẫn giữ nguyên chat.reply = { allowed: true, custom: true }"]
+        }
+      }
+    },
+    {
+      "id": "role-sync-perm",
+      "lane": "backend-core",
+      "col": 2,
+      "row": 0,
+      "title": "Giữ quyền chỉnh riêng (custom: true) khi đồng bộ",
+      "symbol": "syncAssignmentWithRole",
+      "kind": "helper",
+      "summary": "Hàm thuần duyệt qua toàn bộ PERMISSION_CATALOG: ô nào nhân sự đã được chỉnh riêng (old.custom === true) thì GIỮ NGUYÊN, còn ô nào theo vai trò (custom === false) thì lấy giá trị mới từ vai trò.",
+      "miniIO": { "in": "current + newRolePerms", "out": "Merged AssignmentPerms" },
+      "codeRef": {
+        "file": "_backend/src/utils/permission.ts",
+        "startLine": 82,
+        "endLine": 93,
+        "anchor": "export function syncAssignmentWithRole("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Quyền hiện tại của Lan trước khi sửa vai trò",
+          "data": {
+            "room.edit": { "allowed": false, "custom": false },
+            "chat.reply": { "allowed": true, "custom": true }
+          }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra cờ old?.custom cho từng cặp (module, action)",
+            "detail": "room.edit có custom=false → nhận allowed=true từ vai trò mới. chat.reply có custom=true → giữ nguyên allowed=true, không bị ghi đè thành false.",
+            "lines": [86, 91],
+            "diff": [
+              { "op": "change", "path": "room.edit", "from": "{ allowed: false, custom: false }", "to": "{ allowed: true, custom: false }" },
+              { "op": "keep", "path": "chat.reply", "value": "{ allowed: true, custom: true }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Snapshot quyền mới của Lan",
+          "data": {
+            "room.edit": { "allowed": true, "custom": false },
+            "chat.reply": { "allowed": true, "custom": true }
+          }
+        }
+      }
+    },
+    {
+      "id": "role-svc-delete",
+      "lane": "backend-core",
+      "col": 3,
+      "row": 0,
+      "title": "Xoá vai trò (409 bảo vệ → Transaction softRemove)",
+      "symbol": "RoleService.deleteRole",
+      "kind": "transaction",
+      "summary": "Lần 1 (force=false) nếu còn người giữ → trả 409 ROLE_IN_USE kèm groupHolders (tách chính / tạm). Lần 2 (force=true) xoá mềm cả Role lẫn mọi RoleAssignment liên quan trong 1 transaction, huỷ job BullMQ của các vai trò tạm rồi thu hồi quyền realtime.",
+      "miniIO": { "in": "id + force", "out": "409 / DeleteRoleResult" },
+      "codeRef": {
+        "file": "_backend/src/modules/role/roleService.ts",
+        "startLine": 312,
+        "endLine": 362,
+        "anchor": "public async deleteRole("
+      },
+      "dataFlow": {
+        "before": { "label": "Xoá vai trò role-01 đang có Lan (chính) & Tuấn (tạm)", "data": { "id": "role-01", "force": true, "holdersCount": 2 } },
+        "steps": [
+          {
+            "title": "Nếu !force và có người giữ → ném 409 ROLE_IN_USE",
+            "detail": "Gọi groupHolders(holders) tra thêm khu trọ gốc (homeWorkspace) của những người giữ tạm để UI hiển thị rõ.",
+            "lines": [326, 331],
+            "diff": [{ "op": "keep", "path": "force", "value": true }]
+          },
+          {
+            "title": "Transaction: softRemove Role + toàn bộ RoleAssignment",
+            "detail": "Xoá mềm trong cùng 1 transaction để không bao giờ còn assignment mồ côi trỏ tới role đã xoá.",
+            "lines": [333, 341],
+            "diff": [
+              { "op": "remove", "path": "roles[role-01]", "value": "deletedAt = NOW()" },
+              { "op": "remove", "path": "role_assignments[Lan, Tuấn]", "value": "deletedAt = NOW()" }
+            ]
+          },
+          {
+            "title": "Huỷ job BullMQ & thu hồi quyền realtime",
+            "detail": "Hủy delayed job của các assignment tạm (!isPrimary), gọi notifyPermissionChanged và phát ROLE DELETED.",
+            "lines": [343, 358],
+            "diff": [
+              { "op": "remove", "path": "permissionQueue", "value": "cancel([tuanAssignmentId])" },
+              { "op": "add", "path": "revokedCount", "value": 2 }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Kết quả xoá vai trò",
+          "data": { "revokedCount": 2, "primaryRevokedCount": 1 }
+        }
+      }
+    },
+    {
+      "id": "role-rt-patch",
+      "lane": "sync",
+      "col": 1,
+      "row": 0,
+      "title": "Máy chủ trọ tự vá danh sách vai trò Realtime",
+      "symbol": "RoleBloc._onRoleRealtimePatched",
+      "kind": "realtime",
+      "summary": "Nhận thin event RealtimeEntity.ROLE từ phòng ws:{workspaceId}, RealtimeListSync tự gọi API lấy bản ghi mới (hoặc xoá khỏi list) và vá thẳng vào RoleLoaded mà không giật trang.",
+      "miniIO": { "in": "RealtimePatch", "out": "RoleLoaded updated" },
+      "codeRef": {
+        "file": "lib/features/role/presentation/bloc/role_bloc.dart",
+        "startLine": 274,
+        "endLine": 306,
+        "anchor": "void _onRoleRealtimePatched("
+      },
+      "dataFlow": {
+        "before": { "label": "Thin event ROLE từ Socket.io", "data": { "entity": "role", "action": "updated", "id": "role-01", "workspaceId": "aa00...000a" } },
+        "steps": [
+          {
+            "title": "Áp patch vào danh sách RoleLoaded hiện tại",
+            "detail": "CREATED/UPDATED cập nhật đúng item theo id và updatedAt; DELETED gỡ item và giảm total.",
+            "lines": [280, 304],
+            "diff": [{ "op": "change", "path": "state.roles[role-01]", "from": "old", "to": "patched" }]
+          }
+        ],
+        "after": { "label": "Danh sách vai trò luôn đồng bộ mọi thiết bị", "data": { "synced": true } }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-matrix-form",
+      "from": "perm-matrix",
+      "to": "role-form-submit",
+      "label": "onChanged(_permissions)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "callback",
+        "callSite": { "file": "lib/features/role/presentation/screens/role_form_screen.dart", "line": 117, "anchor": "onChanged: (value) => setState(() => _permissions = value)" },
+        "target": { "file": "lib/features/role/presentation/screens/role_form_screen.dart", "line": 59, "anchor": "void _submitForm()" }
+      }
+    },
+    {
+      "id": "e-form-bloc",
+      "from": "role-form-submit",
+      "to": "role-bloc-crud",
+      "label": "add(RoleCreate / UpdateEvent)",
+      "kind": "event",
+      "ref": {
+        "mechanism": "bloc_event",
+        "callSite": { "file": "lib/features/role/presentation/screens/role_form_screen.dart", "line": 76, "anchor": "bloc.add(" },
+        "target": { "file": "lib/features/role/presentation/bloc/role_bloc.dart", "line": 142, "anchor": "_onRoleCreateRequested(" }
+      }
+    },
+    {
+      "id": "e-bloc-routes",
+      "from": "role-bloc-crud",
+      "to": "role-routes",
+      "label": "POST / PUT /roles",
+      "kind": "http",
+      "ref": {
+        "mechanism": "http",
+        "callSite": { "file": "lib/features/role/presentation/bloc/role_bloc.dart", "line": 149, "anchor": "_roleRepository.createRole(" },
+        "target": { "file": "_backend/src/modules/role/roleRoutes.ts", "line": 22, "anchor": "this.router.post(" }
+      }
+    },
+    {
+      "id": "e-guard-routes",
+      "from": "role-bloc-guard",
+      "to": "role-routes",
+      "label": "PUT isActive / DELETE ?force",
+      "kind": "http",
+      "ref": {
+        "mechanism": "http",
+        "callSite": { "file": "lib/features/role/presentation/bloc/role_bloc.dart", "line": 236, "anchor": "_roleRepository.deleteRole(" },
+        "target": { "file": "_backend/src/modules/role/roleRoutes.ts", "line": 32, "anchor": "this.router.delete(" }
+      }
+    },
+    {
+      "id": "e-routes-ctrl",
+      "from": "role-routes",
+      "to": "role-controller",
+      "label": "sau owner + validate",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "route",
+        "callSite": { "file": "_backend/src/modules/role/roleRoutes.ts", "line": 25, "anchor": "this.roleController.createRole" },
+        "target": { "file": "_backend/src/modules/role/roleController.ts", "line": 57, "anchor": "public createRole = async" }
+      }
+    },
+    {
+      "id": "e-ctrl-create",
+      "from": "role-controller",
+      "to": "role-svc-create",
+      "label": "createRole()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/role/roleController.ts", "line": 65, "anchor": "this.roleService.createRole(" },
+        "target": { "file": "_backend/src/modules/role/roleService.ts", "line": 209, "anchor": "public async createRole(" }
+      }
+    },
+    {
+      "id": "e-ctrl-update",
+      "from": "role-controller",
+      "to": "role-svc-update",
+      "label": "updateRole()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/role/roleController.ts", "line": 85, "anchor": "this.roleService.updateRole(" },
+        "target": { "file": "_backend/src/modules/role/roleService.ts", "line": 237, "anchor": "public async updateRole(" }
+      }
+    },
+    {
+      "id": "e-update-sync",
+      "from": "role-svc-update",
+      "to": "role-sync-perm",
+      "label": "syncAssignmentWithRole()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": { "file": "_backend/src/modules/role/roleService.ts", "line": 279, "anchor": "syncAssignmentWithRole(" },
+        "target": { "file": "_backend/src/utils/permission.ts", "line": 82, "anchor": "export function syncAssignmentWithRole(" }
+      }
+    },
+    {
+      "id": "e-ctrl-delete",
+      "from": "role-controller",
+      "to": "role-svc-delete",
+      "label": "deleteRole(force)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/role/roleController.ts", "line": 105, "anchor": "this.roleService.deleteRole(" },
+        "target": { "file": "_backend/src/modules/role/roleService.ts", "line": 312, "anchor": "public async deleteRole(" }
+      }
+    },
+    {
+      "id": "e-create-rt",
+      "from": "role-svc-create",
+      "to": "role-rt-patch",
+      "label": "Socket ROLE CREATED",
+      "kind": "realtime"
+    },
+    {
+      "id": "e-update-rt",
+      "from": "role-svc-update",
+      "to": "role-rt-patch",
+      "label": "Socket ROLE UPDATED + PERMISSION",
+      "kind": "realtime"
+    },
+    {
+      "id": "e-delete-rt",
+      "from": "role-svc-delete",
+      "to": "role-rt-patch",
+      "label": "Socket ROLE DELETED + cancel queue",
+      "kind": "realtime"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "create-role",
+      "title": "1. Tạo vai trò & luật Auto-View",
+      "description": "Hùng tạo vai trò mới 'Quản lý phòng', tick room.create tự bật room.view, Backend validate strict, chống trùng tên và phát realtime.",
+      "steps": [
+        { "nodeId": "perm-matrix", "narration": "Hùng tick quyền 'Tạo phòng' → PermissionMatrix tự động bật luôn 'Xem phòng' (Auto-View)." },
+        { "nodeId": "role-form-submit", "viaEdge": "e-matrix-form", "narration": "Hùng nhập tên 'Quản lý phòng' và bấm Lưu → bắn RoleCreateEvent." },
+        { "nodeId": "role-bloc-crud", "viaEdge": "e-form-bloc", "narration": "RoleBloc gọi POST /workspaces/:wsId/roles." },
+        { "nodeId": "role-routes", "viaEdge": "e-bloc-routes", "narration": "requireWorkspaceOwner kiểm tra Hùng là chủ Nhà trọ A; rolePermissionsSchema.strict() điền đủ 5 module." },
+        { "nodeId": "role-controller", "viaEdge": "e-routes-ctrl", "narration": "RoleController nhận DTO sạch và gọi RoleService.createRole." },
+        { "nodeId": "role-svc-create", "viaEdge": "e-ctrl-create", "narration": "Kiểm tra không trùng tên trong Nhà trọ A, lưu bảng roles và phát thin event ROLE CREATED." },
+        { "nodeId": "role-rt-patch", "viaEdge": "e-create-rt", "narration": "Mọi thiết bị đang mở danh sách vai trò của Nhà trọ A tự vá thêm vai trò mới." }
+      ]
+    },
+    {
+      "id": "update-sync",
+      "title": "2. Sửa quyền vai trò (Giữ quyền chỉnh riêng)",
+      "description": "Hùng bật thêm room.edit cho vai trò đang có Lan (có custom chat.reply) & Tuấn giữ → đồng bộ xuống nhân sự mà không đè mất quyền riêng của Lan.",
+      "steps": [
+        { "nodeId": "role-form-submit", "narration": "Hùng mở sửa 'Quản lý phòng', bật thêm room.edit và bấm Lưu." },
+        { "nodeId": "role-bloc-crud", "viaEdge": "e-form-bloc", "narration": "RoleBloc gửi PUT /workspaces/:wsId/roles/:id." },
+        { "nodeId": "role-controller", "viaEdge": "e-routes-ctrl", "narration": "RoleController chuyển UpdateRoleDto vào RoleService.updateRole." },
+        { "nodeId": "role-svc-update", "viaEdge": "e-ctrl-update", "narration": "Trong transaction, lưu vai trò mới và quét toàn bộ RoleAssignment của vai trò đó." },
+        { "nodeId": "role-sync-perm", "viaEdge": "e-update-sync", "narration": "syncAssignmentWithRole cập nhật room.edit=true cho Lan & Tuấn, nhưng GIỮ NGUYÊN ô chat.reply (custom: true) của Lan." },
+        { "nodeId": "role-rt-patch", "viaEdge": "e-update-rt", "narration": "Xóa cache quyền + phát thin event PERMISSION tới máy Lan & Tuấn và ROLE UPDATED tới Nhà trọ A." }
+      ]
+    },
+    {
+      "id": "delete-force",
+      "title": "3. Tắt / Xoá vai trò đang có người giữ (409 → force)",
+      "description": "Bảo vệ 2 bước chống xoá nhầm vai trò đang dùng: lần 1 trả 409 kèm danh sách Lan & Tuấn; lần 2 force=true mới softRemove & huỷ job BullMQ.",
+      "steps": [
+        { "nodeId": "role-bloc-guard", "narration": "Hùng bấm Xoá vai trò 'Quản lý phòng' (lần 1: force=false)." },
+        { "nodeId": "role-routes", "viaEdge": "e-guard-routes", "narration": "Request DELETE /roles/:id?force=false qua requireWorkspaceOwner." },
+        { "nodeId": "role-controller", "viaEdge": "e-routes-ctrl", "narration": "Parse query force=false và gọi RoleService.deleteRole." },
+        { "nodeId": "role-svc-delete", "viaEdge": "e-ctrl-delete", "narration": "Lần 1 trả 409 ROLE_IN_USE kèm primary:[Lan], temporary:[Tuấn]. Sau khi Hùng xác nhận, gửi lại force=true → softRemove Role + RoleAssignment trong transaction, cancel BullMQ job của Tuấn và thu hồi quyền realtime." },
+        { "nodeId": "role-rt-patch", "viaEdge": "e-delete-rt", "narration": "Danh sách vai trò tự gỡ item đã xoá; máy Lan & Tuấn tự mất quyền của vai trò này." }
+      ]
+    }
+  ]
+}

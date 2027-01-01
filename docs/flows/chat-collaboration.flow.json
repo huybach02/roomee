@@ -1,0 +1,317 @@
+{
+  "version": "1.0",
+  "id": "chat-collaboration",
+  "category": "feature",
+  "title": "Chat: Phối hợp khu trọ, Số đỏ & Chat nội bộ",
+  "subtitle": "Nhân sự Tham gia / Rời cuộc, Chủ trọ @mention giao việc, logic tính số đỏ (attention badge), và Chat nội bộ (Nhóm chung + 1-1 khóa cặp low/high)",
+  "module": "chat",
+  "cast": [
+    { "id": "lan", "name": "Lan (Staff)", "role": "Nhân sự chủ động bấm Tham gia (SELF) và nhắn 1-1 với Tuấn", "theme": "receiver" },
+    { "id": "hung", "name": "Hùng (Landlord)", "role": "Chủ Nhà trọ A — trả lời là tự thành thành viên, nhắc @Tuấn là giao việc (ASSIGNED)", "theme": "accent" },
+    { "id": "tuan", "name": "Tuấn (Staff)", "role": "Được Hùng giao việc theo dõi cuộc của Toàn (không tự rời được) & nhận chat nội bộ 1-1", "theme": "sender" }
+  ],
+  "lanes": [
+    { "id": "members", "title": "1. Thành viên cuộc trò chuyện", "subtitle": "Join · Assign · Leave", "theme": "server" },
+    { "id": "badge", "title": "2. Đếm số đỏ (Attention)", "subtitle": "ChatService.getBadge", "theme": "infra" },
+    { "id": "internal", "title": "3. Chat nội bộ (Staff ↔ Chủ)", "subtitle": "InternalChatService", "theme": "receiver" }
+  ],
+  "nodes": [
+    {
+      "id": "col-join",
+      "lane": "members",
+      "col": 0,
+      "row": 0,
+      "title": "Nhân sự bấm Tham gia (SELF)",
+      "symbol": "ChatService.join",
+      "kind": "service",
+      "summary": "Kiểm tra nhân sự có quyền `chat.reply`, ghi vào bảng `conversation_members` với `joinedVia = SELF`, đồng thời sinh tin hệ thống công khai 'Lan đã tham gia hỗ trợ' (khách cũng thấy) nhưng KHÔNG làm tắt cờ `awaitingReply`.",
+      "miniIO": { "in": "workspaceId + userId", "out": "member(SELF) + sysMsg" },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatService.ts",
+        "startLine": 672,
+        "endLine": 692,
+        "anchor": "public async join("
+      },
+      "dataFlow": {
+        "before": { "label": "Cuộc trò chuyện chưa có ai phụ trách", "data": { "members": [], "awaitingReply": true } },
+        "steps": [
+          {
+            "title": "Kiểm tra quyền chat.reply & thêm vào conversation_members (SELF)",
+            "detail": "Chủ trọ không cần bấm Tham gia; nhân sự phải bấm Tham gia trước khi trả lời.",
+            "lines": [679, 688],
+            "diff": [
+              { "op": "add", "path": "conversation_members", "value": "{ userId: Lan, joinedVia: 'self' }" },
+              { "op": "add", "path": "systemMessage", "value": "event='joined', visibility='all'" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Lan đã trở thành người phụ trách",
+          "data": { "members": ["Lan (self)"], "awaitingReply": true },
+          "sideEffects": ["Tin mới của Toàn từ nay chỉ báo cho Lan, không làm phiền nhân sự khác"]
+        }
+      }
+    },
+    {
+      "id": "col-assign",
+      "lane": "members",
+      "col": 1,
+      "row": 0,
+      "title": "Chủ trọ @mention → Tự động Giao việc (ASSIGNED)",
+      "symbol": "ChatService.assignMembers",
+      "kind": "service",
+      "summary": "Khi chủ trọ trả lời khách (không phải ghi chú nội bộ) và nhắc `@Tuấn`: hệ thống tự nâng `joinedVia = ASSIGNED` cho Tuấn và sinh cặp 2 tin hệ thống — 1 tin nội bộ 'Chủ trọ đã thêm Tuấn' + 1 tin công khai 'Tuấn đã tham gia hỗ trợ'.",
+      "analogy": "Hùng nhắc tên Tuấn ngay trong luồng chat khách: Tuấn lập tức được gắn thẻ phụ trách chính thức và không thể tự ý rời cuộc.",
+      "miniIO": { "in": "mentionedIds[]", "out": "ASSIGNED + 2 sysMsgs" },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatService.ts",
+        "startLine": 962,
+        "endLine": 985,
+        "anchor": "private async assignMembers("
+      },
+      "dataFlow": {
+        "before": { "label": "Hùng nhắn 'Giảm 200k nhé. @Tuấn theo dõi giúp anh'", "data": { "mentionedIds": ["Tuấn"], "isOwner": true, "isInternal": false } },
+        "steps": [
+          {
+            "title": "Thêm Tuấn & gắn joinedVia = ASSIGNED",
+            "detail": "Kể cả Tuấn đã tự tham gia (SELF) trước đó cũng nâng thành ASSIGNED để khóa quyền tự rời.",
+            "lines": [969, 975],
+            "diff": [{ "op": "change", "path": "member(Tuấn).joinedVia", "from": "none/self", "to": "assigned" }]
+          },
+          {
+            "title": "Sinh 2 tin hệ thống tách biệt visibility",
+            "detail": "Tin 'added' (INTERNAL) chỉ bên khu trọ thấy; tin 'joined' (ALL) báo cho khách biết Tuấn vào hỗ trợ.",
+            "lines": [976, 982],
+            "diff": [
+              { "op": "add", "path": "sys1", "value": "added (internal)" },
+              { "op": "add", "path": "sys2", "value": "joined (all)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Tuấn được giao phụ trách chính thức",
+          "data": { "members": ["Lan (self)", "Hùng (self)", "Tuấn (assigned)"] },
+          "sideEffects": ["Phát thêm thông báo chat.mention riêng cho Tuấn"]
+        }
+      }
+    },
+    {
+      "id": "col-leave",
+      "lane": "members",
+      "col": 2,
+      "row": 0,
+      "title": "Rời cuộc trò chuyện (Chặn nếu ASSIGNED)",
+      "symbol": "ChatService.leave",
+      "kind": "service",
+      "summary": "Chủ trọ và nhân sự được giao việc (`joinedVia = ASSIGNED`) bị chặn 403 không thể tự rời. Nhân sự tự tham gia (`SELF`) rời được → sinh tin hệ thống `left` ở chế độ INTERNAL (khách không thấy để tránh cảm giác bị bỏ rơi).",
+      "miniIO": { "in": "userId", "out": "remove member + INTERNAL left" },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatService.ts",
+        "startLine": 694,
+        "endLine": 719,
+        "anchor": "public async leave("
+      },
+      "dataFlow": {
+        "before": { "label": "Lan (SELF) bấm Rời cuộc trò chuyện", "data": { "userId": "Lan", "joinedVia": "self" } },
+        "steps": [
+          {
+            "title": "Chặn chủ trọ và thành viên ASSIGNED (403)",
+            "detail": "Tuấn (ASSIGNED) chỉ có thể được chủ trọ gỡ bằng removeMember.",
+            "lines": [701, 713],
+            "diff": [{ "op": "keep", "path": "canLeave(Lan)", "value": true }]
+          },
+          {
+            "title": "Xóa dòng thành viên & ghi tin hệ thống INTERNAL",
+            "detail": "lastPublicMessageSeq phía Toàn đứng yên, Toàn không thấy tin 'Lan đã rời'.",
+            "lines": [714, 716],
+            "diff": [
+              { "op": "remove", "path": "conversation_members[Lan]", "value": "removed" },
+              { "op": "add", "path": "systemMessage", "value": "event='left', visibility='internal'" }
+            ]
+          }
+        ],
+        "after": { "label": "Lan đã rời an toàn", "data": { "remainingMembers": ["Hùng", "Tuấn"] } }
+      }
+    },
+    {
+      "id": "col-badge",
+      "lane": "badge",
+      "col": 1,
+      "row": 0,
+      "title": "Tính con số đỏ (Attention Badge)",
+      "symbol": "ChatService.getWorkspaceSummaries / getBadge",
+      "kind": "service",
+      "summary": "Người thuê đếm số cuộc có tin công khai chưa đọc. Phía khu trọ tính `attention` thông minh: chỉ đếm những cuộc cần ĐÚNG người này chú ý (được nhắc tên, đang là thành viên phụ trách có tin mới, hoặc cuộc chưa có ai nhận khi có quyền trả lời). Tổng badge = tenantCount + internalCount.",
+      "miniIO": { "in": "userId + role", "out": "{ count, internalCount }" },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/chatService.ts",
+        "startLine": 866,
+        "endLine": 908,
+        "anchor": "countAttention("
+      },
+      "dataFlow": {
+        "before": { "label": "GET /api/v1/chat/badge cho Lan", "data": { "userId": "Lan", "canReply": true } },
+        "steps": [
+          {
+            "title": "Tính attention từng khu trọ có quyền chat.view",
+            "detail": "Nếu khu trọ đã có nhân sự trả lời được (hasStaffReplier) thì chủ trọ không bị tính các cuộc chưa ai nhận vào số đỏ trừ khi được nhắc tên.",
+            "lines": [868, 886],
+            "diff": [{ "op": "add", "path": "workspaceAttention", "value": "số cuộc cần Lan chú ý" }]
+          },
+          {
+            "title": "Cộng dồn với số cuộc Chat nội bộ chưa đọc",
+            "detail": "ChatController.getBadge ghép tenantCount + internalCount thành { count, internalCount }.",
+            "lines": [900, 907],
+            "diff": [{ "op": "add", "path": "badge", "value": "{ count: 2, internalCount: 1 }" }]
+          }
+        ],
+        "after": { "label": "Số đỏ chính xác trên tab Nhắn tin & mục Nội bộ", "data": { "count": 2, "internalCount": 1 } }
+      }
+    },
+    {
+      "id": "col-int-open",
+      "lane": "internal",
+      "col": 0,
+      "row": 0,
+      "title": "Mở Chat nội bộ: Nhóm chung & 1-1 (khóa cặp low/high)",
+      "symbol": "InternalChatService.openGroup / openDirect",
+      "kind": "service",
+      "summary": "Nhóm chung có đúng 1 cuộc mỗi khu trọ (`type = internal_group`). Cuộc 1-1 sắp xếp `pair = userId < partnerId ? [userId, partnerId] : [partnerId, userId]` để đảm bảo 2 người luôn dùng chung ĐÚNG 1 cuộc duy nhất, không bao giờ sinh trùng 2 cuộc A-B và B-A.",
+      "miniIO": { "in": "workspaceId + partnerId", "out": "internal_group / internal_direct" },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/internalChatService.ts",
+        "startLine": 180,
+        "endLine": 222,
+        "anchor": "userId < partnerId ?"
+      },
+      "dataFlow": {
+        "before": { "label": "Lan bấm vào tên Tuấn trong mục Nội bộ", "data": { "userId": "1a00...0002 (Lan)", "partnerId": "2c00...0004 (Tuấn)" } },
+        "steps": [
+          {
+            "title": "Chuẩn hóa cặp [low, high] theo thứ tự chuỗi UUID",
+            "detail": "Dù Lan mở với Tuấn hay Tuấn mở với Lan đều ra cùng cặp [1a00...0002, 2c00...0004].",
+            "lines": [199, 202],
+            "diff": [{ "op": "add", "path": "pair", "value": "['1a00...0002 (low)', '2c00...0004 (high)']" }]
+          },
+          {
+            "title": "Tìm cuộc cũ hoặc tạo mới sau khi kiểm tra partner còn làm ở khu trọ",
+            "detail": "canReceive xác minh Tuấn vẫn đang có quyền vào khu trọ A mới cho tạo cuộc 1-1.",
+            "lines": [204, 220],
+            "diff": [{ "op": "add", "path": "conversation.type", "value": "internal_direct" }]
+          }
+        ],
+        "after": { "label": "Cuộc trò chuyện 1-1 duy nhất giữa Lan & Tuấn", "data": { "type": "internal_direct", "low": "Lan", "high": "Tuấn" } }
+      }
+    },
+    {
+      "id": "col-int-send",
+      "lane": "internal",
+      "col": 2,
+      "row": 0,
+      "title": "Gửi tin nội bộ & Tách phòng không lọt sang khách",
+      "symbol": "InternalChatService.sendMessage",
+      "kind": "realtime",
+      "summary": "Kiểm tra quyền ghi một cửa (`getWritableConversationOrFail`), dùng lại chính lõi `ChatMessageService.sendMessage()`. Khi phát socket: dùng entity riêng `internal_conversation`; cuộc 1-1 chỉ phát vào `[user:{low}, user:{high}]`, nhóm chung phát vào `[ws:{workspaceId}]` — tuyệt đối tách biệt với chat khách.",
+      "miniIO": { "in": "dto + internal conv", "out": "user:{low,high} | ws:{id}" },
+      "codeRef": {
+        "file": "_backend/src/modules/chat/internalChatService.ts",
+        "startLine": 340,
+        "endLine": 389,
+        "anchor": "public async sendMessage("
+      },
+      "dataFlow": {
+        "before": { "label": "Lan nhắn 1-1 cho Tuấn", "data": { "type": "internal_direct", "content": "Mai anh trực giúp em nhé" } },
+        "steps": [
+          {
+            "title": "Xác minh người gửi & người nhận còn hoạt động ở khu trọ",
+            "detail": "getWritableConversationOrFail chặn ngay nếu một trong hai người đã bị gỡ khỏi khu trọ.",
+            "lines": [348, 360],
+            "diff": [{ "op": "keep", "path": "writable", "value": true }]
+          },
+          {
+            "title": "Dùng lại lõi ChatMessageService & phát đúng 2 phòng riêng",
+            "detail": "roomsOf() thấy type === INTERNAL_DIRECT → chỉ phát vào ['user:Lan', 'user:Tuấn']; Hùng và khách thuê hoàn toàn không nhận thấy.",
+            "lines": [361, 388],
+            "diff": [
+              { "op": "add", "path": "rooms", "value": ["user:Lan", "user:Tuấn"] },
+              { "op": "add", "path": "entity", "value": "internal_conversation (không làm tải lại mục Khách thuê)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Tuấn nhận tin qua Socket & Push riêng",
+          "data": { "rooms": ["user:Lan", "user:Tuấn"], "pushTitle": "Lan · Nhà trọ A" }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-col-join-badge",
+      "from": "col-join",
+      "to": "col-badge",
+      "label": "Cập nhật số đỏ khu trọ",
+      "kind": "async",
+      "description": "Khi có người nhận phụ trách, các nhân sự khác không còn bị đếm cuộc trò chuyện này vào attention badge.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Thay đổi tập thành viên → tính lại attention",
+        "callSite": { "file": "_backend/src/modules/chat/chatService.ts", "line": 684, "code": "await this.chatMessageService.changeMembers(id, ...)", "anchor": "changeMembers(" },
+        "via": "conversation_members thay đổi → countAttention() lọc lại theo activeMemberIds",
+        "target": { "file": "_backend/src/modules/chat/chatService.ts", "line": 874, "symbol": "ChatService.getWorkspaceSummaries", "anchor": "countAttention(" }
+      }
+    },
+    {
+      "id": "e-col-assign-leave",
+      "from": "col-assign",
+      "to": "col-leave",
+      "label": "joinedVia = ASSIGNED",
+      "kind": "branch",
+      "description": "Trạng thái ASSIGNED do chủ trọ gán ở assignMembers sẽ khóa quyền tự rời trong leave().",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Trạng thái DB chi phối quyền rời cuộc",
+        "callSite": { "file": "_backend/src/modules/chat/chatService.ts", "line": 979, "code": "{ joinedVia: ConversationJoinedVia.ASSIGNED }", "anchor": "ConversationJoinedVia.ASSIGNED" },
+        "via": "conversation_members.joinedVia = 'assigned' → leave() kiểm tra và ném 403",
+        "target": { "file": "_backend/src/modules/chat/chatService.ts", "line": 711, "symbol": "ChatService.leave", "anchor": "member.joinedVia === ConversationJoinedVia.ASSIGNED" }
+      }
+    },
+    {
+      "id": "e-col-int-open-send",
+      "from": "col-int-open",
+      "to": "col-int-send",
+      "label": "conversationId (1-1 / Nhóm)",
+      "kind": "sync",
+      "description": "Mở hoặc tạo cuộc trò chuyện nội bộ xong thì gửi tin qua InternalChatService.sendMessage.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Luồng liên tiếp từ openDirect → sendMessage",
+        "callSite": { "file": "_backend/src/modules/chat/internalChatService.ts", "line": 214, "code": "conversation = await this.conversationRepository.ensureInternal(workspace.id, pair, userId);", "anchor": "ensureInternal(" },
+        "via": "PUT /chat/internal/workspaces/:wsId/direct/:partnerId → POST /chat/internal/conversations/:id/messages",
+        "target": { "file": "_backend/src/modules/chat/internalChatService.ts", "line": 340, "symbol": "InternalChatService.sendMessage", "anchor": "public async sendMessage(" }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "workspace-collab",
+      "title": "Tham gia, @mention Giao việc, Rời cuộc & Số đỏ",
+      "description": "Lan tự tham gia (SELF), Hùng nhắc @Tuấn giao việc (ASSIGNED), Lan rời cuộc (ẩn với khách), và cách hệ thống tính con số đỏ attention.",
+      "steps": [
+        { "nodeId": "col-join", "note": "Lan bấm Tham gia → ghi SELF + tin công khai 'Lan đã tham gia hỗ trợ'." },
+        { "nodeId": "col-assign", "note": "Hùng nhắc @Tuấn khi trả lời khách → Tuấn thành ASSIGNED + 2 tin hệ thống (added nội bộ & joined công khai)." },
+        { "nodeId": "col-leave", "viaEdge": "e-col-assign-leave", "note": "Lan (SELF) rời được (sinh tin left nội bộ); Tuấn (ASSIGNED) bị chặn 403 không tự rời được." },
+        { "nodeId": "col-badge", "viaEdge": "e-col-join-badge", "note": "Con số đỏ chỉ đếm cuộc cần đúng người dùng này chú ý + số cuộc chat nội bộ chưa đọc." }
+      ]
+    },
+    {
+      "id": "internal-chat",
+      "title": "Chat nội bộ (Nhóm chung & 1-1 low/high)",
+      "description": "Lan mở chat riêng 1-1 với Tuấn: khóa cặp low/high chống trùng, gửi tin chỉ phát vào 2 phòng riêng user:Lan và user:Tuấn.",
+      "steps": [
+        { "nodeId": "col-int-open", "note": "Sắp xếp cặp [low, high] để Lan↔Tuấn luôn dùng đúng 1 cuộc internal_direct duy nhất." },
+        { "nodeId": "col-int-send", "viaEdge": "e-col-int-open-send", "note": "Dùng lại lõi ChatMessageService nhưng phát entity internal_conversation tới đúng 2 phòng riêng." }
+      ]
+    }
+  ]
+}

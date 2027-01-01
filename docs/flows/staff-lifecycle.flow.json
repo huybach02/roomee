@@ -1,0 +1,910 @@
+{
+  "version": "1.0",
+  "id": "staff-lifecycle",
+  "category": "feature",
+  "title": "Staff: Thêm nhân sự, Đổi vai trò chính, Tạm nghỉ & Xoá",
+  "subtitle": "Vòng đời nhân sự khu trọ: tạo tài khoản + mã NTRA-NV01 + vai trò chính (isPrimary) + gửi mật khẩu tạm qua MailQueue; sửa hồ sơ / đổi vai trò chính / bật tạm nghỉ (on_leave khoá quyền ở PermissionService); xoá nhân sự huỷ PermissionQueue & thu hồi phiên realtime",
+  "module": "staff",
+  "cast": [
+    { "id": "hung", "name": "Hùng (Chủ trọ)", "role": "Chủ Nhà trọ A (code NTRA) — tạo nhân sự, đổi vai trò chính, bật tạm nghỉ và xoá nhân sự", "theme": "sender" },
+    { "id": "lan", "name": "Lan (Nhân sự mới)", "role": "Nhân sự mã NTRA-NV01 giữ vai trò chính 'Quản lý phòng', sau đó tạm nghỉ (on_leave) rồi nghỉ việc", "theme": "accent" },
+    { "id": "mai", "name": "Mai (Nhân sự khác)", "role": "Đang mở danh sách nhân sự Nhà trọ A — tự nhận cập nhật qua RealtimeListSync", "theme": "receiver" }
+  ],
+  "lanes": [
+    { "id": "mobile-ui", "title": "1. Mobile UI", "subtitle": "StaffFormScreen & ListStaffScreen", "theme": "sender" },
+    { "id": "mobile-bloc", "title": "2. Mobile BLoC", "subtitle": "StaffBloc & RealtimeListSync", "theme": "sender" },
+    { "id": "backend-entry", "title": "3. Backend Entry", "subtitle": "StaffRoutes & StaffController", "theme": "server" },
+    { "id": "backend-core", "title": "4. Backend Core", "subtitle": "StaffService & PermissionService", "theme": "server" },
+    { "id": "async", "title": "5. Queue, Auth & Realtime", "subtitle": "MailQueue / PermissionQueue / Realtime / Auth", "theme": "infra" }
+  ],
+  "nodes": [
+    {
+      "id": "staff-form-submit",
+      "lane": "mobile-ui",
+      "col": 0,
+      "row": 0,
+      "title": "Form Thêm / Sửa nhân sự & Chọn vai trò chính",
+      "symbol": "StaffFormScreen._submitForm",
+      "kind": "ui",
+      "summary": "Validate thông tin nhân sự (tự gợi ý email dạng ntra.lan@gmail.com khi tạo mới). Chỉ chủ trọ (_isOwner) mới được gửi roleId; khi sửa và đổi từ vai trò chính cũ sang vai trò mới sẽ bật hộp thoại cảnh báo mất quyền tuỳ chỉnh riêng.",
+      "analogy": "Lập hồ sơ nhân viên mới kèm thẻ chức vụ chính — nếu đổi chức vụ thì nhắc trước rằng các đặc quyền lẻ của thẻ cũ sẽ không mang theo.",
+      "miniIO": { "in": "Form + employeeStatus + roleId", "out": "StaffCreate / UpdateEvent" },
+      "codeRef": {
+        "file": "lib/features/staff/presentation/screens/staff_form_screen.dart",
+        "startLine": 145,
+        "endLine": 202,
+        "anchor": "Future<void> _submitForm() async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng điền form tạo nhân sự Lan tại Nhà trọ A",
+          "data": {
+            "workspaceId": "aa00...000a",
+            "fullName": "Nguyễn Thị Lan",
+            "email": "ntra.nguyenthilan@gmail.com",
+            "employeeStatus": "active",
+            "primaryRoleId": "role-ql-phong"
+          }
+        },
+        "steps": [
+          {
+            "title": "Validate form và chuẩn hoá payload hồ sơ",
+            "detail": "Format birthday/joinedAt theo yyyy-MM-dd, chuyển chuỗi rỗng thành null và gắn employeeStatus (probation | active | on_leave).",
+            "lines": [146, 167],
+            "diff": [
+              { "op": "add", "path": "data.employeeStatus", "value": "active" },
+              { "op": "add", "path": "data.joinedAt", "value": "2027-01-02" }
+            ]
+          },
+          {
+            "title": "Xử lý vai trò chính (chỉ chủ trọ) & cảnh báo đổi vai trò",
+            "detail": "Chế độ tạo gắn data['roleId']; chế độ sửa nếu đổi từ vai trò cũ sẽ gọi AppConfirmDialog.show('changePrimaryRoleWarning') trước khi gán.",
+            "lines": [169, 185],
+            "diff": [{ "op": "add", "path": "data.roleId", "value": "role-ql-phong" }]
+          },
+          {
+            "title": "Phát StaffCreateEvent hoặc StaffUpdateEvent",
+            "detail": "Edit mode kèm isActive và bắn StaffUpdateEvent; Create mode chuẩn hoá email thường và bắn StaffCreateEvent.",
+            "lines": [187, 201],
+            "diff": [{ "op": "add", "path": "blocEvent", "value": "StaffCreateEvent / StaffUpdateEvent" }]
+          }
+        ],
+        "after": {
+          "label": "Event đẩy vào StaffBloc",
+          "data": { "workspaceId": "aa00...000a", "roleId": "role-ql-phong", "employeeStatus": "active" }
+        }
+      },
+      "scenarioOverrides": {
+        "update-role-and-onleave": {
+          "summary": "Hùng mở form sửa Lan: đổi vai trò chính sang 'Lễ tân' (xác nhận cảnh báo mất quyền riêng) và chuyển trạng thái làm việc sang 'Tạm nghỉ' (on_leave).",
+          "dataFlow": {
+            "before": {
+              "label": "Hùng sửa hồ sơ Lan (đổi roleId & bật on_leave)",
+              "data": {
+                "staffId": "staff-lan-01",
+                "previousRoleId": "role-ql-phong",
+                "primaryRoleId": "role-le-tan",
+                "employeeStatus": "on_leave",
+                "isActive": true
+              }
+            },
+            "steps": [
+              {
+                "title": "Xác nhận đổi vai trò chính & gửi StaffUpdateEvent",
+                "detail": "Hiện dialog xác nhận changePrimaryRoleWarning vì Lan đã có previousRoleId; sau khi Hùng đồng ý sẽ gửi StaffUpdateEvent kèm employeeStatus: 'on_leave'.",
+                "lines": [174, 195],
+                "diff": [
+                  { "op": "change", "path": "data.roleId", "from": "role-ql-phong", "to": "role-le-tan" },
+                  { "op": "change", "path": "data.employeeStatus", "from": "active", "to": "on_leave" }
+                ]
+              }
+            ],
+            "after": {
+              "label": "StaffUpdateEvent đã gửi",
+              "data": { "id": "staff-lan-01", "roleId": "role-le-tan", "employeeStatus": "on_leave", "isActive": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "staff-list-delete",
+      "lane": "mobile-ui",
+      "col": 2,
+      "row": 0,
+      "title": "Xác nhận xoá nhân sự trên danh sách",
+      "symbol": "ListStaffScreen._handleDelete",
+      "kind": "ui",
+      "summary": "Chỉ hiện nút xoá khi user có quyền staff.delete (context.can(Perm.staffDelete)). Khi Hùng xác nhận trên AppConfirmDialog nguy hiểm, phát StaffDeleteEvent sang StaffBloc.",
+      "miniIO": { "in": "staff.id", "out": "StaffDeleteEvent" },
+      "codeRef": {
+        "file": "lib/features/staff/presentation/screens/list_staff_screen.dart",
+        "startLine": 269,
+        "endLine": 282,
+        "anchor": "void _handleDelete(StaffModel staff)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng chọn Xoá nhân sự Lan trên ListStaffScreen",
+          "data": { "workspaceId": "aa00...000a", "staffId": "staff-lan-01", "displayName": "Nguyễn Thị Lan" }
+        },
+        "steps": [
+          {
+            "title": "Mở hộp thoại xác nhận xoá nguy hiểm",
+            "detail": "Hiển thị AppConfirmDialog(isDanger: true); khi xác nhận sẽ dispatch StaffDeleteEvent.",
+            "lines": [270, 281],
+            "diff": [{ "op": "add", "path": "blocEvent", "value": "StaffDeleteEvent(id: 'staff-lan-01')" }]
+          }
+        ],
+        "after": {
+          "label": "StaffDeleteEvent đã vào StaffBloc",
+          "data": { "workspaceId": "aa00...000a", "id": "staff-lan-01" }
+        }
+      }
+    },
+    {
+      "id": "staff-bloc-crud",
+      "lane": "mobile-bloc",
+      "col": 0,
+      "row": 0,
+      "title": "StaffBloc điều phối Tạo / Sửa / Xoá",
+      "symbol": "StaffBloc._onStaffCreateRequested / _onStaffUpdateRequested / _onStaffDeleteRequested",
+      "kind": "bloc",
+      "summary": "Chuyển state sang StaffLoading, gọi IStaffRepository (POST / PUT / DELETE tới /workspaces/:workspaceId/staffs) rồi phát StaffCreateSuccess, StaffUpdateSuccess hoặc StaffDeleteSuccess.",
+      "miniIO": { "in": "StaffEvent", "out": "HTTP POST / PUT / DELETE" },
+      "codeRef": {
+        "file": "lib/features/staff/presentation/bloc/staff_bloc.dart",
+        "startLine": 148,
+        "endLine": 202,
+        "anchor": "Future<void> _onStaffCreateRequested("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Event từ màn Form hoặc List",
+          "data": { "workspaceId": "aa00...000a", "action": "create | update | delete" }
+        },
+        "steps": [
+          {
+            "title": "Gọi API Create / Update / Delete qua IStaffRepository",
+            "detail": "Bắt ApiException để hiện lỗi nghiệp vụ (trùng email 409, không tự sửa mình 403...) qua StaffFailure.",
+            "lines": [152, 200],
+            "diff": [
+              { "op": "change", "path": "state", "from": "StaffLoading", "to": "StaffCreate/Update/DeleteSuccess" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "UI nhận kết quả và đóng form / nạp lại danh sách",
+          "data": { "workspaceId": "aa00...000a", "status": "success" }
+        }
+      }
+    },
+    {
+      "id": "staff-bloc-sync",
+      "lane": "mobile-bloc",
+      "col": 2,
+      "row": 0,
+      "title": "RealtimeListSync tự cập nhật danh sách nhân sự",
+      "symbol": "StaffBloc._onStaffRealtimePatched",
+      "kind": "bloc",
+      "summary": "Lắng nghe socket entity 'staff' lọc đúng workspaceId đang mở (shouldHandle), tự ghép bản ghi mới/sửa/xoá vào danh sách đang hiển thị trên máy Mai mà không cần kéo làm mới.",
+      "miniIO": { "in": "Socket STAFF event", "out": "StaffLoaded (patched)" },
+      "codeRef": {
+        "file": "lib/features/staff/presentation/bloc/staff_bloc.dart",
+        "startLine": 204,
+        "endLine": 236,
+        "anchor": "void _onStaffRealtimePatched("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Máy Mai đang xem danh sách nhân sự Nhà trọ A",
+          "data": { "workspaceId": "aa00...000a", "staffCount": 2 }
+        },
+        "steps": [
+          {
+            "title": "Áp patch realtime vào snapshot danh sách",
+            "detail": "_realtimeSync.applyPatch cập nhật item sửa, xoá item bị delete hoặc tải lại khi có item mới.",
+            "lines": [211, 235],
+            "diff": [{ "op": "change", "path": "StaffLoaded.staffs", "from": "oldList", "to": "patchedList" }]
+          }
+        ],
+        "after": {
+          "label": "Màn danh sách trên máy Mai cập nhật tức thì",
+          "data": { "workspaceId": "aa00...000a", "synced": true }
+        }
+      }
+    },
+    {
+      "id": "staff-routes",
+      "lane": "backend-entry",
+      "col": 0,
+      "row": 0,
+      "title": "Routes phân quyền quản lý nhân sự",
+      "symbol": "StaffRoutes.initializeRoutes",
+      "kind": "route",
+      "summary": "Gắn dưới /workspaces/:workspaceId/staffs với chốt chặn requirePermission('staff.view|create|edit|delete') và Zod validate createStaffSchema / updateStaffSchema trước khi vào Controller.",
+      "miniIO": { "in": "HTTP + JWT", "out": "Validated DTO" },
+      "configItems": [
+        { "key": "POST /", "desc": "requirePermission('staff.create') + validate(createStaffSchema)." },
+        { "key": "PUT /:id", "desc": "requirePermission('staff.edit') + validate(updateStaffSchema), cho phép đổi employeeStatus / isActive / roleId." },
+        { "key": "DELETE /:id", "desc": "requirePermission('staff.delete'), xoá mềm nhân sự & thu hồi vai trò trong workspace." },
+        { "key": "GET /:id/role-assignments", "desc": "requireWorkspaceOwner() — chỉ chủ khu trọ được xem tab Vai trò & quyền." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/staff/staffRoutes.ts",
+        "startLine": 24,
+        "endLine": 56,
+        "anchor": "private initializeRoutes(): void"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request từ Flutter kèm Bearer token & X-Socket-Id",
+          "data": { "path": "/api/v1/workspaces/aa00...000a/staffs", "method": "POST | PUT | DELETE" }
+        },
+        "steps": [
+          {
+            "title": "Kiểm quyền module staff & validate Zod schema",
+            "detail": "Từ chối 403 nếu thiếu quyền staff.create/edit/delete; trả 400 nếu sai định dạng email, số điện thoại hoặc enum employeeStatus.",
+            "lines": [40, 55],
+            "diff": [{ "op": "add", "path": "req.body", "value": "Parsed CreateStaffDto / UpdateStaffDto" }]
+          }
+        ],
+        "after": {
+          "label": "Chuyển vào StaffController",
+          "data": { "authorized": true }
+        }
+      }
+    },
+    {
+      "id": "staff-controller",
+      "lane": "backend-entry",
+      "col": 1,
+      "row": 0,
+      "title": "Controller điều phối thao tác nhân sự",
+      "symbol": "StaffController.createStaff / updateStaff / deleteStaff",
+      "kind": "controller",
+      "summary": "Parse UUID params (workspaceId, id), trích actor userId & role từ JWT rồi gọi StaffService tương ứng và bọc phản hồi qua CustomResponse.success (201 cho tạo mới, 200 cho sửa/xoá).",
+      "miniIO": { "in": "params + dto + req.user", "out": "StaffItem / null" },
+      "codeRef": {
+        "file": "_backend/src/modules/staff/staffController.ts",
+        "startLine": 56,
+        "endLine": 114,
+        "anchor": "public createStaff = async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request đã qua middleware phân quyền & Zod",
+          "data": { "workspaceId": "aa00...000a", "actorId": "hung-id", "actorRole": "landlord" }
+        },
+        "steps": [
+          {
+            "title": "Uỷ quyền sang StaffService và trả CustomResponse",
+            "detail": "createStaff trả 201; updateStaff và deleteStaff trả 200; mọi AppError đẩy sang next(error).",
+            "lines": [62, 110],
+            "diff": [{ "op": "add", "path": "serviceCalled", "value": "StaffService.create/update/deleteStaff" }]
+          }
+        ],
+        "after": {
+          "label": "HTTP Response chuẩn",
+          "data": { "success": true }
+        }
+      }
+    },
+    {
+      "id": "staff-svc-create",
+      "lane": "backend-core",
+      "col": 0,
+      "row": 0,
+      "title": "Tạo nhân sự, sinh mã NTRA-NV01 & gán vai trò chính",
+      "symbol": "StaffService.createStaff",
+      "kind": "transaction",
+      "summary": "Kiểm tra quyền gán vai trò (chỉ chủ trọ/admin), chống trùng email (409), sinh mật khẩu tạm 16 ký tự băm Argon2 và sinh mã nhân sự tăng dần (NTRA-NV01). Trong 1 transaction tạo đồng thời User (role=staff), WorkspaceStaff và RoleAssignment (isPrimary=true) nếu có roleId.",
+      "analogy": "Phát đồng thời tài khoản nội bộ, mã thẻ NTRA-NV01 và chìa khoá chức vụ chính trong một lần ký duy nhất — lỗi giữa chừng thì huỷ sạch.",
+      "miniIO": { "in": "CreateStaffDto", "out": "StaffItem + MailJob + Realtime" },
+      "configItems": [
+        { "key": "staffCode format", "default": "{WORKSPACE_CODE}-NV01", "desc": "Sinh bởi WorkspaceStaffRepository.generateStaffCode (tính cả bản ghi đã xoá mềm để không trùng mã cũ)." },
+        { "key": "temporaryPassword", "default": "12 bytes base64url (16 ký tự)", "desc": "Băm Argon2 trước khi lưu DB; bản rõ chỉ đưa vào MailQueue (removeOnComplete: true)." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/staff/staffService.ts",
+        "startLine": 300,
+        "endLine": 399,
+        "anchor": "public async createStaff("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "DTO tạo nhân sự Lan tại Nhà trọ A (code NTRA)",
+          "data": {
+            "email": "ntra.nguyenthilan@gmail.com",
+            "fullName": "Nguyễn Thị Lan",
+            "employeeStatus": "active",
+            "roleId": "role-ql-phong"
+          }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra chủ trọ, email duy nhất, vai trò active & sinh mã NTRA-NV01",
+            "detail": "Chặn 403 nếu nhân sự thường cố gửi roleId; chặn 409 nếu email tồn tại; sinh temporaryPassword, hash Argon2 và gọi generateStaffCode().",
+            "lines": [306, 329],
+            "diff": [
+              { "op": "add", "path": "staffCode", "value": "NTRA-NV01" },
+              { "op": "add", "path": "hashedPassword", "value": "$argon2id$..." }
+            ]
+          },
+          {
+            "title": "Transaction: lưu User + WorkspaceStaff + RoleAssignment (isPrimary=true)",
+            "detail": "Lưu 3 bảng nguyên tử; createPrimaryAssignment() tạo snapshot quyền từ role.permissions với isPrimary = true và custom = false.",
+            "lines": [330, 361],
+            "diff": [
+              { "op": "add", "path": "user.role", "value": "staff" },
+              { "op": "add", "path": "roleAssignment.isPrimary", "value": true }
+            ]
+          },
+          {
+            "title": "Đẩy MailQueue gửi mật khẩu tạm + phát Socket & Thông báo",
+            "detail": "Gửi credentials qua MailQueue (không chặn API), phát STAFF CREATED tới ws:aa00...000a và bắn thông báo 'staff.created' (trừ chính Lan).",
+            "lines": [363, 394],
+            "diff": [
+              { "op": "add", "path": "mailJob", "value": "send-staff-credentials → ntra.nguyenthilan@gmail.com" },
+              { "op": "add", "path": "socketEvent", "value": "ws:aa00...000a ← staff / created" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "StaffItem trả về 201 Created",
+          "data": {
+            "id": "staff-lan-01",
+            "staffCode": "NTRA-NV01",
+            "employeeStatus": "active",
+            "primaryRole": { "id": "role-ql-phong", "name": "Quản lý phòng", "isActive": true }
+          },
+          "sideEffects": [
+            "DB: INSERT users, workspace_staffs, role_assignments (isPrimary=true)",
+            "BullMQ: enqueue send-staff-credentials",
+            "Socket: emit staff.created tới ws:aa00...000a"
+          ]
+        }
+      }
+    },
+    {
+      "id": "staff-svc-update",
+      "lane": "backend-core",
+      "col": 1,
+      "row": 0,
+      "title": "Sửa hồ sơ, đổi vai trò chính & bật/tắt tạm nghỉ",
+      "symbol": "StaffService.updateStaff",
+      "kind": "service",
+      "summary": "Chặn nhân sự tự sửa mình (assertNotSelf → 403). Nếu đổi vai trò chính thì chạy transaction xoá mềm assignment cũ + tạo mới (bỏ quyền chỉnh riêng cũ). Nếu đổi vai trò chính HOẶC đổi employeeStatus (vd. bật/tắt on_leave) sẽ gọi notifyPermissionChanged; nếu khoá tài khoản (isActive=false) sẽ thu hồi toàn bộ phiên đăng nhập.",
+      "miniIO": { "in": "UpdateStaffDto", "out": "Updated StaffItem + Sync" },
+      "codeRef": {
+        "file": "_backend/src/modules/staff/staffService.ts",
+        "startLine": 401,
+        "endLine": 503,
+        "anchor": "public async updateStaff("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng đổi vai trò chính Lan & chuyển sang tạm nghỉ (on_leave)",
+          "data": {
+            "id": "staff-lan-01",
+            "roleId": "role-le-tan",
+            "employeeStatus": "on_leave",
+            "isActive": true
+          }
+        },
+        "steps": [
+          {
+            "title": "Chặn tự sửa mình & kiểm tra thay đổi vai trò chính",
+            "detail": "So sánh roleId mới với currentPrimary.roleId; nếu khác bắt buộc người sửa phải là chủ trọ/admin và vai trò mới đang active.",
+            "lines": [416, 436],
+            "diff": [{ "op": "add", "path": "isPrimaryRoleChanged", "value": true }]
+          },
+          {
+            "title": "Lưu User/WorkspaceStaff & thay vai trò chính trong transaction",
+            "detail": "softRemove(currentPrimary) để bỏ toàn bộ quyền custom cũ rồi createPrimaryAssignment(newPrimaryRole).",
+            "lines": [449, 475],
+            "diff": [
+              { "op": "change", "path": "staff.employeeStatus", "from": "active", "to": "on_leave" },
+              { "op": "change", "path": "primaryRole", "from": "role-ql-phong", "to": "role-le-tan" }
+            ]
+          },
+          {
+            "title": "Đồng bộ quyền realtime / thu hồi phiên nếu khoá tài khoản",
+            "detail": "Vì isPrimaryRoleChanged || isEmployeeStatusChanged = true nên gọi notifyPermissionChanged([lanId]); nếu isActive=false gọi thêm authService.revokeUserSessions(); cuối cùng emit STAFF UPDATED.",
+            "lines": [477, 499],
+            "diff": [
+              { "op": "add", "path": "permissionSync", "value": "invalidate perm:lan-id + emit PERMISSION + syncRooms" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "StaffItem sau cập nhật",
+          "data": {
+            "id": "staff-lan-01",
+            "employeeStatus": "on_leave",
+            "primaryRole": { "id": "role-le-tan", "name": "Lễ tân", "isActive": true }
+          },
+          "sideEffects": [
+            "DB: UPDATE workspace_staffs.employeeStatus = 'on_leave'",
+            "DB: softRemove old primary RoleAssignment + INSERT new primary RoleAssignment",
+            "Redis/Socket: xoá cache perm:lan-id, báo PERMISSION và syncRooms()"
+          ]
+        }
+      }
+    },
+    {
+      "id": "perm-svc-onleave",
+      "lane": "backend-core",
+      "col": 2,
+      "row": 0,
+      "title": "PermissionService tạm khoá quyền khi on_leave",
+      "symbol": "PermissionService.compute",
+      "kind": "service",
+      "summary": "Khi máy Lan gọi lại /auth/me/permissions hoặc khi syncRooms() tính lại quyền, PermissionService đọc findWorkspaceIdsByUser (chỉ PROBATION | ACTIVE) và findOnLeaveWorkspaceIdsByUser (ON_LEAVE) rồi lọc bỏ toàn bộ RoleAssignment thuộc workspace đang tạm nghỉ. Khi chuyển lại active, quyền tự mở lại nguyên vẹn.",
+      "analogy": "Thẻ nhân viên của Lan vẫn giữ nguyên chức vụ 'Lễ tân', nhưng cổng kiểm soát tạm khoá ra vào Nhà trọ A trong thời gian Lan nghỉ phép.",
+      "miniIO": { "in": "userId (lan-id)", "out": "UserPermissionMap (khoá ws A)" },
+      "codeRef": {
+        "file": "_backend/src/services/permissionService.ts",
+        "startLine": 79,
+        "endLine": 127,
+        "anchor": "private async compute(userId: string)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Lan đang on_leave tại Nhà trọ A (aa00...000a)",
+          "data": {
+            "ownedIds": [],
+            "memberIds (ACTIVE/PROBATION)": [],
+            "onLeaveIds": ["aa00...000a"],
+            "rawAssignments": [{ "workspaceId": "aa00...000a", "role": "Lễ tân", "isPrimary": true }]
+          }
+        },
+        "steps": [
+          {
+            "title": "Truy vấn song song trạng thái làm việc & danh sách on_leave",
+            "detail": "findWorkspaceIdsByUser chỉ trả workspace có status IN ('probation', 'active'); findOnLeaveWorkspaceIdsByUser trả các workspace đang 'on_leave'.",
+            "lines": [80, 85],
+            "diff": [{ "op": "add", "path": "onLeaveSet", "value": "Set(['aa00...000a'])" }]
+          },
+          {
+            "title": "Lọc bỏ toàn bộ vai trò tại workspace tạm nghỉ (hoặc khi không còn làm ở đâu)",
+            "detail": "memberIds rỗng → assignments = []; nếu còn làm ở Nhà trọ B thì chỉ lọc bỏ assignment ở Nhà trọ A (!onLeave.has(workspaceId)).",
+            "lines": [87, 92],
+            "diff": [{ "op": "remove", "path": "map['aa00...000a']", "value": "Bị loại khỏi quyền truy cập tạm thời" }]
+          }
+        ],
+        "after": {
+          "label": "Bản đồ quyền mới lưu vào cache perm:lan-id",
+          "data": { "map": {}, "infos": [], "ttl": 3600 },
+          "sideEffects": [
+            "Lan tạm mất quyền truy cập & bị đá khỏi room ws:aa00...000a cho tới khi Hùng đổi lại employeeStatus = active"
+          ]
+        }
+      }
+    },
+    {
+      "id": "staff-svc-delete",
+      "lane": "backend-core",
+      "col": 3,
+      "row": 0,
+      "title": "Xoá mềm nhân sự, thu hồi vai trò & khoá tài khoản nếu hết nơi làm",
+      "symbol": "StaffService.deleteStaff",
+      "kind": "transaction",
+      "summary": "Trong 1 transaction xoá mềm WorkspaceStaff và toàn bộ RoleAssignment của user đó trong workspace (kể cả vai trò chính lẫn tạm). Sau commit: huỷ job BullMQ (PermissionQueue.cancel), đồng bộ mất quyền realtime, và nếu không còn thuộc workspace nào nữa thì khoá tài khoản (isActive=false) + thu hồi toàn bộ phiên đăng nhập.",
+      "analogy": "Thu hồi cùng lúc hồ sơ nhân sự và mọi thẻ quyền tại Nhà trọ A, tắt đồng hồ hẹn giờ quyền tạm; nếu không còn làm ở cơ sở nào khác thì khoá luôn tài khoản đăng nhập.",
+      "miniIO": { "in": "workspaceId + staffId", "out": "Revoked + Cancelled + Disconnected" },
+      "codeRef": {
+        "file": "_backend/src/modules/staff/staffService.ts",
+        "startLine": 505,
+        "endLine": 562,
+        "anchor": "public async deleteStaff("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng xoá nhân sự Lan khỏi Nhà trọ A",
+          "data": { "workspaceId": "aa00...000a", "staffId": "staff-lan-01", "userId": "lan-id" }
+        },
+        "steps": [
+          {
+            "title": "Transaction: softRemove WorkspaceStaff & mọi RoleAssignment trong workspace",
+            "detail": "Truy vấn tất cả RoleAssignment có role.workspaceId = workspaceId để xoá mềm cùng lúc và gom mảng revokedIds.",
+            "lines": [521, 533],
+            "diff": [
+              { "op": "remove", "path": "workspace_staffs[staff-lan-01]", "value": "deletedAt = NOW()" },
+              { "op": "remove", "path": "role_assignments[revokedIds]", "value": "deletedAt = NOW()" }
+            ]
+          },
+          {
+            "title": "Huỷ delayed job BullMQ & thông báo mất quyền realtime",
+            "detail": "Gọi permissionQueue.cancel(revokedIds) để xoá job start/expire thừa và notifyPermissionChanged([lan-id], workspaceId).",
+            "lines": [535, 539],
+            "diff": [
+              { "op": "remove", "path": "bullmq.jobs", "value": "cancel(revokedIds)" },
+              { "op": "add", "path": "permissionSync", "value": "invalidate perm:lan-id + syncRooms" }
+            ]
+          },
+          {
+            "title": "Hết workspace làm việc → khoá tài khoản & đăng xuất toàn bộ thiết bị",
+            "detail": "Đếm remainingMemberships; nếu bằng 0 và user.role === STAFF thì set isActive=false, gọi authService.revokeUserSessions() rồi emit STAFF DELETED.",
+            "lines": [541, 559],
+            "diff": [
+              { "op": "change", "path": "user.isActive", "from": true, "to": false },
+              { "op": "add", "path": "sessionsRevoked", "value": true }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Hoàn tất xoá nhân sự Lan",
+          "data": { "deleted": true, "remainingMemberships": 0, "accountLocked": true },
+          "sideEffects": [
+            "BullMQ: remove các job start/expire của revokedIds",
+            "Redis/DB: thu hồi toàn bộ RefreshToken + blacklist sid + ngắt socket Lan",
+            "Socket: emit staff.deleted tới ws:aa00...000a"
+          ]
+        }
+      }
+    },
+    {
+      "id": "staff-mail-queue",
+      "lane": "async",
+      "col": 0,
+      "row": 0,
+      "title": "MailQueue gửi mật khẩu tạm cho nhân sự mới",
+      "symbol": "MailQueue.addSendStaffCredentialsJob",
+      "kind": "queue",
+      "summary": "Đẩy job send-staff-credentials vào BullMQ mail-queue với cờ removeOnComplete: true để mật khẩu tạm bị xoá ngay khỏi Redis sau khi gửi email thành công.",
+      "miniIO": { "in": "email + tempPassword", "out": "BullMQ mail-queue job" },
+      "codeRef": {
+        "file": "_backend/src/queues/mail/mailQueue.ts",
+        "startLine": 32,
+        "endLine": 42,
+        "anchor": "public async addSendStaffCredentialsJob("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Thông tin tài khoản mới của Lan",
+          "data": { "to": "ntra.nguyenthilan@gmail.com", "workspaceName": "Nhà trọ A", "password": "<16-char-temp>" }
+        },
+        "steps": [
+          {
+            "title": "Enqueue job kèm removeOnComplete: true",
+            "detail": "API trả về ngay không chờ SMTP; sau khi MailWorker gửi xong, job mang mật khẩu tạm tự xoá khỏi Redis.",
+            "lines": [36, 42],
+            "diff": [{ "op": "add", "path": "mail-queue.job", "value": "send-staff-credentials (removeOnComplete: true)" }]
+          }
+        ],
+        "after": {
+          "label": "Lan nhận email chứa mật khẩu tạm để đăng nhập lần đầu",
+          "data": { "enqueued": true }
+        }
+      }
+    },
+    {
+      "id": "staff-perm-queue",
+      "lane": "async",
+      "col": 1,
+      "row": 0,
+      "title": "PermissionQueue huỷ các job hẹn giờ của vai trò bị thu hồi",
+      "symbol": "PermissionQueue.cancel",
+      "kind": "queue",
+      "summary": "Xoá sạch mọi delayed job `assignment-{id}-start` và `assignment-{id}-expire` khỏi BullMQ permission-queue cho tất cả assignment đã thu hồi khi xoá nhân sự.",
+      "miniIO": { "in": "revokedIds[]", "out": "Removed delayed jobs" },
+      "codeRef": {
+        "file": "_backend/src/queues/permission/permissionQueue.ts",
+        "startLine": 72,
+        "endLine": 89,
+        "anchor": "public async cancel("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Danh sách ID vai trò vừa softRemove của Lan",
+          "data": { "assignmentIds": ["assign-lan-primary", "assign-lan-temp"] }
+        },
+        "steps": [
+          {
+            "title": "Xoá song song job start & expire theo từng assignmentId",
+            "detail": "Gọi this.queue.remove('assignment-{id}-start|expire'); lỗi Redis chỉ log warn không làm vỡ luồng xoá.",
+            "lines": [73, 88],
+            "diff": [{ "op": "remove", "path": "permission-queue", "value": "assignment-*-start & expire" }]
+          }
+        ],
+        "after": {
+          "label": "Không còn job mồ côi kích hoạt sau khi nhân sự đã bị xoá",
+          "data": { "cancelled": true }
+        }
+      }
+    },
+    {
+      "id": "staff-realtime-notify",
+      "lane": "async",
+      "col": 2,
+      "row": 0,
+      "title": "Xoá cache quyền, phát PERMISSION & đồng bộ Socket Rooms",
+      "symbol": "RealtimeService.notifyPermissionChanged",
+      "kind": "realtime",
+      "summary": "Chạy chuỗi 3 bước chuẩn sau commit: (1) xoá cache Redis/DB `perm:{userId}`, (2) phát thin event `permission / updated` tới phòng `user:{id}` để PermissionCubit tải lại, (3) chạy `syncRooms(id)` để máy Lan tự rời phòng `ws:{workspaceId}` & `ws:{workspaceId}:chat` ngay lập tức.",
+      "miniIO": { "in": "[lan-id] + workspaceId", "out": "Cache cleared + Rooms synced" },
+      "codeRef": {
+        "file": "_backend/src/realtime/realtimeService.ts",
+        "startLine": 175,
+        "endLine": 189,
+        "anchor": "public async notifyPermissionChanged("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Quyền Lan vừa thay đổi (đổi role / tạm nghỉ / bị xoá)",
+          "data": { "userIds": ["lan-id"], "workspaceId": "aa00...000a" }
+        },
+        "steps": [
+          {
+            "title": "Invalidate cache → emit PERMISSION → syncRooms()",
+            "detail": "syncRooms() gọi resolveRooms() → PermissionService.compute() để xác định lại chính xác những room Lan còn được nghe.",
+            "lines": [182, 188],
+            "diff": [
+              { "op": "remove", "path": "cache['perm:lan-id']", "value": "DEL" },
+              { "op": "add", "path": "socket[user:lan-id]", "value": "permission / updated" },
+              { "op": "remove", "path": "socketRooms[lan-id]", "value": "leave ws:aa00...000a & ws:aa00...000a:chat" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Máy Lan cập nhật quyền & rời phòng socket tức thì",
+          "data": { "synced": true }
+        }
+      }
+    },
+    {
+      "id": "staff-revoke-sessions",
+      "lane": "async",
+      "col": 3,
+      "row": 0,
+      "title": "Thu hồi toàn bộ phiên & đá kết nối Socket",
+      "symbol": "AuthService.revokeUserSessions",
+      "kind": "service",
+      "summary": "Khi khoá tài khoản nhân sự (isActive=false) hoặc xoá nhân sự khỏi workspace cuối cùng, thu hồi toàn bộ RefreshToken trong DB, đưa các sid vào Redis blacklist và ngắt ngay mọi socket của nhân sự đó.",
+      "miniIO": { "in": "userId (lan-id)", "out": "All sessions revoked + Socket kicked" },
+      "codeRef": {
+        "file": "_backend/src/modules/auth/authService.ts",
+        "startLine": 682,
+        "endLine": 689,
+        "anchor": "public async revokeUserSessions("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Tài khoản Lan bị khoá / không còn thuộc workspace nào",
+          "data": { "userId": "lan-id", "isActive": false }
+        },
+        "steps": [
+          {
+            "title": "Thu hồi mọi phiên đăng nhập và ngắt socket tức thì",
+            "detail": "Gọi revokeAllSessionsAndDisconnect(userId) → đánh dấu revoked trong refresh_tokens, blacklist sid và gọi realtimeService.disconnectUser().",
+            "lines": [686, 688],
+            "diff": [{ "op": "remove", "path": "activeSessions[lan-id]", "value": "Revoked & Disconnected" }]
+          }
+        ],
+        "after": {
+          "label": "Mọi thiết bị của Lan bị đăng xuất ngay lập tức",
+          "data": { "revoked": true }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-form-bloc",
+      "from": "staff-form-submit",
+      "to": "staff-bloc-crud",
+      "label": "StaffCreate / UpdateEvent",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "callSite": { "file": "lib/features/staff/presentation/screens/staff_form_screen.dart", "line": 199, "anchor": "StaffCreateEvent(" },
+        "target": { "file": "lib/features/staff/presentation/bloc/staff_bloc.dart", "line": 148, "anchor": "Future<void> _onStaffCreateRequested(" }
+      }
+    },
+    {
+      "id": "e-list-bloc-delete",
+      "from": "staff-list-delete",
+      "to": "staff-bloc-crud",
+      "label": "StaffDeleteEvent",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "callSite": { "file": "lib/features/staff/presentation/screens/list_staff_screen.dart", "line": 278, "anchor": "StaffDeleteEvent(" },
+        "target": { "file": "lib/features/staff/presentation/bloc/staff_bloc.dart", "line": 189, "anchor": "Future<void> _onStaffDeleteRequested(" }
+      }
+    },
+    {
+      "id": "e-bloc-routes",
+      "from": "staff-bloc-crud",
+      "to": "staff-routes",
+      "label": "POST / PUT / DELETE /staffs",
+      "kind": "http",
+      "ref": {
+        "mechanism": "http",
+        "callSite": { "file": "lib/features/staff/presentation/bloc/staff_bloc.dart", "line": 154, "anchor": "_staffRepository.createStaff(" },
+        "target": { "file": "_backend/src/modules/staff/staffRoutes.ts", "line": 40, "anchor": "this.router.post(" }
+      }
+    },
+    {
+      "id": "e-routes-ctrl",
+      "from": "staff-routes",
+      "to": "staff-controller",
+      "label": "permission + validate",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": { "file": "_backend/src/modules/staff/staffRoutes.ts", "line": 44, "anchor": "this.staffController.createStaff" },
+        "target": { "file": "_backend/src/modules/staff/staffController.ts", "line": 56, "anchor": "public createStaff = async" }
+      }
+    },
+    {
+      "id": "e-ctrl-create",
+      "from": "staff-controller",
+      "to": "staff-svc-create",
+      "label": "createStaff()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/staff/staffController.ts", "line": 64, "anchor": "this.staffService.createStaff(" },
+        "target": { "file": "_backend/src/modules/staff/staffService.ts", "line": 300, "anchor": "public async createStaff(" }
+      }
+    },
+    {
+      "id": "e-ctrl-update",
+      "from": "staff-controller",
+      "to": "staff-svc-update",
+      "label": "updateStaff()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/staff/staffController.ts", "line": 84, "anchor": "this.staffService.updateStaff(" },
+        "target": { "file": "_backend/src/modules/staff/staffService.ts", "line": 401, "anchor": "public async updateStaff(" }
+      }
+    },
+    {
+      "id": "e-ctrl-delete",
+      "from": "staff-controller",
+      "to": "staff-svc-delete",
+      "label": "deleteStaff()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/staff/staffController.ts", "line": 104, "anchor": "this.staffService.deleteStaff(" },
+        "target": { "file": "_backend/src/modules/staff/staffService.ts", "line": 505, "anchor": "public async deleteStaff(" }
+      }
+    },
+    {
+      "id": "e-create-mail",
+      "from": "staff-svc-create",
+      "to": "staff-mail-queue",
+      "label": "addSendStaffCredentialsJob()",
+      "kind": "queue",
+      "ref": {
+        "mechanism": "queue",
+        "callSite": { "file": "_backend/src/modules/staff/staffService.ts", "line": 364, "anchor": "this.mailQueue.addSendStaffCredentialsJob(" },
+        "target": { "file": "_backend/src/queues/mail/mailQueue.ts", "line": 36, "anchor": "public async addSendStaffCredentialsJob(" }
+      }
+    },
+    {
+      "id": "e-update-notify",
+      "from": "staff-svc-update",
+      "to": "staff-realtime-notify",
+      "label": "notifyPermissionChanged()",
+      "kind": "realtime",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/staff/staffService.ts", "line": 481, "anchor": "this.realtimeService.notifyPermissionChanged(" },
+        "target": { "file": "_backend/src/realtime/realtimeService.ts", "line": 175, "anchor": "public async notifyPermissionChanged(" }
+      }
+    },
+    {
+      "id": "e-notify-compute",
+      "from": "staff-realtime-notify",
+      "to": "perm-svc-onleave",
+      "label": "syncRooms() → compute()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/realtime/realtimeService.ts", "line": 188, "anchor": "this.syncRooms(" },
+        "target": { "file": "_backend/src/services/permissionService.ts", "line": 79, "anchor": "private async compute(" }
+      }
+    },
+    {
+      "id": "e-delete-cancel-queue",
+      "from": "staff-svc-delete",
+      "to": "staff-perm-queue",
+      "label": "cancel(revokedIds)",
+      "kind": "queue",
+      "ref": {
+        "mechanism": "queue",
+        "callSite": { "file": "_backend/src/modules/staff/staffService.ts", "line": 535, "anchor": "this.permissionQueue.cancel(" },
+        "target": { "file": "_backend/src/queues/permission/permissionQueue.ts", "line": 73, "anchor": "public async cancel(" }
+      }
+    },
+    {
+      "id": "e-delete-notify",
+      "from": "staff-svc-delete",
+      "to": "staff-realtime-notify",
+      "label": "notifyPermissionChanged()",
+      "kind": "realtime",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/staff/staffService.ts", "line": 536, "anchor": "this.realtimeService.notifyPermissionChanged(" },
+        "target": { "file": "_backend/src/realtime/realtimeService.ts", "line": 175, "anchor": "public async notifyPermissionChanged(" }
+      }
+    },
+    {
+      "id": "e-delete-revoke",
+      "from": "staff-svc-delete",
+      "to": "staff-revoke-sessions",
+      "label": "revokeUserSessions()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": { "file": "_backend/src/modules/staff/staffService.ts", "line": 550, "anchor": "this.authService.revokeUserSessions(" },
+        "target": { "file": "_backend/src/modules/auth/authService.ts", "line": 686, "anchor": "public async revokeUserSessions(" }
+      }
+    },
+    {
+      "id": "e-create-sync",
+      "from": "staff-svc-create",
+      "to": "staff-bloc-sync",
+      "label": "Socket STAFF CREATED",
+      "kind": "realtime"
+    },
+    {
+      "id": "e-delete-sync",
+      "from": "staff-svc-delete",
+      "to": "staff-bloc-sync",
+      "label": "Socket STAFF DELETED",
+      "kind": "realtime"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "create-staff-primary-role",
+      "title": "1. Thêm nhân sự mới & gán vai trò chính (isPrimary)",
+      "description": "Hùng tạo nhân sự Lan tại Nhà trọ A kèm vai trò chính 'Quản lý phòng' → sinh mã NTRA-NV01, tạo User + WorkspaceStaff + RoleAssignment trong 1 transaction và gửi mật khẩu tạm qua MailQueue.",
+      "steps": [
+        { "nodeId": "staff-form-submit", "narration": "Hùng nhập tên 'Nguyễn Thị Lan' (app tự gợi ý email ntra.nguyenthilan@gmail.com), chọn vai trò chính 'Quản lý phòng' và bấm Tạo." },
+        { "nodeId": "staff-bloc-crud", "viaEdge": "e-form-bloc", "narration": "StaffBloc chuyển sang StaffLoading và gọi POST /api/v1/workspaces/:wsId/staffs." },
+        { "nodeId": "staff-routes", "viaEdge": "e-bloc-routes", "narration": "StaffRoutes kiểm quyền staff.create và validate payload qua createStaffSchema." },
+        { "nodeId": "staff-controller", "viaEdge": "e-routes-ctrl", "narration": "StaffController trích actorId/role từ JWT và gọi StaffService.createStaff." },
+        { "nodeId": "staff-svc-create", "viaEdge": "e-ctrl-create", "narration": "Kiểm tra chủ trọ mới được gán roleId, sinh mã NTRA-NV01, băm Argon2 mật khẩu tạm và chạy transaction lưu User + WorkspaceStaff + RoleAssignment(isPrimary=true)." },
+        { "nodeId": "staff-mail-queue", "viaEdge": "e-create-mail", "narration": "Đẩy job send-staff-credentials vào MailQueue (removeOnComplete: true) để gửi mật khẩu tạm mà không chặn HTTP response." },
+        { "nodeId": "staff-bloc-sync", "viaEdge": "e-create-sync", "narration": "Socket phát STAFF CREATED tới ws:aa00...000a → máy Mai tự cập nhật danh sách nhân sự qua RealtimeListSync." }
+      ]
+    },
+    {
+      "id": "update-role-and-onleave",
+      "title": "2. Đổi vai trò chính & bật tạm nghỉ (on_leave khoá quyền)",
+      "description": "Hùng sửa hồ sơ Lan: đổi vai trò chính sang 'Lễ tân' và chuyển trạng thái sang 'Tạm nghỉ' (on_leave) → PermissionService tự lọc bỏ toàn bộ quyền tại Nhà trọ A trong thời gian nghỉ.",
+      "steps": [
+        { "nodeId": "staff-form-submit", "narration": "Hùng chọn vai trò chính mới 'Lễ tân' (xác nhận hộp thoại cảnh báo mất quyền tuỳ chỉnh cũ) và đổi employeeStatus sang on_leave." },
+        { "nodeId": "staff-bloc-crud", "viaEdge": "e-form-bloc", "narration": "StaffBloc gửi PUT /api/v1/workspaces/:wsId/staffs/staff-lan-01." },
+        { "nodeId": "staff-routes", "viaEdge": "e-bloc-routes", "narration": "StaffRoutes kiểm quyền staff.edit và validate updateStaffSchema." },
+        { "nodeId": "staff-controller", "viaEdge": "e-routes-ctrl", "narration": "StaffController chuyển payload sang StaffService.updateStaff." },
+        { "nodeId": "staff-svc-update", "viaEdge": "e-ctrl-update", "narration": "Chặn tự sửa mình, lưu employeeStatus='on_leave', thay RoleAssignment chính trong transaction rồi gọi notifyPermissionChanged([lan-id])." },
+        { "nodeId": "staff-realtime-notify", "viaEdge": "e-update-notify", "narration": "Xoá cache perm:lan-id, phát thin event PERMISSION tới user:lan-id và kích hoạt syncRooms(lan-id)." },
+        { "nodeId": "perm-svc-onleave", "viaEdge": "e-notify-compute", "narration": "PermissionService.compute() thấy aa00...000a nằm trong onLeaveIds → lọc bỏ toàn bộ vai trò tại Nhà trọ A, tạm khoá quyền cho tới khi Lan làm lại (active)." }
+      ]
+    },
+    {
+      "id": "delete-staff-revoke-all",
+      "title": "3. Xoá nhân sự: Huỷ PermissionQueue & thu hồi phiên realtime",
+      "description": "Hùng xoá Lan khỏi Nhà trọ A → xoá mềm nhân sự & toàn bộ vai trò trong workspace, huỷ job hẹn giờ BullMQ, đá phòng socket và khoá tài khoản vì không còn làm ở cơ sở nào.",
+      "steps": [
+        { "nodeId": "staff-list-delete", "narration": "Hùng bấm Xoá nhân sự Lan trên ListStaffScreen và xác nhận trên AppConfirmDialog." },
+        { "nodeId": "staff-bloc-crud", "viaEdge": "e-list-bloc-delete", "narration": "StaffBloc gửi DELETE /api/v1/workspaces/:wsId/staffs/staff-lan-01." },
+        { "nodeId": "staff-routes", "viaEdge": "e-bloc-routes", "narration": "StaffRoutes kiểm quyền staff.delete trước khi vào Controller." },
+        { "nodeId": "staff-controller", "viaEdge": "e-routes-ctrl", "narration": "StaffController gọi StaffService.deleteStaff." },
+        { "nodeId": "staff-svc-delete", "viaEdge": "e-ctrl-delete", "narration": "Transaction xoá mềm WorkspaceStaff và gom toàn bộ RoleAssignment (chính + tạm) của Lan tại Nhà trọ A để xoá mềm." },
+        { "nodeId": "staff-perm-queue", "viaEdge": "e-delete-cancel-queue", "narration": "PermissionQueue.cancel(revokedIds) xoá sạch các delayed job start/expire trong BullMQ." },
+        { "nodeId": "staff-realtime-notify", "viaEdge": "e-delete-notify", "narration": "Xoá cache perm:lan-id, báo PERMISSION và syncRooms để đẩy Lan khỏi room Nhà trọ A." },
+        { "nodeId": "staff-revoke-sessions", "viaEdge": "e-delete-revoke", "narration": "remainingMemberships === 0 → khoá user.isActive=false và gọi AuthService.revokeUserSessions() đá toàn bộ phiên đăng nhập của Lan." },
+        { "nodeId": "staff-bloc-sync", "viaEdge": "e-delete-sync", "narration": "Socket phát STAFF DELETED → màn danh sách trên máy Mai tự gỡ dòng của Lan tức thì." }
+      ]
+    }
+  ]
+}

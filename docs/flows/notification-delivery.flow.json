@@ -1,0 +1,1128 @@
+{
+  "version": "1.0",
+  "id": "notification-delivery",
+  "category": "feature",
+  "title": "Notification: Tạo thông báo → BullMQ → FCM & Socket → Đọc trên Flutter",
+  "subtitle": "Phân phát thông báo bất đồng bộ 2 chặng (job CREATE → Postgres + Socket.io realtime; job PUSH → nhóm FCM token đa thiết bị theo locale + tự dọn token hỏng), cập nhật badge tức thì và đánh dấu đã đọc trên Flutter",
+  "module": "notification",
+  "cast": [
+    {
+      "id": "hung",
+      "name": "Hùng (Chủ trọ)",
+      "role": "Chủ Nhà trọ A — vừa thêm nhân sự mới Tuấn, kích hoạt thông báo staff.created (không tự nhận vì includeActor=false)",
+      "theme": "sender"
+    },
+    {
+      "id": "lan",
+      "name": "Lan (Quản lý có staff.view)",
+      "role": "Đang đăng nhập đồng thời trên iPhone (ngôn ngữ vi) và iPad (ngôn ngữ en) — nhận cả Socket realtime lẫn FCM theo đúng ngôn ngữ từng máy",
+      "theme": "receiver"
+    },
+    {
+      "id": "tuan",
+      "name": "Tuấn (Nhân sự mới)",
+      "role": "Đối tượng vừa được tạo — bị loại khỏi danh sách nhận thông báo qua except: [savedStaff.userId]",
+      "theme": "accent"
+    }
+  ],
+  "lanes": [
+    {
+      "id": "trigger-queue",
+      "title": "1. Trigger & Queue",
+      "subtitle": "Domain Service → NotificationService → NotificationQueue",
+      "theme": "server"
+    },
+    {
+      "id": "worker-fcm",
+      "title": "2. BullMQ Worker & FCM",
+      "subtitle": "NotificationWorker (CREATE / PUSH) & PushService",
+      "theme": "infra"
+    },
+    {
+      "id": "backend-api",
+      "title": "3. Backend Read API",
+      "subtitle": "NotificationRoutes, Controller & Service",
+      "theme": "server"
+    },
+    {
+      "id": "mobile-rt-push",
+      "title": "4. Mobile Push & Badge",
+      "subtitle": "PushService, NotificationBadgeCubit & Navigator",
+      "theme": "receiver"
+    },
+    {
+      "id": "mobile-ui",
+      "title": "5. Mobile Danh sách & Đọc",
+      "subtitle": "NotificationListScreen & NotificationBloc",
+      "theme": "sender"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "caller-notify",
+      "lane": "trigger-queue",
+      "col": 0,
+      "row": 0,
+      "title": "Nghiệp vụ phát sinh gọi notify()",
+      "symbol": "StaffService.createStaff → notificationService.notify",
+      "kind": "service",
+      "summary": "Sau khi Hùng tạo xong nhân sự Tuấn trong Nhà trọ A và đã commit DB, StaffService gọi notificationService.notify() với type='staff.created', to={ workspace, except: [tuan] } và params dịch đa ngôn ngữ.",
+      "miniIO": { "in": "savedStaff + workspace", "out": "NotifyInput" },
+      "codeRef": {
+        "file": "_backend/src/modules/staff/staffService.ts",
+        "startLine": 384,
+        "endLine": 394,
+        "anchor": "await this.notificationService.notify("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng vừa tạo xong nhân sự Tuấn tại Nhà trọ A",
+          "data": { "workspaceId": "aa00...000a", "staffId": "st-tuan-01", "staffName": "Tuấn" }
+        },
+        "steps": [
+          {
+            "title": "Gọi notificationService.notify() sau khi commit DB",
+            "detail": "Truyền loại 'staff.created', loại trừ chính Tuấn (except), kèm params { staffName, workspaceName } để dịch theo từng ngôn ngữ người nhận.",
+            "lines": [384, 393],
+            "diff": [
+              { "op": "add", "path": "notify.type", "value": "staff.created" },
+              { "op": "add", "path": "notify.to", "value": "{ workspace: 'aa00...000a', except: ['tuan-user-id'] }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "NotifyInput bàn giao cho NotificationService",
+          "data": { "type": "staff.created", "entityId": "st-tuan-01" }
+        }
+      }
+    },
+    {
+      "id": "svc-notify",
+      "lane": "trigger-queue",
+      "col": 1,
+      "row": 0,
+      "title": "Đóng gói sự kiện & đẩy vào Queue (không làm lỗi luồng chính)",
+      "symbol": "NotificationService.notify",
+      "kind": "service",
+      "summary": "Tự sinh eventId UUID (nếu caller không truyền mã cố định), tự đọc actorId từ RequestContext, đặt mặc định includeActor=false rồi đẩy vào NotificationQueue trong khối try/catch để lỗi queue không làm hỏng API chính.",
+      "miniIO": { "in": "NotifyInput", "out": "CreateNotificationJobPayload" },
+      "configItems": [
+        { "key": "eventId", "default": "randomUUID()", "desc": "Mã duy nhất của sự kiện giúp chống tạo trùng thông báo khi job retry." },
+        { "key": "includeActor", "default": "false", "desc": "Mặc định không gửi thông báo cho chính người vừa thao tác (Hùng)." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/notification/notificationService.ts",
+        "startLine": 66,
+        "endLine": 84,
+        "anchor": "public async notify("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "NotifyInput từ StaffService",
+          "data": { "type": "staff.created", "workspaceId": "aa00...000a", "entityId": "st-tuan-01" }
+        },
+        "steps": [
+          {
+            "title": "Gắn eventId + actorId (RequestContext) & gọi addCreateJob",
+            "detail": "RequestContext.getUserId() tự lấy 'hung-id'; bọc try/catch ghi log lỗi nếu Redis đang gián đoạn.",
+            "lines": [67, 83],
+            "diff": [
+              { "op": "add", "path": "payload.eventId", "value": "evt-9b12..." },
+              { "op": "add", "path": "payload.actorId", "value": "hung-id" },
+              { "op": "add", "path": "payload.includeActor", "value": false }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Job CREATE đã đẩy vào hàng đợi BullMQ",
+          "data": { "jobId": "create-evt-9b12...", "actorId": "hung-id" }
+        }
+      }
+    },
+    {
+      "id": "queue-notif",
+      "lane": "trigger-queue",
+      "col": 2,
+      "row": 0,
+      "title": "BullMQ notification-queue (Chống trùng jobId)",
+      "symbol": "NotificationQueue.addCreateJob / addPushJob",
+      "kind": "queue",
+      "summary": "Tách luồng thông báo thành 2 loại job độc lập ('create' và 'push') với custom jobId theo eventId (dùng dấu '-') để BullMQ tự bỏ qua nếu vô tình enqueue trùng.",
+      "miniIO": { "in": "eventId", "out": "create-<eventId> / push-<eventId>" },
+      "configItems": [
+        { "key": "NOTIFICATION_QUEUE_NAME", "default": "\"notification-queue\"", "desc": "Hàng đợi BullMQ dùng chung cho cả CREATE và PUSH." },
+        { "key": "jobId deduplication", "default": "create-<id> / push-<id>", "desc": "Tách 2 job riêng để lỗi mạng FCM chỉ retry bước PUSH, không tạo lại dòng DB hay phát lại Socket." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/queues/notification/notificationQueue.ts",
+        "startLine": 43,
+        "endLine": 55,
+        "anchor": "public async addCreateJob("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Payload từ NotificationService hoặc NotificationWorker",
+          "data": { "eventId": "evt-9b12..." }
+        },
+        "steps": [
+          {
+            "title": "Enqueue job 'create' hoặc 'push' với custom jobId",
+            "detail": "BullMQ kế thừa BaseQueue tự retry 3 lần theo exponential backoff nếu Worker gặp lỗi tạm thời.",
+            "lines": [43, 55],
+            "diff": [
+              { "op": "add", "path": "queue[create]", "value": "jobId: create-evt-9b12..." },
+              { "op": "add", "path": "queue[push]", "value": "jobId: push-evt-9b12..." }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Job nằm gọn trong Redis chờ NotificationWorker",
+          "data": { "queued": true }
+        }
+      }
+    },
+    {
+      "id": "worker-create",
+      "lane": "worker-fcm",
+      "col": 0,
+      "row": 0,
+      "title": "Worker Chặng 1 (CREATE): Lọc quyền, Lưu DB, Socket & Xếp job PUSH",
+      "symbol": "NotificationWorker.handleCreateJob",
+      "kind": "queue",
+      "summary": "Giải mã danh sách người nhận (kiểm tra quyền 'staff.view' theo NOTIFICATION_CATALOG, loại trừ Tuấn và Hùng → còn Lan), ghi Postgres, phát Socket tới Rooms.user(lan) kèm unreadCount mới rồi xếp tiếp job PUSH.",
+      "analogy": "Phân loại danh sách người được đọc bảng tin theo đúng thẻ chức vụ, dán lên bảng (Postgres), gõ chuông báo máy đang mở (Socket) rồi giao cho bưu tá đi gửi đẩy (job PUSH).",
+      "miniIO": { "in": "CreateJob", "out": "DB rows + Socket emit + PushJob" },
+      "configItems": [
+        { "key": "concurrency", "default": "5", "desc": "Xử lý đồng thời 5 job trên NotificationWorker." },
+        { "key": "NOTIFICATION_CATALOG['staff.created']", "default": "permission: 'staff.view'", "desc": "Chỉ thành viên có quyền staff.view trong Nhà trọ A mới nhận." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/queues/notification/notificationWorker.ts",
+        "startLine": 57,
+        "endLine": 85,
+        "anchor": "private async handleCreateJob("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Job CREATE từ notification-queue",
+          "data": { "eventId": "evt-9b12...", "type": "staff.created", "actorId": "hung-id" }
+        },
+        "steps": [
+          {
+            "title": "Lọc người nhận qua resolveRecipients & resolveWorkspaceUsers",
+            "detail": "Ứng viên [Hùng, Lan, Tuấn] → lọc quyền staff.view, loại except=[Tuấn], loại actor=Hùng → còn đúng ['lan-id'].",
+            "lines": [60, 63],
+            "diff": [
+              { "op": "add", "path": "userIds", "value": "['lan-id']" },
+              { "op": "remove", "path": "excluded", "value": "hung-id (actor), tuan-id (except)" }
+            ]
+          },
+          {
+            "title": "Lưu DB, đếm lại unreadCount & phát Socket tới Rooms.user(lan)",
+            "detail": "Gửi sự kiện NOTIFICATION CREATED kèm data.unreadCount = 3 để NotificationBadgeCubit cập nhật số badge mà không cần gọi API.",
+            "lines": [63, 80],
+            "diff": [
+              { "op": "add", "path": "socket[user:lan-id]", "value": "notification/created (unreadCount: 3)" }
+            ]
+          },
+          {
+            "title": "Xếp tiếp job PUSH (chặng 2)",
+            "detail": "Chỉ đẩy job push-<eventId> khi thực sự có dòng thông báo được tạo.",
+            "lines": [82, 84],
+            "diff": [{ "op": "add", "path": "nextJob", "value": "push-evt-9b12..." }]
+          }
+        ],
+        "after": {
+          "label": "Thông báo đã lưu, máy Lan nhận Socket và job PUSH đã xếp hàng",
+          "data": { "createdRows": 1, "lanUnreadCount": 3 }
+        }
+      }
+    },
+    {
+      "id": "repo-insert",
+      "lane": "worker-fcm",
+      "col": 1,
+      "row": 0,
+      "title": "Lưu DB Idempotent (OR IGNORE chống trùng)",
+      "symbol": "NotificationRepository.insertForUsers",
+      "kind": "db",
+      "summary": "Chèn hàng loạt 1 dòng cho mỗi userId với .orIgnore() trên khóa duy nhất (eventId, userId): nếu job CREATE lỡ bị retry thì Postgres tự bỏ qua bản ghi đã có, không bao giờ sinh thông báo nhân đôi.",
+      "miniIO": { "in": "event + userIds", "out": "INSERT ON CONFLICT DO NOTHING" },
+      "codeRef": {
+        "file": "_backend/src/repositories/notificationRepository.ts",
+        "startLine": 46,
+        "endLine": 70,
+        "anchor": "public async insertForUsers("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Danh sách người nhận đã lọc",
+          "data": { "eventId": "evt-9b12...", "userIds": ["lan-id"] }
+        },
+        "steps": [
+          {
+            "title": "Batch INSERT với .orIgnore()",
+            "detail": "Lưu nguyên params JSON thay vì text đã dịch để đọc/đẩy theo đúng ngôn ngữ từng thiết bị của Lan.",
+            "lines": [52, 69],
+            "diff": [
+              { "op": "add", "path": "notifications[notif-01]", "value": "{ userId: 'lan-id', type: 'staff.created', readAt: null }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Bản ghi thông báo bền vững trên Postgres",
+          "data": { "id": "notif-01", "idempotent": true }
+        }
+      }
+    },
+    {
+      "id": "worker-push",
+      "lane": "worker-fcm",
+      "col": 2,
+      "row": 0,
+      "title": "Worker Chặng 2 (PUSH): Gom FCM Token theo Ngôn ngữ",
+      "symbol": "NotificationWorker.handlePushJob",
+      "kind": "queue",
+      "summary": "Đọc các dòng thông báo theo eventId, lấy mọi FCM token còn hạn từ refresh_tokens, gom nhóm theo (userId → locale) để dịch riêng title/body cho iPhone (vi) và iPad (en), rồi gửi multicast và dọn các token hỏng.",
+      "miniIO": { "in": "eventId", "out": "Multicast per (user, locale)" },
+      "codeRef": {
+        "file": "_backend/src/queues/notification/notificationWorker.ts",
+        "startLine": 86,
+        "endLine": 147,
+        "anchor": "private async handlePushJob("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Lan có 2 phiên còn hạn gắn FCM token",
+          "data": {
+            "iPhone": { "fcmToken": "fcm-iphone-vi", "locale": "vi" },
+            "iPad": { "fcmToken": "fcm-ipad-en", "locale": "en" }
+          }
+        },
+        "steps": [
+          {
+            "title": "Truy vấn active FCM targets & gom nhóm theo Map<userId, Map<locale, Set<token>>>",
+            "detail": "Chỉ lấy các phiên isRevoked=false, expiresAt > NOW(), fcmToken IS NOT NULL.",
+            "lines": [96, 117],
+            "diff": [
+              { "op": "add", "path": "tokensByUser[lan].vi", "value": "['fcm-iphone-vi']" },
+              { "op": "add", "path": "tokensByUser[lan].en", "value": "['fcm-ipad-en']" }
+            ]
+          },
+          {
+            "title": "Dịch title/body riêng từng locale, gửi multicast & dọn invalidTokens",
+            "detail": "Đính kèm data { notificationId, type, workspaceId, entityId } và badge unreadCount; nếu Firebase trả về token hết hạn thì gọi clearFcmTokens() xóa khỏi DB.",
+            "lines": [119, 146],
+            "diff": [
+              { "op": "add", "path": "push[vi]", "value": "'Nhân sự mới' — 'Tuấn đã được thêm vào Nhà trọ A'" },
+              { "op": "add", "path": "push[en]", "value": "'New staff' — 'Tuấn was added to Nhà trọ A'" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Cả iPhone (vi) lẫn iPad (en) của Lan đều nhận đúng ngôn ngữ",
+          "data": { "multicastBatches": 2, "invalidTokensCleared": 0 }
+        }
+      }
+    },
+    {
+      "id": "be-push-svc",
+      "lane": "worker-fcm",
+      "col": 3,
+      "row": 0,
+      "title": "Firebase Admin FCM Multicast (500 token/lô)",
+      "symbol": "PushService.sendMulticast",
+      "kind": "service",
+      "summary": "Khởi tạo lazy Firebase Admin SDK từ FIREBASE_SERVICE_ACCOUNT_BASE64, chia lô tối đa 500 token gọi sendEachForMulticast với kênh Android 'roomee_default' & badge iOS APNs, rồi trả về danh sách token hỏng.",
+      "miniIO": { "in": "tokens[] + title/body/data", "out": "{ invalidTokens }" },
+      "configItems": [
+        { "key": "FIREBASE_SERVICE_ACCOUNT_BASE64", "desc": "Chuỗi JSON service account mã hóa base64; để trống sẽ tự tắt push (no-op)." },
+        { "key": "FCM_MULTICAST_LIMIT", "default": "500 tokens / batch", "desc": "Giới hạn mỗi lệnh sendEachForMulticast của Firebase." },
+        { "key": "ANDROID_CHANNEL_ID", "default": "\"roomee_default\"", "desc": "Khớp tuyệt đối với kênh tạo trên Flutter PushService." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/services/pushService.ts",
+        "startLine": 47,
+        "endLine": 102,
+        "anchor": "public async sendMulticast("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Payload đẩy FCM của Lan (ngôn ngữ vi)",
+          "data": { "tokens": ["fcm-iphone-vi"], "unreadCount": 3, "data": { "notificationId": "notif-01", "type": "staff.created" } }
+        },
+        "steps": [
+          {
+            "title": "Chia lô 500 token & gọi messaging.sendEachForMulticast()",
+            "detail": "Đặt android.priority='high', channelId='roomee_default' và apns.payload.aps.badge=unreadCount.",
+            "lines": [57, 86],
+            "diff": [{ "op": "add", "path": "fcmSent", "value": "1 success" }]
+          },
+          {
+            "title": "Gom các token hỏng (not-registered / invalid) để DB tự dọn",
+            "detail": "Các mã lỗi nằm trong INVALID_TOKEN_CODES được đưa vào invalidTokens trả về NotificationWorker.",
+            "lines": [88, 99],
+            "diff": [{ "op": "keep", "path": "invalidTokens", "value": "[]" }]
+          }
+        ],
+        "after": {
+          "label": "FCM đã chuyển thông báo tới điện thoại Lan",
+          "data": { "invalidTokens": [] }
+        }
+      }
+    },
+    {
+      "id": "notif-routes",
+      "lane": "backend-api",
+      "col": 0,
+      "row": 0,
+      "title": "Notification Routes (Bắt buộc JWT)",
+      "symbol": "NotificationRoutes.initializeRoutes",
+      "kind": "middleware",
+      "summary": "Toàn bộ 6 endpoint /api/v1/notifications (lấy danh sách, chi tiết, đếm chưa đọc, đọc 1 tin, đọc tất cả, đăng ký FCM device-token) đều đi qua authMiddleware.",
+      "miniIO": { "in": "Bearer JWT + HTTP", "out": "NotificationController" },
+      "codeRef": {
+        "file": "_backend/src/modules/notification/notificationRoutes.ts",
+        "startLine": 17,
+        "endLine": 33,
+        "anchor": "this.router.use(authMiddleware)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Các API thông báo từ Flutter",
+          "data": { "endpoints": ["GET /", "GET /:id", "PATCH /:id/read", "PATCH /read-all", "PUT /device-token"] }
+        },
+        "steps": [
+          {
+            "title": "Xác thực JWT và định tuyến tới NotificationController",
+            "detail": "Mọi thao tác chỉ được phép đọc/cập nhật thông báo thuộc chính req.user.sub.",
+            "lines": [18, 32],
+            "diff": [{ "op": "add", "path": "req.user.sub", "value": "lan-id" }]
+          }
+        ],
+        "after": {
+          "label": "Đi vào NotificationController",
+          "data": { "authenticated": true }
+        }
+      }
+    },
+    {
+      "id": "notif-ctrl",
+      "lane": "backend-api",
+      "col": 1,
+      "row": 0,
+      "title": "Controller Danh sách & Đánh dấu đã đọc",
+      "symbol": "NotificationController.getNotifications / markRead / markAllRead",
+      "kind": "controller",
+      "summary": "Validate query phân trang (page/limit) và UUID param bằng Zod, gọi NotificationService rồi trả về danh sách đã dịch hoặc số unreadCount còn lại.",
+      "miniIO": { "in": "query / id", "out": "Pagination | { unreadCount }" },
+      "codeRef": {
+        "file": "_backend/src/modules/notification/notificationController.ts",
+        "startLine": 16,
+        "endLine": 94,
+        "anchor": "public getNotifications = async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Lan tải trang 1 hoặc đánh dấu đã đọc notif-01",
+          "data": { "userId": "lan-id", "notificationId": "notif-01" }
+        },
+        "steps": [
+          {
+            "title": "Parse Zod & gọi NotificationService tương ứng",
+            "detail": "markRead & markAllRead đều trả { unreadCount } để Flutter đồng bộ ngay icon chuông.",
+            "lines": [21, 90],
+            "diff": [{ "op": "add", "path": "response.data", "value": "{ unreadCount: 2 } | PaginationResult" }]
+          }
+        ],
+        "after": {
+          "label": "JSON phản hồi cho NotificationBloc",
+          "data": { "success": true, "unreadCount": 2 }
+        }
+      }
+    },
+    {
+      "id": "notif-svc-read",
+      "lane": "backend-api",
+      "col": 2,
+      "row": 0,
+      "title": "Đọc thông báo, Dịch theo Accept-Language & Đồng bộ Badge đa máy",
+      "symbol": "NotificationService.getNotifications / markRead / markAllRead",
+      "kind": "service",
+      "summary": "Phân trang thông báo kèm metadata workspace (kể cả workspace đã xóa mềm) và dịch title/body động qua t(). Khi markRead/markAllRead: cập nhật readAt=NOW(), đếm lại unreadCount và phát Socket tới Rooms.user(userId) để các thiết bị khác (iPad) tự giảm badge theo.",
+      "miniIO": { "in": "userId + id?", "out": "Translated List / unreadCount + Socket" },
+      "codeRef": {
+        "file": "_backend/src/modules/notification/notificationService.ts",
+        "startLine": 86,
+        "endLine": 160,
+        "anchor": "public async getNotifications("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Lan bấm đọc notif-01 trên iPhone (đang có 3 tin chưa đọc)",
+          "data": { "userId": "lan-id", "id": "notif-01", "readAt": null }
+        },
+        "steps": [
+          {
+            "title": "getNotifications: phân trang & dịch title/body theo locale hiện tại",
+            "detail": "toItem() dịch key notificationTypes.<type>.title/.body bằng params JSON đã lưu.",
+            "lines": [86, 96],
+            "diff": [{ "op": "add", "path": "item.title", "value": "Nhân sự mới" }]
+          },
+          {
+            "title": "markRead / markAllRead: cập nhật readAt & emitUnread qua Socket",
+            "detail": "Nếu thông báo đã đọc sẵn thì bỏ qua UPDATE; ngược lại set readAt=NOW(), đếm lại unreadCount=2 rồi phát Socket tới user:lan-id (tự bỏ qua X-Socket-Id của iPhone, chỉ đồng bộ sang iPad).",
+            "lines": [111, 129],
+            "diff": [
+              { "op": "change", "path": "notifications[notif-01].readAt", "from": null, "to": "2027-01-01T17:05:00Z" },
+              { "op": "change", "path": "lan.unreadCount", "from": 3, "to": 2 },
+              { "op": "add", "path": "socket[user:lan-id]", "value": "notification/updated (unreadCount: 2)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Trả unreadCount = 2 về iPhone & đồng bộ sang iPad",
+          "data": { "unreadCount": 2, "syncedToOtherDevices": true }
+        }
+      }
+    },
+    {
+      "id": "mobile-badge-cubit",
+      "lane": "mobile-rt-push",
+      "col": 0,
+      "row": 0,
+      "title": "Badge Chuông Realtime (Global Cubit)",
+      "symbol": "NotificationBadgeCubit._handleRealtimeEvent",
+      "kind": "bloc",
+      "summary": "Lắng nghe stream Socket entity NOTIFICATION trên toàn app: đọc thẳng event.data['unreadCount'] để cập nhật chấm đỏ ngay lập tức (0 API call), tăng _requestId chống ghi đè ngược bởi response cũ; khi socket resync thì gom gọi GET /unread-count qua RefreshCoalescer 500ms.",
+      "miniIO": { "in": "RealtimeEvent / setCount", "out": "int unreadCount" },
+      "configItems": [
+        { "key": "coalescerWindow", "default": "500ms", "desc": "RefreshCoalescer gom nhiều tín hiệu resync liên tiếp thành 1 lần gọi API." }
+      ],
+      "codeRef": {
+        "file": "lib/features/notification/presentation/bloc/notification_badge_cubit.dart",
+        "startLine": 35,
+        "endLine": 74,
+        "anchor": "void _handleRealtimeEvent("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Badge chuông hiện tại của Lan",
+          "data": { "state": 2, "_isActive": true }
+        },
+        "steps": [
+          {
+            "title": "Nhận Socket event.data['unreadCount'] → emit tức thì",
+            "detail": "Tăng _requestId++ để vô hiệu hóa các request HTTP getUnreadCount đang bay dở nếu có.",
+            "lines": [35, 45],
+            "diff": [{ "op": "change", "path": "badgeState", "from": 2, "to": 3 }]
+          },
+          {
+            "title": "setCount(count) khi chính máy này đánh dấu đã đọc",
+            "detail": "NotificationBloc gọi thẳng _badgeCubit?.setCount(2) ngay sau khi PATCH /:id/read thành công.",
+            "lines": [66, 70],
+            "diff": [{ "op": "change", "path": "badgeState", "from": 3, "to": 2 }]
+          }
+        ],
+        "after": {
+          "label": "Chấm đỏ trên icon chuông luôn chính xác mọi màn hình",
+          "data": { "unreadCount": 3 }
+        }
+      }
+    },
+    {
+      "id": "mobile-push-fg",
+      "lane": "mobile-rt-push",
+      "col": 2,
+      "row": 0,
+      "title": "Nhận FCM Foreground & Hiển thị Local Notification",
+      "symbol": "PushService._handleForegroundMessage / _dispatchTap",
+      "kind": "receiver",
+      "summary": "Khi app đang mở mà nhận push FCM: báo onForegroundMessage làm tươi badge, dựng thông báo nổi qua flutter_local_notifications trên kênh 'roomee_default' (bỏ qua nếu đang mở đúng cuộc trò chuyện chat đó) và bắn onTap khi Lan chạm vào banner.",
+      "miniIO": { "in": "RemoteMessage", "out": "Local Banner → PushPayload" },
+      "configItems": [
+        { "key": "androidChannelId", "default": "'roomee_default'", "desc": "Kênh Importance.high khớp với PushService Backend." },
+        { "key": "isConversationShowing", "desc": "Tự ẩn banner push nếu người dùng đang đứng sẵn trong cuộc trò chuyện đó." }
+      ],
+      "codeRef": {
+        "file": "lib/core/push/push_service.dart",
+        "startLine": 177,
+        "endLine": 244,
+        "anchor": "Future<void> _handleForegroundMessage("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "FCM RemoteMessage vừa tới máy Lan",
+          "data": {
+            "notification": { "title": "Nhân sự mới", "body": "Tuấn đã được thêm vào Nhà trọ A" },
+            "data": { "notificationId": "notif-01", "type": "staff.created", "workspaceId": "aa00...000a", "entityId": "st-tuan-01" }
+          }
+        },
+        "steps": [
+          {
+            "title": "Báo làm mới badge & hiển thị local notification",
+            "detail": "Đính kèm PushPayload.toJsonString() vào payload để giữ trọn ngữ cảnh khi người dùng bấm.",
+            "lines": [177, 224],
+            "diff": [{ "op": "add", "path": "bannerShown", "value": "roomee_default: Nhân sự mới" }]
+          },
+          {
+            "title": "Lan bấm vào banner → _dispatchTap phát PushPayload",
+            "detail": "Nếu MyApp đã sẵn sàng nghe onTap thì điều hướng ngay; nếu cold start chưa sẵn thì giữ vào _pendingOpen chờ quyền load xong.",
+            "lines": [226, 243],
+            "diff": [{ "op": "add", "path": "onTapStream", "value": "PushPayload(type: 'staff.created', entityId: 'st-tuan-01')" }]
+          }
+        ],
+        "after": {
+          "label": "PushPayload đi vào NotificationNavigator.openFromPush",
+          "data": { "notificationId": "notif-01", "type": "staff.created", "workspaceId": "aa00...000a", "entityId": "st-tuan-01" }
+        }
+      }
+    },
+    {
+      "id": "mobile-navigator",
+      "lane": "mobile-rt-push",
+      "col": 3,
+      "row": 0,
+      "title": "Điều hướng thông minh theo loại thông báo & Workspace",
+      "symbol": "NotificationNavigator.openFromPush / open",
+      "kind": "receiver",
+      "summary": "Khi Lan bấm thông báo (từ push hoặc danh sách): tự gọi song song markRead không chặn điều hướng, kiểm tra PermissionCubit xem còn quyền vào khu trọ không, tự chuyển ActiveWorkspaceCubit sang Nhà trọ A rồi mở thẳng StaffDetailScreen của Tuấn.",
+      "miniIO": { "in": "PushPayload / NotificationModel", "out": "context.push(target)" },
+      "codeRef": {
+        "file": "lib/features/notification/notification_navigator.dart",
+        "startLine": 70,
+        "endLine": 167,
+        "anchor": "static Future<void> open("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Lan chạm vào thông báo staff.created (Nhà trọ A)",
+          "data": { "type": "staff.created", "workspaceId": "aa00...000a", "entityId": "st-tuan-01" }
+        },
+        "steps": [
+          {
+            "title": "openFromPush: gọi markRead song song & kiểm tra bảng notificationRoutes",
+            "detail": "Loại chưa có route riêng → mở màn NotificationListScreen; loại đã đăng ký (staff.created, chat.*) → gọi tiếp open().",
+            "lines": [126, 166],
+            "diff": [{ "op": "add", "path": "backgroundApi", "value": "PATCH /notifications/notif-01/read" }]
+          },
+          {
+            "title": "open: kiểm tra quyền vào workspace, tải chi tiết & chuyển workspace",
+            "detail": "Nếu workspace đã xóa hoặc Lan bị mất quyền → cảnh báo warning và dừng; hợp lệ thì tải StaffModel, tự chuyển ActiveWorkspaceCubit sang Nhà trọ A rồi context.push('/staff/detail').",
+            "lines": [71, 121],
+            "diff": [
+              { "op": "change", "path": "activeWorkspace", "from": "workspace-B", "to": "Nhà trọ A (aa00...000a)" },
+              { "op": "add", "path": "navigation", "value": "context.push(AppRoutes.staffDetail, extra: Tuấn)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Lan mở đúng hồ sơ nhân sự Tuấn trong đúng Nhà trọ A",
+          "data": { "route": "/staff/detail", "staffId": "st-tuan-01" }
+        }
+      }
+    },
+    {
+      "id": "ui-notif-list",
+      "lane": "mobile-ui",
+      "col": 0,
+      "row": 0,
+      "title": "Màn hình Danh sách thông báo (Đọc 1 tin / Đọc tất cả)",
+      "symbol": "NotificationListScreen._load / _onTap",
+      "kind": "ui",
+      "summary": "Tải danh sách phân trang mọi workspace (hỗ trợ kéo làm mới & cuộn tải thêm cách đáy 200px). Khi Lan chạm 1 thông báo chưa đọc: bắn NotificationMarkReadEvent rồi gọi NotificationNavigator.open; có nút 'Đọc tất cả' trên AppBar.",
+      "miniIO": { "in": "Open / Tap / MarkAll", "out": "NotificationBloc Events" },
+      "codeRef": {
+        "file": "lib/features/notification/presentation/screens/notification_list_screen.dart",
+        "startLine": 36,
+        "endLine": 62,
+        "anchor": "void _onTap("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Lan mở màn Thông báo và bấm vào dòng 'Nhân sự mới: Tuấn'",
+          "data": { "id": "notif-01", "isRead": false, "type": "staff.created" }
+        },
+        "steps": [
+          {
+            "title": "_load / _onScroll tải danh sách phân trang",
+            "detail": "Mở màn phát NotificationLoadEvent; cuộn gần đáy ≤ 200px phát NotificationLoadMoreEvent.",
+            "lines": [36, 47],
+            "diff": [{ "op": "add", "path": "event1", "value": "NotificationLoadEvent()" }]
+          },
+          {
+            "title": "_onTap: bắn MarkReadEvent (nếu chưa đọc) & mở đích",
+            "detail": "Chỉ bắn NotificationMarkReadEvent khi !notification.isRead, đồng thời điều hướng qua NotificationNavigator.open.",
+            "lines": [49, 56],
+            "diff": [{ "op": "add", "path": "event2", "value": "NotificationMarkReadEvent('notif-01')" }]
+          }
+        ],
+        "after": {
+          "label": "Đánh dấu đọc & điều hướng sang hồ sơ Tuấn",
+          "data": { "markedRead": "notif-01" }
+        }
+      }
+    },
+    {
+      "id": "bloc-notif-list",
+      "lane": "mobile-ui",
+      "col": 1,
+      "row": 0,
+      "title": "NotificationBloc (Optimistic Read + RealtimeListSync)",
+      "symbol": "NotificationBloc._onLoad / _onMarkRead / _onMarkAllRead / _onRealtimePatched",
+      "kind": "bloc",
+      "summary": "Tải danh sách phân trang, tự vá item mới/cập nhật qua RealtimeListSync khi có Socket NOTIFICATION. Khi đánh dấu đã đọc (1 tin hoặc tất cả): đổi isRead=true lạc quan ngay lập tức trên UI rồi mới gọi PATCH API và cập nhật _badgeCubit?.setCount(unreadCount).",
+      "miniIO": { "in": "Load / MarkRead / RT Patch", "out": "NotificationLoaded + Badge Sync" },
+      "codeRef": {
+        "file": "lib/features/notification/presentation/bloc/notification_bloc.dart",
+        "startLine": 63,
+        "endLine": 187,
+        "anchor": "Future<void> _onLoad("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Danh sách đang hiển thị 3 thông báo chưa đọc",
+          "data": { "notifications": [{ "id": "notif-01", "isRead": false }], "total": 12 }
+        },
+        "steps": [
+          {
+            "title": "_onLoad: gọi GET /notifications?page=1&limit=20",
+            "detail": "Invalidate RealtimeListSync để tránh patch cũ đè lên kết quả tải mới.",
+            "lines": [64, 87],
+            "diff": [{ "op": "add", "path": "state", "value": "NotificationLoaded(page: 1, total: 12)" }]
+          },
+          {
+            "title": "_onMarkRead / _onMarkAllRead: cập nhật lạc quan UI → gọi PATCH → đồng bộ Badge",
+            "detail": "_setRead() đổi isRead=true ngay (0ms cảm giác phản hồi), gọi API lấy unreadCount thật rồi gọi _badgeCubit?.setCount(unreadCount).",
+            "lines": [127, 160],
+            "diff": [
+              { "op": "change", "path": "notifications[notif-01].isRead", "from": false, "to": true },
+              { "op": "change", "path": "badgeCubit.state", "from": 3, "to": 2 }
+            ]
+          },
+          {
+            "title": "_onRealtimePatched: tự vá danh sách khi nhận Socket CREATED/UPDATED",
+            "detail": "RealtimeListSync gọi GET /notifications/:id và chèn thông báo mới lên đầu list không giật cuộn.",
+            "lines": [163, 187],
+            "diff": [{ "op": "add", "path": "notifications[0]", "value": "patched NotificationModel" }]
+          }
+        ],
+        "after": {
+          "label": "Danh sách & Badge chuông đồng bộ tức thì",
+          "data": { "notif01IsRead": true, "unreadCount": 2 }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-caller-svc",
+      "from": "caller-notify",
+      "to": "svc-notify",
+      "label": "notify(staff.created)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/modules/staff/staffService.ts",
+          "line": 384,
+          "anchor": "this.notificationService.notify("
+        },
+        "target": {
+          "file": "_backend/src/modules/notification/notificationService.ts",
+          "line": 66,
+          "anchor": "public async notify("
+        }
+      }
+    },
+    {
+      "id": "e-svc-queue",
+      "from": "svc-notify",
+      "to": "queue-notif",
+      "label": "addCreateJob(eventId)",
+      "kind": "async",
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "BullMQ Enqueue",
+        "callSite": {
+          "file": "_backend/src/modules/notification/notificationService.ts",
+          "line": 68,
+          "anchor": "this.notificationQueue.addCreateJob("
+        },
+        "via": "BullMQ queue 'notification-queue' (jobId: create-<eventId>)",
+        "target": {
+          "file": "_backend/src/queues/notification/notificationQueue.ts",
+          "line": 44,
+          "anchor": "public async addCreateJob("
+        }
+      }
+    },
+    {
+      "id": "e-queue-worker-create",
+      "from": "queue-notif",
+      "to": "worker-create",
+      "label": "BullMQ job CREATE",
+      "kind": "async",
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "BullMQ Worker",
+        "callSite": {
+          "file": "_backend/src/queues/notification/notificationQueue.ts",
+          "line": 47,
+          "anchor": "this.addJob(NotificationJobName.CREATE"
+        },
+        "via": "NotificationWorker.handleJob → handleCreateJob",
+        "target": {
+          "file": "_backend/src/queues/notification/notificationWorker.ts",
+          "line": 57,
+          "anchor": "private async handleCreateJob("
+        }
+      }
+    },
+    {
+      "id": "e-create-insert",
+      "from": "worker-create",
+      "to": "repo-insert",
+      "label": "insertForUsers(orIgnore)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "sql",
+        "mechanismLabel": "TypeORM Batch Insert",
+        "callSite": {
+          "file": "_backend/src/queues/notification/notificationWorker.ts",
+          "line": 63,
+          "anchor": "this.notificationRepository.insertForUsers("
+        },
+        "target": {
+          "file": "_backend/src/repositories/notificationRepository.ts",
+          "line": 47,
+          "anchor": "public async insertForUsers("
+        }
+      }
+    },
+    {
+      "id": "e-create-socket-badge",
+      "from": "worker-create",
+      "to": "mobile-badge-cubit",
+      "label": "Socket user:lan (unreadCount)",
+      "kind": "parallel",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io 'sync'",
+        "callSite": {
+          "file": "_backend/src/queues/notification/notificationWorker.ts",
+          "line": 71,
+          "anchor": "this.realtimeService.emit(Rooms.user(row.userId)"
+        },
+        "via": "Room user:<lan-id> → event 'sync' { entity: 'notification', data: { unreadCount } }",
+        "target": {
+          "file": "lib/features/notification/presentation/bloc/notification_badge_cubit.dart",
+          "line": 35,
+          "anchor": "void _handleRealtimeEvent("
+        }
+      }
+    },
+    {
+      "id": "e-create-socket-list",
+      "from": "worker-create",
+      "to": "bloc-notif-list",
+      "label": "Socket → RealtimeListSync",
+      "kind": "parallel",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io 'sync'",
+        "callSite": {
+          "file": "_backend/src/queues/notification/notificationWorker.ts",
+          "line": 71,
+          "anchor": "this.realtimeService.emit(Rooms.user(row.userId)"
+        },
+        "via": "RealtimeListSync<NotificationModel> → NotificationRealtimePatchedEvent",
+        "target": {
+          "file": "lib/features/notification/presentation/bloc/notification_bloc.dart",
+          "line": 163,
+          "anchor": "void _onRealtimePatched("
+        }
+      }
+    },
+    {
+      "id": "e-create-enqueue-push",
+      "from": "worker-create",
+      "to": "queue-notif",
+      "label": "addPushJob(eventId)",
+      "kind": "async",
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "BullMQ Stage 2",
+        "callSite": {
+          "file": "_backend/src/queues/notification/notificationWorker.ts",
+          "line": 83,
+          "anchor": "this.notificationQueue.addPushJob("
+        },
+        "target": {
+          "file": "_backend/src/queues/notification/notificationQueue.ts",
+          "line": 52,
+          "anchor": "public async addPushJob("
+        }
+      }
+    },
+    {
+      "id": "e-queue-worker-push",
+      "from": "queue-notif",
+      "to": "worker-push",
+      "label": "BullMQ job PUSH",
+      "kind": "async",
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "BullMQ Worker",
+        "callSite": {
+          "file": "_backend/src/queues/notification/notificationQueue.ts",
+          "line": 53,
+          "anchor": "this.addJob(NotificationJobName.PUSH"
+        },
+        "via": "NotificationWorker.handleJob → handlePushJob",
+        "target": {
+          "file": "_backend/src/queues/notification/notificationWorker.ts",
+          "line": 87,
+          "anchor": "private async handlePushJob("
+        }
+      }
+    },
+    {
+      "id": "e-push-fcm",
+      "from": "worker-push",
+      "to": "be-push-svc",
+      "label": "sendMulticast(per locale)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/queues/notification/notificationWorker.ts",
+          "line": 135,
+          "anchor": "this.pushService.sendMulticast("
+        },
+        "target": {
+          "file": "_backend/src/services/pushService.ts",
+          "line": 47,
+          "anchor": "public async sendMulticast("
+        }
+      }
+    },
+    {
+      "id": "e-fcm-mobile",
+      "from": "be-push-svc",
+      "to": "mobile-push-fg",
+      "label": "FCM Push (roomee_default)",
+      "kind": "async",
+      "ref": {
+        "mechanism": "callback",
+        "mechanismLabel": "Firebase Cloud Messaging",
+        "callSite": {
+          "file": "_backend/src/services/pushService.ts",
+          "line": 59,
+          "anchor": "messaging.sendEachForMulticast("
+        },
+        "via": "FCM → FirebaseMessaging.onMessage / onMessageOpenedApp",
+        "target": {
+          "file": "lib/core/push/push_service.dart",
+          "line": 177,
+          "anchor": "Future<void> _handleForegroundMessage("
+        }
+      }
+    },
+    {
+      "id": "e-push-tap-nav",
+      "from": "mobile-push-fg",
+      "to": "mobile-navigator",
+      "label": "onTap(PushPayload)",
+      "kind": "async",
+      "ref": {
+        "mechanism": "callback",
+        "mechanismLabel": "Push Tap Stream",
+        "callSite": {
+          "file": "lib/core/push/push_service.dart",
+          "line": 239,
+          "anchor": "_onTapController.add(payload)"
+        },
+        "via": "MyApp._handlePushTap → NotificationNavigator.openFromPush",
+        "target": {
+          "file": "lib/features/notification/notification_navigator.dart",
+          "line": 126,
+          "anchor": "static Future<void> openFromPush("
+        }
+      }
+    },
+    {
+      "id": "e-ui-list-bloc",
+      "from": "ui-notif-list",
+      "to": "bloc-notif-list",
+      "label": "Load / MarkRead / MarkAll",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": {
+          "file": "lib/features/notification/presentation/screens/notification_list_screen.dart",
+          "line": 52,
+          "anchor": "NotificationMarkReadEvent("
+        },
+        "target": {
+          "file": "lib/features/notification/presentation/bloc/notification_bloc.dart",
+          "line": 128,
+          "anchor": "Future<void> _onMarkRead("
+        }
+      }
+    },
+    {
+      "id": "e-ui-tap-nav",
+      "from": "ui-notif-list",
+      "to": "mobile-navigator",
+      "label": "NotificationNavigator.open()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Static Navigator",
+        "callSite": {
+          "file": "lib/features/notification/presentation/screens/notification_list_screen.dart",
+          "line": 55,
+          "anchor": "NotificationNavigator.open("
+        },
+        "target": {
+          "file": "lib/features/notification/notification_navigator.dart",
+          "line": 71,
+          "anchor": "static Future<void> open("
+        }
+      }
+    },
+    {
+      "id": "e-bloc-http-notif",
+      "from": "bloc-notif-list",
+      "to": "notif-routes",
+      "label": "GET / | PATCH /:id/read | /read-all",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP GET / PATCH",
+        "callSite": {
+          "file": "lib/features/notification/presentation/bloc/notification_bloc.dart",
+          "line": 134,
+          "anchor": "_repository.markRead("
+        },
+        "via": "PATCH /api/v1/notifications/:id/read → NotificationRoutes",
+        "target": {
+          "file": "_backend/src/modules/notification/notificationRoutes.ts",
+          "line": 31,
+          "anchor": "this.router.patch(\"/:id/read\""
+        }
+      }
+    },
+    {
+      "id": "e-routes-ctrl-notif",
+      "from": "notif-routes",
+      "to": "notif-ctrl",
+      "label": "sau authMiddleware",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Express Handler",
+        "callSite": {
+          "file": "_backend/src/modules/notification/notificationRoutes.ts",
+          "line": 20,
+          "anchor": "this.notificationController.getNotifications"
+        },
+        "target": {
+          "file": "_backend/src/modules/notification/notificationController.ts",
+          "line": 16,
+          "anchor": "public getNotifications = async"
+        }
+      }
+    },
+    {
+      "id": "e-ctrl-svc-notif",
+      "from": "notif-ctrl",
+      "to": "notif-svc-read",
+      "label": "getNotifications / markRead / markAllRead",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI",
+        "callSite": {
+          "file": "_backend/src/modules/notification/notificationController.ts",
+          "line": 71,
+          "anchor": "this.notificationService.markRead("
+        },
+        "target": {
+          "file": "_backend/src/modules/notification/notificationService.ts",
+          "line": 109,
+          "anchor": "public async markRead("
+        }
+      }
+    },
+    {
+      "id": "e-svc-read-badge",
+      "from": "notif-svc-read",
+      "to": "mobile-badge-cubit",
+      "label": "Socket emitUnread (sync iPad)",
+      "kind": "async",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io 'sync'",
+        "callSite": {
+          "file": "_backend/src/modules/notification/notificationService.ts",
+          "line": 158,
+          "anchor": "this.realtimeService.emit(Rooms.user(userId)"
+        },
+        "via": "Room user:<lan-id> (trừ X-Socket-Id iPhone) → iPad tự giảm badge",
+        "target": {
+          "file": "lib/features/notification/presentation/bloc/notification_badge_cubit.dart",
+          "line": 35,
+          "anchor": "void _handleRealtimeEvent("
+        }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "enqueue-create-realtime",
+      "title": "1. Tạo thông báo → BullMQ CREATE → Lưu DB & Socket Realtime",
+      "description": "Hùng thêm nhân sự Tuấn ở Nhà trọ A → đẩy job CREATE vào BullMQ → Worker lọc người có quyền staff.view (còn Lan), chèn DB idempotent, phát Socket cập nhật ngay badge và danh sách trên máy Lan.",
+      "steps": [
+        { "nodeId": "caller-notify", "note": "StaffService.createStaff gọi notificationService.notify('staff.created', except: [Tuấn]) sau khi commit DB." },
+        { "nodeId": "svc-notify", "viaEdge": "e-caller-svc", "note": "Sinh eventId UUID, tự gắn actorId = Hùng (includeActor=false) trong try/catch an toàn." },
+        { "nodeId": "queue-notif", "viaEdge": "e-svc-queue", "note": "Đẩy jobId 'create-evt-9b12...' vào BullMQ notification-queue." },
+        { "nodeId": "worker-create", "viaEdge": "e-queue-worker-create", "note": "NotificationWorker lọc quyền staff.view của Nhà trọ A, loại trừ Hùng & Tuấn → còn Lan." },
+        { "nodeId": "repo-insert", "viaEdge": "e-create-insert", "note": "INSERT bảng notifications với .orIgnore() (chống tạo trùng nếu job bị retry)." },
+        { "nodeId": "mobile-badge-cubit", "viaEdge": "e-create-socket-badge", "note": "Máy Lan nhận Socket user:lan-id mang data.unreadCount=3 → cập nhật chấm đỏ ngay (0 API call)." },
+        { "nodeId": "bloc-notif-list", "viaEdge": "e-create-socket-list", "note": "Nếu Lan đang mở màn thông báo, RealtimeListSync tự tải item mới và chèn lên đầu danh sách." }
+      ]
+    },
+    {
+      "id": "fcm-push-and-tap",
+      "title": "2. Đẩy FCM đa thiết bị theo ngôn ngữ & Bấm mở màn đích",
+      "description": "Worker chặng 2 (PUSH) gom FCM token các phiên còn hạn của Lan theo locale (iPhone vi, iPad en), gửi multicast qua Firebase Admin, tự dọn token hỏng; khi Lan bấm thông báo thì tự chuyển workspace & mở hồ sơ Tuấn.",
+      "steps": [
+        { "nodeId": "worker-create", "note": "Sau khi chặng CREATE lưu DB xong, xếp tiếp job 'push-evt-9b12...' sang chặng 2." },
+        { "nodeId": "queue-notif", "viaEdge": "e-create-enqueue-push", "note": "Tách riêng job PUSH để lỗi mạng FCM chỉ retry bước gửi đẩy, không tạo lại DB hay phát lại Socket." },
+        { "nodeId": "worker-push", "viaEdge": "e-queue-worker-push", "note": "Gom FCM token còn hạn của Lan theo (userId → locale), dịch title/body tiếng Việt cho iPhone và tiếng Anh cho iPad." },
+        { "nodeId": "be-push-svc", "viaEdge": "e-push-fcm", "note": "Firebase Admin sendEachForMulticast (tối đa 500 token/lô, kênh roomee_default) và gom invalidTokens để clearFcmTokens." },
+        { "nodeId": "mobile-push-fg", "viaEdge": "e-fcm-mobile", "note": "PushService trên Flutter hiện banner local notification; khi Lan chạm vào banner thì phát PushPayload qua onTap." },
+        { "nodeId": "mobile-navigator", "viaEdge": "e-push-tap-nav", "note": "Gọi markRead song song, kiểm tra quyền vào Nhà trọ A, tự chuyển ActiveWorkspaceCubit rồi mở thẳng StaffDetailScreen của Tuấn." }
+      ]
+    },
+    {
+      "id": "list-and-mark-read",
+      "title": "3. Mở danh sách thông báo & Đánh dấu đã đọc đồng bộ đa máy",
+      "description": "Lan mở danh sách thông báo, chạm 1 tin chưa đọc (hoặc 'Đọc tất cả'): UI đổi trạng thái lạc quan ngay lập tức, PATCH lên Backend và phát Socket để iPad cũng tự giảm số badge.",
+      "steps": [
+        { "nodeId": "ui-notif-list", "note": "Lan mở NotificationListScreen (tải trang 1) và bấm vào thông báo 'Nhân sự mới: Tuấn'." },
+        { "nodeId": "bloc-notif-list", "viaEdge": "e-ui-list-bloc", "note": "NotificationBloc đổi isRead=true lạc quan ngay trên UI rồi gọi PATCH /notifications/:id/read." },
+        { "nodeId": "notif-routes", "viaEdge": "e-bloc-http-notif", "note": "Đi qua authMiddleware xác thực người nhận Lan." },
+        { "nodeId": "notif-ctrl", "viaEdge": "e-routes-ctrl-notif", "note": "Parse UUID param và gọi NotificationService.markRead." },
+        { "nodeId": "notif-svc-read", "viaEdge": "e-ctrl-svc-notif", "note": "Đặt readAt = NOW(), đếm lại unreadCount = 2 và phát Socket UPDATED tới user:lan-id (trừ iPhone)." },
+        { "nodeId": "mobile-badge-cubit", "viaEdge": "e-svc-read-badge", "note": "iPhone nhận response cập nhật setCount(2); iPad nhận Socket tự giảm chấm đỏ xuống 2 đồng bộ." },
+        { "nodeId": "mobile-navigator", "viaEdge": "e-ui-tap-nav", "note": "Song song đó, NotificationNavigator.open kiểm tra quyền và mở hồ sơ nhân sự Tuấn." }
+      ]
+    }
+  ]
+}

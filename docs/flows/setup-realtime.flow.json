@@ -1,0 +1,448 @@
+{
+  "version": "1.0",
+  "id": "setup-realtime",
+  "category": "setup",
+  "title": "Setup Realtime: Socket.io Rooms, X-Socket-Id & Gom nhịp 500ms",
+  "subtitle": "Kiến trúc sự kiện duy nhất 'sync', phân phòng theo quyền, chống phản hồi thừa bằng X-Socket-Id, tự nối lại kèm resync và gom nhịp RefreshCoalescer trên Flutter",
+  "module": "realtime-setup",
+  "cast": [
+    { "id": "clientA", "name": "Máy A (Người thao tác)", "role": "Gửi HTTP kèm header X-Socket-Id để server không bắn ngược socket về chính mình", "theme": "sender" },
+    { "id": "server", "name": "SocketServer + RealtimeService", "role": "Xác thực JWT lúc bắt tay, tính room từ 1 nguồn duy nhất resolveRooms()", "theme": "server" },
+    { "id": "clientB", "name": "Máy B (Thiết bị khác)", "role": "Nhận event 'sync' và đồng bộ UI qua RealtimeListSync + RefreshCoalescer (500ms)", "theme": "receiver" }
+  ],
+  "lanes": [
+    { "id": "client-connect", "title": "1. Kết nối & Xác thực", "subtitle": "RealtimeClient ↔ SocketServer", "theme": "accent" },
+    { "id": "be-emit", "title": "2. Context & Phát sự kiện", "subtitle": "RequestContext · RealtimeService", "theme": "server" },
+    { "id": "mobile-sync", "title": "3. Đồng bộ UI Flutter", "subtitle": "RealtimeListSync · Coalescer", "theme": "receiver" }
+  ],
+  "nodes": [
+    {
+      "id": "rt-client-conn",
+      "lane": "client-connect",
+      "col": 0,
+      "row": 0,
+      "title": "RealtimeClient: Bắt tay, Retry Backoff & Resync",
+      "symbol": "RealtimeClient._ensureSocket",
+      "kind": "realtime",
+      "summary": "Giữ duy nhất 1 kết nối WebSocket cho toàn app. Mỗi lần bắt tay đều đọc access_token MỚI NHẤT từ SecureStorage. Khi rớt mạng nối lại thì bắn onResync; bị từ chối UNAUTHORIZED thì tự thử lại theo backoff 2→4→8→16→30s; server chủ động cắt thì gọi onSessionRevoked.",
+      "miniIO": { "in": "access_token", "out": "on(entity) + onResync" },
+      "configItems": [
+        { "key": "transports", "default": "['websocket']", "desc": "Bỏ qua long-polling, đi thẳng WebSocket cho độ trễ thấp." },
+        { "key": "_scheduleAuthRetry", "default": "2s → 4s → 8s → 16s → max 30s", "desc": "Thư viện socket_io_client không tự reconnect khi handshake bị từ chối, nên app tự hẹn retry sau khi AuthInterceptor làm mới token." }
+      ],
+      "codeRef": {
+        "file": "lib/core/realtime/realtime_client.dart",
+        "startLine": 67,
+        "endLine": 147,
+        "anchor": "io.Socket _ensureSocket()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Trạng thái trước khi connect()",
+          "data": { "isConnected": false, "_hasConnectedOnce": false, "_authFailures": 0 }
+        },
+        "steps": [
+          {
+            "title": "setAuthFn luôn đọc token mới nhất trong SecureStorage",
+            "detail": "Tránh lỗi kẹt token cũ khi token vừa được refresh ngầm giữa các lần reconnect.",
+            "lines": [75, 84],
+            "diff": [{ "op": "add", "path": "handshake.auth.token", "value": "fresh access_token" }]
+          },
+          {
+            "title": "onConnect: lần đầu ghi nhớ; từ lần 2 phát onResync tải bù",
+            "detail": "Đảm bảo không bỏ sót bất kỳ thay đổi nào xảy ra trong lúc điện thoại bị mất mạng.",
+            "lines": [89, 97],
+            "diff": [{ "op": "add", "path": "onReconnect", "value": "_resyncController.add(null)" }]
+          },
+          {
+            "title": "Phân biệt Server chủ động cắt vs Token hết hạn",
+            "detail": "reason == 'io server disconnect' (logout / reset mật khẩu) → dừng hẳn và gọi onSessionRevoked. Còn onConnectError('UNAUTHORIZED') → gọi onAuthError + _scheduleAuthRetry.",
+            "lines": [106, 142],
+            "diff": [
+              { "op": "add", "path": "onServerDisconnect", "value": "onSessionRevoked() (không tự nối lại)" },
+              { "op": "add", "path": "onUnauthorized", "value": "backoff retry 2s..30s + đánh dấu cần resync" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Tai nghe duy nhất nhận sự kiện 'sync'",
+          "data": { "event": "sync", "streams": ["on(entity)", "onResync"] },
+          "sideEffects": ["Mọi BLoC chỉ cần subscribe realtimeClient.on(RealtimeEntity.xxx)"]
+        }
+      }
+    },
+    {
+      "id": "rt-server-handshake",
+      "lane": "client-connect",
+      "col": 1,
+      "row": 0,
+      "title": "SocketServer: Xác thực JWT & Auto-Join Rooms",
+      "symbol": "initSocketServer",
+      "kind": "middleware",
+      "summary": "Dùng chung hàm verifyAccessToken(token) với REST API (kiểm tra chữ ký HS256 và Redis blacklist:session:{sid}). Vượt qua handshake sẽ gắn socket.data và tự join toàn bộ phòng từ resolveRooms(userId).",
+      "miniIO": { "in": "handshake.auth.token", "out": "socket.join(rooms)" },
+      "codeRef": {
+        "file": "_backend/src/realtime/socketServer.ts",
+        "startLine": 40,
+        "endLine": 76,
+        "anchor": "await verifyAccessToken(token);"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Yêu cầu bắt tay WebSocket",
+          "data": { "handshake.auth": { "token": "eyJhbGciOiJIUzI1NiJ9..." } }
+        },
+        "steps": [
+          {
+            "title": "Xác thực token & gắn { userId, role, sid } vào socket.data",
+            "detail": "Nếu token hết hạn hoặc phiên đã bị thu hồi trong Redis → từ chối ngay với lỗi 'UNAUTHORIZED'.",
+            "lines": [41, 61],
+            "diff": [{ "op": "add", "path": "socket.data", "value": "{ userId, role, sid }" }]
+          },
+          {
+            "title": "Gọi resolveRooms(userId) và join toàn bộ phòng",
+            "detail": "Nếu resolveRooms gặp lỗi tạm, vẫn fallback join phòng riêng user:{userId} để không mất kênh nhận thông báo hệ thống.",
+            "lines": [63, 75],
+            "diff": [{ "op": "add", "path": "socket.rooms", "value": ["user:{id}", "ws:{id}", "ws:{id}:chat"] }]
+          }
+        ],
+        "after": {
+          "label": "Socket online và đã vào đúng các phòng",
+          "data": { "authenticated": true, "roomsJoined": "user:{id} + ws:{id} + ws:{id}:chat (nếu có chat.view)" },
+          "sideEffects": ["Khi logout / resetPassword: disconnectSession(userId, sid) hoặc disconnectUser(userId) ngắt ngay socket"]
+        }
+      }
+    },
+    {
+      "id": "rt-rooms",
+      "lane": "client-connect",
+      "col": 2,
+      "row": 0,
+      "title": "Nguồn tính Room duy nhất & Đồng bộ động",
+      "symbol": "RealtimeService.resolveRooms / syncRooms",
+      "kind": "service",
+      "summary": "Tập trung 1 quy tắc đặt phòng duy nhất: user:{id}, ws:{id} cho mọi workspace được truy cập, và ws:{id}:chat CHỈ khi user có quyền 'chat.view'. Khi quyền đổi, syncRooms() tính hiệu tập hợp để join phòng mới / leave phòng cũ ngay trên socket đang mở.",
+      "miniIO": { "in": "permissionMap", "out": "rooms[] / join+leave" },
+      "configItems": [
+        { "key": "user:{userId}", "desc": "Phòng riêng của user (nhận đổi quyền, thông báo cá nhân, đồng bộ đa thiết bị của chính mình)." },
+        { "key": "ws:{workspaceId}", "desc": "Phòng chung của 1 khu trọ (phòng, nhân sự, vai trò, tin đăng...)." },
+        { "key": "ws:{workspaceId}:chat", "desc": "Phòng con riêng cho chat — chỉ những ai có quyền 'chat.view' mới được join." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/realtime/realtimeService.ts",
+        "startLine": 114,
+        "endLine": 168,
+        "anchor": "public async resolveRooms(userId: string)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Quyền của user từ PermissionService",
+          "data": { "ws-A": ["room.view", "chat.view"], "ws-B": ["room.view"] }
+        },
+        "steps": [
+          {
+            "title": "resolveRooms: tách rõ workspace có chat.view và không có",
+            "detail": "ws-A có 'chat.view' → vào cả ws:ws-A và ws:ws-A:chat. ws-B không có 'chat.view' → chỉ vào ws:ws-B.",
+            "lines": [117, 132],
+            "diff": [{ "op": "add", "path": "desiredRooms", "value": ["user:{id}", "ws:ws-A", "ws:ws-A:chat", "ws:ws-B"] }]
+          },
+          {
+            "title": "syncRooms: so sánh phòng hiện tại trên socket và join/leave",
+            "detail": "Luôn giữ lại room mặc định trùng socket.id của chính socket đó.",
+            "lines": [137, 168],
+            "diff": [{ "op": "add", "path": "syncDiff", "value": "join(toJoin) + leave(toLeave)" }]
+          }
+        ],
+        "after": {
+          "label": "Các phòng trên socket luôn khớp 100% quyền thực tế",
+          "data": { "rooms": ["user:{id}", "ws:ws-A", "ws:ws-A:chat", "ws:ws-B"] },
+          "sideEffects": ["Không bao giờ lộ dữ liệu chat sang nhân sự không có quyền chat.view"]
+        }
+      }
+    },
+    {
+      "id": "rt-req-ctx",
+      "lane": "be-emit",
+      "col": 0,
+      "row": 0,
+      "title": "Bắt X-Socket-Id vào AsyncLocalStorage",
+      "symbol": "requestContextMiddleware",
+      "kind": "middleware",
+      "summary": "Đọc header `X-Socket-Id` (do Flutter ApiClient tự gắn trên mọi HTTP request) và cất vào RequestContext (AsyncLocalStorage) để tầng Service dùng tự động mà không cần truyền tham số tay.",
+      "miniIO": { "in": "Header X-Socket-Id", "out": "RequestContext store" },
+      "codeRef": {
+        "file": "_backend/src/middlewares/requestContextMiddleware.ts",
+        "startLine": 8,
+        "endLine": 23,
+        "anchor": "req.get(\"x-socket-id\")"
+      },
+      "dataFlow": {
+        "before": { "label": "HTTP Request từ máy A", "data": { "headers": { "X-Socket-Id": "sock-A-99" } } },
+        "steps": [
+          {
+            "title": "Lưu socketId vào store riêng của request hiện tại",
+            "detail": "RequestContext.run(store, next) cô lập hoàn toàn giữa các request đồng thời.",
+            "lines": [13, 22],
+            "diff": [{ "op": "add", "path": "RequestContext.socketId", "value": "sock-A-99" }]
+          }
+        ],
+        "after": {
+          "label": "Context sẵn sàng cho toàn bộ chuỗi Controller → Service",
+          "data": { "socketId": "sock-A-99" },
+          "sideEffects": ["RealtimeService.emit() tự đọc được sock-A-99 để loại trừ máy A"]
+        }
+      }
+    },
+    {
+      "id": "rt-emit",
+      "lane": "be-emit",
+      "col": 1,
+      "row": 0,
+      "title": "Phát sự kiện 'sync' chuẩn & Loại trừ máy vừa gửi",
+      "symbol": "RealtimeService.emit",
+      "kind": "service",
+      "summary": "Mọi module nghiệp vụ chỉ gọi RealtimeService.emit() SAU KHI commit DB. Tự đóng gói RealtimeEnvelope (điền actorId, at, version), và tự gọi `.except(senderSocketId)` để máy vừa thao tác không bị nhận phản hồi thừa.",
+      "analogy": "Phát loa cho cả phòng nghe rằng 'phòng 101 vừa sửa', nhưng trừ đúng chiếc điện thoại vừa bấm nút Lưu vì máy đó đã tự cập nhật xong qua HTTP response.",
+      "miniIO": { "in": "rooms + payload", "out": "sync envelope (.except)" },
+      "codeRef": {
+        "file": "_backend/src/realtime/realtimeService.ts",
+        "startLine": 41,
+        "endLine": 90,
+        "anchor": "ioInstance.to(targetRooms).except(senderSocketId)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Service gọi sau khi commit DB",
+          "data": { "rooms": "ws:aa00...000a", "entity": "room", "action": "updated", "id": "room-101", "version": "2027-01-01T12:00:05Z" }
+        },
+        "steps": [
+          {
+            "title": "Chuẩn hóa thành RealtimeEnvelope duy nhất",
+            "detail": "Tự điền actorId từ RequestContext, chuẩn hóa version Date → ISO string, và mặc định là thin event (không gửi data trừ ngoại lệ chat/presence).",
+            "lines": [41, 66],
+            "diff": [{ "op": "add", "path": "envelope.at", "value": "ISO timestamp" }]
+          },
+          {
+            "title": "Phát tới targetRooms kèm .except(senderSocketId)",
+            "detail": "Safe no-op nếu chạy trong CLI/seeder/cron (ioInstance == null).",
+            "lines": [72, 90],
+            "diff": [
+              { "op": "remove", "path": "recipients.self", "value": "sock-A-99 (bỏ qua)" },
+              { "op": "add", "path": "event", "value": "emit('sync', envelope) → máy B" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Gói tin chuẩn tới các thiết bị khác trong phòng",
+          "data": { "event": "sync", "envelope": { "entity": "room", "action": "updated", "id": "room-101", "version": "2027-01-01T12:00:05Z" } },
+          "sideEffects": ["Nếu máy A đăng nhập trên 2 thiết bị: máy A1 (vừa gửi) bị trừ, máy A2 vẫn nhận được để đồng bộ"]
+        }
+      }
+    },
+    {
+      "id": "rt-list-sync",
+      "lane": "mobile-sync",
+      "col": 0,
+      "row": 0,
+      "title": "RealtimeListSync<T>: Patch tại chỗ & Chống phiên bản cũ",
+      "symbol": "RealtimeListSync._handleRealtimeEvent",
+      "kind": "bloc",
+      "summary": "Bộ điều phối dùng chung cho mọi BLoC danh sách phân trang trên Flutter: lọc đúng workspace đang xem (`shouldHandle`), xóa ngay item khi `deleted`, so sánh `version > localUpdatedAt` trước khi fetch 1 item khi `updated`, và gom nhịp tải lại khi `created` / `bulk_changed`.",
+      "miniIO": { "in": "RealtimeEvent", "out": "Remove / Upsert / Coalesce" },
+      "codeRef": {
+        "file": "lib/core/realtime/realtime_list_sync.dart",
+        "startLine": 144,
+        "endLine": 195,
+        "anchor": "Future<void> _handleRealtimeEvent("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Danh sách đang hiển thị trên máy B",
+          "data": { "items": [{ "id": "room-101", "updatedAt": "12:00:00Z" }], "incomingEvent": { "action": "updated", "id": "room-101", "version": "12:00:05Z" } }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra phạm vi (shouldHandle) để không tải nhầm workspace khác",
+            "detail": "Các module con thuộc workspace truyền shouldHandle: (e) => e.workspaceId == activeWorkspaceId.",
+            "lines": [145, 148],
+            "diff": [{ "op": "keep", "path": "scopeMatch", "value": true }]
+          },
+          {
+            "title": "Rẽ 3 nhánh theo action (deleted / updated / created+bulk)",
+            "detail": "deleted → xóa ngay khỏi list (0 gọi API). updated → chỉ fetchById nếu incomingVersion > localUpdatedAt (chống gói cũ ghi đè gói mới). created / bulk_changed → kích hoạt RefreshCoalescer.",
+            "lines": [151, 194],
+            "diff": [
+              { "op": "add", "path": "onUpdated", "value": "fetchById('room-101') → RealtimeUpsertItem" },
+              { "op": "add", "path": "onCreatedOrBulk", "value": "_refreshCoalescer.trigger()" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "UI cập nhật mượt mà không giật trang hay mất vị trí cuộn",
+          "data": { "patch": "RealtimeUpsertItem | RealtimeRemoveItem | RealtimeReplaceSnapshot" },
+          "sideEffects": ["Nếu danh sách dài hơn maxPageLimit, _silentRefresh tự chia nhỏ thành nhiều chunk page để giữ nguyên số trang đã cuộn"]
+        }
+      }
+    },
+    {
+      "id": "rt-coalescer",
+      "lane": "mobile-sync",
+      "col": 2,
+      "row": 0,
+      "title": "RefreshCoalescer: Gom tín hiệu 500ms (chống spam API)",
+      "symbol": "RefreshCoalescer.trigger / _run",
+      "kind": "receiver",
+      "summary": "Khi có 10 sự kiện realtime dồn tới trong nửa giây, RefreshCoalescer gom lại thành đúng 1 lần gọi API. Đảm bảo tối đa 1 request đang bay + 1 cờ `_dirty` chờ chạy tiếp (không bao giờ rơi mất sự kiện đến giữa lúc đang fetch).",
+      "analogy": "Thay vì cứ mỗi tin báo lại chạy ra kiểm kho một lần, đứng đợi 0.5 giây gom hết giấy báo rồi kiểm 1 lượt; nếu lúc đang kiểm có thêm giấy mới thì đánh dấu kiểm thêm đúng 1 lượt nữa sau khi xong.",
+      "miniIO": { "in": "N triggers", "out": "≤ 1 in-flight + 1 trailing" },
+      "configItems": [
+        { "key": "window", "default": "500ms", "desc": "Khoảng thời gian gom nhịp mặc định." }
+      ],
+      "codeRef": {
+        "file": "lib/core/realtime/refresh_coalescer.dart",
+        "startLine": 20,
+        "endLine": 46,
+        "anchor": "void trigger()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "5 sự kiện created tới liên tiếp trong 200ms",
+          "data": { "_scheduled": false, "_inFlight": false, "_dirty": false }
+        },
+        "steps": [
+          {
+            "title": "Lần trigger đầu: hẹn Timer 500ms; các lần tiếp theo bỏ qua",
+            "detail": "Nếu đang có request chạy (_inFlight == true) thì chỉ bật cờ _dirty = true thay vì gọi song song.",
+            "lines": [20, 29],
+            "diff": [{ "op": "change", "path": "_scheduled", "from": false, "to": true }]
+          },
+          {
+            "title": "Hết 500ms → chạy _fetch(); nếu có _dirty thì hẹn chạy thêm 1 lượt",
+            "detail": "Vừa giảm 90% số request thừa, vừa bảo đảm dữ liệu cuối cùng luôn mới nhất (không bị 'chết đói').",
+            "lines": [31, 45],
+            "diff": [{ "op": "add", "path": "httpCalls", "value": "1 lần thay vì 5 lần" }]
+          }
+        ],
+        "after": {
+          "label": "Danh sách đồng bộ xong, sạch tài nguyên khi dispose()",
+          "data": { "_inFlight": false, "_dirty": false },
+          "sideEffects": ["Mọi Bloc bắt buộc gọi dispose() trong close() để hủy Timer"]
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-client-handshake",
+      "from": "rt-client-conn",
+      "to": "rt-server-handshake",
+      "label": "WebSocket + JWT auth",
+      "kind": "sync",
+      "description": "RealtimeClient kết nối WebSocket kèm token đọc từ SecureStorage tới SocketServer middleware.",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io Handshake Authentication",
+        "callSite": { "file": "lib/core/realtime/realtime_client.dart", "line": 78, "code": "callback({ if (token != null && token.isNotEmpty) 'token': token });", "anchor": "'token': token" },
+        "via": "socket.handshake.auth.token → io.use() → verifyAccessToken(token)",
+        "target": { "file": "_backend/src/realtime/socketServer.ts", "line": 49, "symbol": "verifyAccessToken", "anchor": "await verifyAccessToken(token);" },
+        "bindings": [{ "arg": "storage['access_token']", "param": "socket.handshake.auth.token", "sample": "JWT HS256" }]
+      }
+    },
+    {
+      "id": "e-handshake-rooms",
+      "from": "rt-server-handshake",
+      "to": "rt-rooms",
+      "label": "resolveRooms(userId)",
+      "kind": "sync",
+      "description": "Ngay sau khi kết nối thành công, server tính danh sách phòng được phép và join tự động.",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "Direct Call sang RealtimeService",
+        "callSite": { "file": "_backend/src/realtime/socketServer.ts", "line": 66, "code": "const rooms = await realtimeService.resolveRooms(userId);", "anchor": "realtimeService.resolveRooms(" },
+        "via": "socketServer.ts:66 → RealtimeService.resolveRooms → PermissionService.getUserPermissions",
+        "target": { "file": "_backend/src/realtime/realtimeService.ts", "line": 114, "symbol": "RealtimeService.resolveRooms", "anchor": "public async resolveRooms(" },
+        "bindings": [{ "arg": "socket.data.userId", "param": "userId", "sample": "\"1a00...0002\"" }]
+      }
+    },
+    {
+      "id": "e-ctx-emit",
+      "from": "rt-req-ctx",
+      "to": "rt-emit",
+      "label": "RequestContext.getSocketId()",
+      "kind": "sync",
+      "description": "RealtimeService.emit() đọc X-Socket-Id từ AsyncLocalStorage để loại trừ máy vừa thao tác.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "AsyncLocalStorage Lookup",
+        "callSite": { "file": "_backend/src/realtime/realtimeService.ts", "line": 83, "code": "const senderSocketId = RequestContext.getSocketId();", "anchor": "RequestContext.getSocketId()" },
+        "via": "requestContextMiddleware → AsyncLocalStorage → RealtimeService.emit().except(senderSocketId)",
+        "target": { "file": "_backend/src/middlewares/requestContextMiddleware.ts", "line": 13, "symbol": "requestContextMiddleware", "anchor": "const socketIdHeader = req.get(\"x-socket-id\")" },
+        "bindings": [{ "arg": "req.get('x-socket-id')", "param": "senderSocketId", "sample": "\"sock-A-99\"" }]
+      }
+    },
+    {
+      "id": "e-emit-list",
+      "from": "rt-emit",
+      "to": "rt-list-sync",
+      "label": "sync → on(entity)",
+      "kind": "async",
+      "description": "Event 'sync' đi xuống máy B qua RealtimeClient và chuyển vào RealtimeListSync của màn hình tương ứng.",
+      "payload": { "entity": "room", "action": "updated", "id": "room-101", "workspaceId": "aa00...000a", "version": "2027-01-01T12:00:05Z" },
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io 'sync' → StreamController → RealtimeListSync",
+        "callSite": { "file": "_backend/src/realtime/realtimeService.ts", "line": 89, "code": "emitter.emit(REALTIME_EVENT_SYNC, envelope);", "anchor": "emitter.emit(REALTIME_EVENT_SYNC" },
+        "via": "Socket.io 'sync' → RealtimeClient._eventController → realtimeClient.on(entity) → _handleRealtimeEvent",
+        "target": { "file": "lib/core/realtime/realtime_list_sync.dart", "line": 144, "symbol": "RealtimeListSync._handleRealtimeEvent", "anchor": "Future<void> _handleRealtimeEvent(" }
+      }
+    },
+    {
+      "id": "e-list-coalesce",
+      "from": "rt-list-sync",
+      "to": "rt-coalescer",
+      "label": "_refreshCoalescer.trigger()",
+      "kind": "sync",
+      "description": "Khi nhận created / bulk_changed / onResync, đẩy vào RefreshCoalescer để gom nhịp 500ms trước khi gọi API tải lại trang.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Coalesced Debounce/Throttle Trigger",
+        "callSite": { "file": "lib/core/realtime/realtime_list_sync.dart", "line": 186, "code": "_refreshCoalescer.trigger();", "anchor": "_refreshCoalescer.trigger()" },
+        "via": "RealtimeListSync → RefreshCoalescer(window: 500ms) → _silentRefresh()",
+        "target": { "file": "lib/core/realtime/refresh_coalescer.dart", "line": 20, "symbol": "RefreshCoalescer.trigger", "anchor": "void trigger()" }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "connect-rooms",
+      "title": "Bắt tay xác thực & Tự động vào phòng",
+      "description": "Khi user đăng nhập, RealtimeClient bắt tay kèm JWT; server xác thực và tự xếp socket vào đúng các phòng user:{id}, ws:{id}, ws:{id}:chat.",
+      "steps": [
+        { "nodeId": "rt-client-conn", "note": "RealtimeClient đọc access_token mới nhất từ SecureStorage và mở kết nối WebSocket." },
+        { "nodeId": "rt-server-handshake", "viaEdge": "e-client-handshake", "note": "SocketServer dùng chung verifyAccessToken (HS256 + Redis blacklist) để xác thực." },
+        { "nodeId": "rt-rooms", "viaEdge": "e-handshake-rooms", "note": "resolveRooms() tính chính xác các phòng theo quyền hiện tại rồi socket.join()." }
+      ]
+    },
+    {
+      "id": "emit-and-sync",
+      "title": "Phát sự kiện, trừ máy gửi & Gom nhịp 500ms",
+      "description": "Máy A sửa dữ liệu qua HTTP kèm X-Socket-Id → Server phát 'sync' trừ máy A → Máy B cập nhật mượt mà qua RealtimeListSync và RefreshCoalescer.",
+      "steps": [
+        { "nodeId": "rt-req-ctx", "note": "requestContextMiddleware bắt header X-Socket-Id của máy A cất vào AsyncLocalStorage." },
+        { "nodeId": "rt-emit", "viaEdge": "e-ctx-emit", "note": "Sau khi commit DB, RealtimeService.emit() gửi thin event kèm .except(senderSocketId)." },
+        { "nodeId": "rt-list-sync", "viaEdge": "e-emit-list", "note": "Máy B kiểm tra scope workspace, xóa tại chỗ hoặc so version UTC để upsert." },
+        { "nodeId": "rt-coalescer", "viaEdge": "e-list-coalesce", "note": "Sự kiện created / bulk_changed được gom trong cửa sổ 500ms để chống spam API." }
+      ]
+    },
+    {
+      "id": "reconnect-revoke",
+      "title": "Token hết hạn, Rớt mạng & Thu hồi phiên",
+      "description": "Cách RealtimeClient tự phục hồi khi token hết hạn hoặc rớt mạng (backoff + resync), và dừng ngay khi server thu hồi phiên.",
+      "steps": [
+        { "nodeId": "rt-client-conn", "note": "Nếu handshake trả UNAUTHORIZED → gọi onAuthError + tự retry theo backoff 2s→4s→8s→30s." },
+        { "nodeId": "rt-server-handshake", "viaEdge": "e-client-handshake", "note": "Lần thử lại đọc token mới từ SecureStorage → bắt tay thành công; nếu server cắt phiên (io server disconnect) thì không nối lại." },
+        { "nodeId": "rt-coalescer", "note": "Khi nối lại từ lần 2, RealtimeClient bắn onResync → các BLoC kích hoạt RefreshCoalescer để tải bù phần đã lỡ." }
+      ]
+    }
+  ]
+}

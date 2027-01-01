@@ -1,0 +1,1104 @@
+{
+  "version": "1.0",
+  "id": "room-manage",
+  "category": "feature",
+  "title": "Room: Tạo, Sửa, Xoá phòng, Ảnh/Tiện nghi & Ràng buộc Tin đăng",
+  "subtitle": "Từ Form Flutter qua RoomBloc, RoomRoutes (requirePermission + Zod), RoomService đồng bộ ảnh Cloudinary & tiện nghi, kéo theo Tin đăng (Listing) và cập nhật realtime RealtimeListSync",
+  "module": "room",
+  "cast": [
+    {
+      "id": "hung",
+      "name": "Hùng (Chủ trọ)",
+      "role": "Chủ Nhà trọ A — tạo phòng P.201, sửa giá/ảnh/tiện nghi hoặc xoá phòng đang có tin đăng",
+      "theme": "sender"
+    },
+    {
+      "id": "lan",
+      "name": "Lan (Nhân sự)",
+      "role": "Đang mở danh sách phòng Nhà trọ A trên máy khác — nhận cập nhật tự động qua Socket.io & RealtimeListSync",
+      "theme": "receiver"
+    },
+    {
+      "id": "listing",
+      "name": "Tin đăng P.201",
+      "role": "Tin cho thuê gắn roomId = room-201 — tự nhận bulk_changed khi phòng đổi hoặc bị xoá mềm kèm ảnh khi xoá phòng",
+      "theme": "accent"
+    }
+  ],
+  "lanes": [
+    {
+      "id": "mobile-ui",
+      "title": "1. Mobile UI",
+      "subtitle": "RoomFormScreen & DetailRoomScreen",
+      "theme": "sender"
+    },
+    {
+      "id": "mobile-bloc",
+      "title": "2. Mobile BLoC",
+      "subtitle": "RoomBloc & RoomRepository",
+      "theme": "sender"
+    },
+    {
+      "id": "backend-entry",
+      "title": "3. Backend Entry",
+      "subtitle": "RoomRoutes & RoomController",
+      "theme": "server"
+    },
+    {
+      "id": "backend-core",
+      "title": "4. Backend Core",
+      "subtitle": "RoomService (Create / Update / Delete)",
+      "theme": "server"
+    },
+    {
+      "id": "infra",
+      "title": "5. Ảnh, Workspace & Tin đăng",
+      "subtitle": "ImageService, Cloudinary & Postgres",
+      "theme": "infra"
+    },
+    {
+      "id": "receiver",
+      "title": "6. Máy nhân sự (Realtime)",
+      "subtitle": "Socket.io & RealtimeListSync<RoomModel>",
+      "theme": "receiver"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ui-room-form",
+      "lane": "mobile-ui",
+      "col": 0,
+      "row": 0,
+      "title": "Gửi Form tạo / sửa phòng",
+      "symbol": "RoomFormScreen._submitForm",
+      "kind": "ui",
+      "summary": "Chặn bấm gửi khi ảnh đang upload dở, validate form, parse tiền có dấu chấm bằng parseGroupedInt(), gom danh sách amenityIds/customAmenities/images rồi bắn RoomCreateEvent hoặc RoomUpdateEvent.",
+      "analogy": "Điền xong tờ hồ sơ phòng kèm ảnh đã tải lên và danh sách tiện nghi rồi chuyển sang quầy BLoC.",
+      "miniIO": { "in": "Form + ảnh temp + tiện nghi", "out": "RoomCreate/UpdateEvent" },
+      "configItems": [
+        { "key": "maxImages", "default": "10", "desc": "Tối đa 10 ảnh/phòng trên AppImagePicker (khớp UPLOAD_MAX_FILES)." },
+        { "key": "ThousandsSeparatorInputFormatter", "desc": "Format giá thuê/cọc 3.500.000 và parse lại bằng FunctionHelper.parseGroupedInt()." }
+      ],
+      "codeRef": {
+        "file": "lib/features/room/presentation/screens/room_form_screen.dart",
+        "startLine": 131,
+        "endLine": 188,
+        "anchor": "void _submitForm()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng nhập form phòng P.201",
+          "data": {
+            "code": "p.201",
+            "rentPriceText": "3.500.000",
+            "depositText": "3.500.000",
+            "amenities": ["wifi", "air_conditioner"],
+            "customAmenities": ["Rèm chống nắng"],
+            "imagePaths": ["tmp/p201_1.jpg", "tmp/p201_2.jpg"]
+          }
+        },
+        "steps": [
+          {
+            "title": "Chờ upload ảnh xong, validate và chuẩn hoá số liệu",
+            "detail": "Nếu _isUploadingImages = true thì hiện cảnh báo; viết hoa mã phòng, parse tiền 3.500.000 → 3500000.",
+            "lines": [132, 156],
+            "diff": [
+              { "op": "change", "path": "code", "from": "p.201", "to": "P.201" },
+              { "op": "change", "path": "rentPrice", "from": "3.500.000", "to": 3500000 }
+            ]
+          },
+          {
+            "title": "Đóng gói payload & phát Event sang RoomBloc",
+            "detail": "Chỉ gửi amenityIds/customAmenities khi _amenitiesLoaded = true để tránh xoá nhầm tiện nghi khi detail chưa tải xong.",
+            "lines": [158, 187],
+            "diff": [
+              { "op": "add", "path": "blocEvent", "value": "RoomCreateEvent / RoomUpdateEvent" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Event đẩy vào RoomBloc",
+          "data": {
+            "workspaceId": "ws-nha-tro-a",
+            "code": "P.201",
+            "rentPrice": 3500000,
+            "images": ["tmp/p201_1.jpg", "tmp/p201_2.jpg"]
+          }
+        }
+      },
+      "scenarioOverrides": {
+        "update-room-with-listing": {
+          "summary": "Ở chế độ sửa (isEditMode = true), form tải sẵn tiện nghi từ getRoomById rồi gửi RoomUpdateEvent với giá thuê mới 3.800.000đ và danh sách ảnh đã cập nhật.",
+          "dataFlow": {
+            "before": {
+              "label": "Hùng mở sửa phòng P.201 đang có tin đăng",
+              "data": { "id": "room-201", "code": "P.201", "rentPriceText": "3.800.000", "images": ["ws/p201_1.jpg", "tmp/p201_3.jpg"] }
+            },
+            "steps": [
+              {
+                "title": "Gom thay đổi và bắn RoomUpdateEvent",
+                "detail": "Đính kèm room.id và danh sách path ảnh (gồm ảnh cũ giữ lại + ảnh temp mới upload).",
+                "lines": [175, 183],
+                "diff": [
+                  { "op": "change", "path": "rentPrice", "from": 3500000, "to": 3800000 },
+                  { "op": "add", "path": "images[1]", "value": "tmp/p201_3.jpg" }
+                ]
+              }
+            ],
+            "after": {
+              "label": "RoomUpdateEvent gửi vào RoomBloc",
+              "data": { "id": "room-201", "rentPrice": 3800000, "images": ["ws/p201_1.jpg", "tmp/p201_3.jpg"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ui-room-delete",
+      "lane": "mobile-ui",
+      "col": 2,
+      "row": 0,
+      "title": "Xác nhận xoá phòng",
+      "symbol": "DetailRoomScreen._confirmDelete",
+      "kind": "ui",
+      "summary": "Nút xoá trên AppBar được bọc PermissionGate(Perm.roomDelete). Khi Hùng bấm, mở AppConfirmDialog dạng nguy hiểm rồi mới bắn RoomDeleteEvent.",
+      "miniIO": { "in": "Tap Delete", "out": "RoomDeleteEvent" },
+      "codeRef": {
+        "file": "lib/features/room/presentation/screens/detail_room_screen.dart",
+        "startLine": 136,
+        "endLine": 149,
+        "anchor": "void _confirmDelete()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Hùng đang xem chi tiết phòng P.201",
+          "data": { "workspaceId": "ws-nha-tro-a", "roomId": "room-201", "code": "P.201" }
+        },
+        "steps": [
+          {
+            "title": "Hiển thị hộp thoại xác nhận xoá",
+            "detail": "Chỉ khi người dùng xác nhận mới phát RoomDeleteEvent(workspaceId, id) vào RoomBloc.",
+            "lines": [137, 148],
+            "diff": [
+              { "op": "add", "path": "blocEvent", "value": "RoomDeleteEvent(id: 'room-201')" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Event xoá đi vào RoomBloc",
+          "data": { "workspaceId": "ws-nha-tro-a", "id": "room-201" }
+        }
+      }
+    },
+    {
+      "id": "bloc-room-crud",
+      "lane": "mobile-bloc",
+      "col": 0,
+      "row": 0,
+      "title": "RoomBloc gọi API Tạo / Sửa phòng",
+      "symbol": "RoomBloc._onRoomCreateRequested / _onRoomUpdateRequested",
+      "kind": "bloc",
+      "summary": "Phát RoomLoading (bật LoadingOverlay), gọi IRoomRepository.createRoom hoặc updateRoom qua Dio (kèm JWT và X-Socket-Id), rồi phát RoomCreateSuccess / RoomUpdateSuccess.",
+      "miniIO": { "in": "Create/UpdateEvent", "out": "POST / PUT Room" },
+      "codeRef": {
+        "file": "lib/features/room/presentation/bloc/room_bloc.dart",
+        "startLine": 146,
+        "endLine": 181,
+        "anchor": "_onRoomCreateRequested("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Payload từ RoomFormScreen",
+          "data": { "workspaceId": "ws-nha-tro-a", "code": "P.201", "rentPrice": 3500000 }
+        },
+        "steps": [
+          {
+            "title": "Gọi API tạo phòng (POST) hoặc sửa phòng (PUT)",
+            "detail": "Bắt ApiException để phát RoomFailure nếu mã phòng trùng (409) hoặc ảnh không hợp lệ (400).",
+            "lines": [146, 181],
+            "diff": [
+              { "op": "add", "path": "httpRequest", "value": "POST/PUT /workspaces/:wsId/rooms" },
+              { "op": "add", "path": "state", "value": "RoomCreateSuccess / RoomUpdateSuccess" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "UI nhận Success và đóng màn Form",
+          "data": { "roomId": "room-201", "code": "P.201", "status": "available" }
+        }
+      }
+    },
+    {
+      "id": "bloc-room-delete",
+      "lane": "mobile-bloc",
+      "col": 2,
+      "row": 0,
+      "title": "RoomBloc gọi API Xoá phòng",
+      "symbol": "RoomBloc._onRoomDeleteRequested",
+      "kind": "bloc",
+      "summary": "Đẩy RoomLoading, gửi DELETE /workspaces/:wsId/rooms/:id rồi phát RoomDeleteSuccess để DetailRoomScreen hiện thông báo và pop về danh sách.",
+      "miniIO": { "in": "RoomDeleteEvent", "out": "DELETE /rooms/:id" },
+      "codeRef": {
+        "file": "lib/features/room/presentation/bloc/room_bloc.dart",
+        "startLine": 206,
+        "endLine": 219,
+        "anchor": "_onRoomDeleteRequested("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Yêu cầu xoá phòng P.201",
+          "data": { "workspaceId": "ws-nha-tro-a", "id": "room-201" }
+        },
+        "steps": [
+          {
+            "title": "Gửi yêu cầu xoá lên Backend",
+            "detail": "Dio đính kèm header X-Socket-Id để máy Hùng không nhận lại event thừa.",
+            "lines": [206, 219],
+            "diff": [
+              { "op": "add", "path": "state", "value": "RoomDeleteSuccess(id: 'room-201')" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Màn chi tiết đóng lại",
+          "data": { "deletedId": "room-201" }
+        }
+      }
+    },
+    {
+      "id": "be-room-routes",
+      "lane": "backend-entry",
+      "col": 0,
+      "row": 0,
+      "title": "Phân quyền & Validate Zod Schema",
+      "symbol": "RoomRoutes.initializeRoutes",
+      "kind": "middleware",
+      "summary": "Gắn dưới /workspaces/:workspaceId/rooms (sau authMiddleware). Kiểm tra quyền chi tiết theo hành động (room.create / room.edit / room.delete) và chuẩn hoá body qua createRoomSchema / updateRoomSchema.",
+      "miniIO": { "in": "HTTP + JWT", "out": "Authorized DTO" },
+      "configItems": [
+        { "key": "requirePermission('room.*')", "desc": "Chủ trọ tự động qua; nhân sự phải có đúng quyền room.view / create / edit / delete trong workspace." },
+        { "key": "ROOM_CODE_MAX_LENGTH", "default": "20", "desc": "Mã phòng tự viết hoa, kiểm tra regex ROOM_CODE_REGEX." },
+        { "key": "UPLOAD_MAX_FILES", "default": "10", "desc": "Tối đa 10 đường dẫn ảnh trong 1 phòng." },
+        { "key": "AMENITY_CUSTOM_MAX_ITEMS", "default": "10", "desc": "Tối đa 10 tiện nghi tự nhập, tự lọc trùng không phân biệt hoa thường." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/room/roomRoutes.ts",
+        "startLine": 16,
+        "endLine": 55,
+        "anchor": "requirePermission(\"room.create\")"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "HTTP Request tới Express",
+          "data": { "path": "/api/v1/workspaces/ws-nha-tro-a/rooms", "code": "p.201", "amenityIds": ["am-wifi", "am-wifi"] }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra quyền & chuẩn hoá DTO bằng Zod",
+            "detail": "Khử trùng lặp amenityIds bằng Set, kiểm tra trùng customAmenities (case-insensitive), gán mặc định status = available.",
+            "lines": [32, 53],
+            "diff": [
+              { "op": "change", "path": "dto.code", "from": "p.201", "to": "P.201" },
+              { "op": "change", "path": "dto.amenityIds", "from": ["am-wifi", "am-wifi"], "to": ["am-wifi"] }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Request hợp lệ vào RoomController",
+          "data": { "permissionOk": true, "code": "P.201", "status": "available" }
+        }
+      }
+    },
+    {
+      "id": "be-room-controller",
+      "lane": "backend-entry",
+      "col": 1,
+      "row": 0,
+      "title": "Controller bóc params & điều phối Service",
+      "symbol": "RoomController.createRoom / updateRoom / deleteRoom",
+      "kind": "controller",
+      "summary": "Parse UUID workspaceId/id từ req.params, lấy req.user.sub và req.user.role, gọi method tương ứng trên RoomService và đóng gói CustomResponse (201 khi tạo, 200 khi sửa/xoá).",
+      "miniIO": { "in": "params + dto + user", "out": "201 / 200 JSON" },
+      "codeRef": {
+        "file": "_backend/src/modules/room/roomController.ts",
+        "startLine": 70,
+        "endLine": 147,
+        "anchor": "public createRoom = async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Params & DTO đã qua validate",
+          "data": { "workspaceId": "ws-nha-tro-a", "userId": "hung-id", "role": "landlord" }
+        },
+        "steps": [
+          {
+            "title": "Gọi RoomService.createRoom",
+            "detail": "Tạo phòng mới và trả HTTP 201 cùng bản ghi RoomDetail (gồm images + amenities + customAmenities).",
+            "lines": [70, 88],
+            "diff": [
+              { "op": "add", "path": "statusCode", "value": 201 }
+            ]
+          },
+          {
+            "title": "Gọi RoomService.updateRoom / deleteRoom",
+            "detail": "Parse cả workspaceId & id rồi trả 200 khi cập nhật hoặc xoá thành công.",
+            "lines": [107, 146],
+            "diff": [
+              { "op": "add", "path": "statusCode", "value": 200 }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Response JSON chuẩn CustomResponse",
+          "data": { "success": true, "message": "room.createSuccess | updateSuccess | deleteSuccess" }
+        }
+      }
+    },
+    {
+      "id": "svc-room-create",
+      "lane": "backend-core",
+      "col": 0,
+      "row": 0,
+      "title": "Tạo phòng: Chống mồ côi, Gắn ảnh & Tiện nghi",
+      "symbol": "RoomService.createRoom",
+      "kind": "service",
+      "summary": "Kiểm tra trùng mã phòng, validate ảnh và tiện nghi TRƯỚC khi ghi phòng vào DB (tránh tạo phòng mồ côi nếu payload sai). Lưu xong thì sync ảnh, gắn tiện nghi, cập nhật số phòng của khu trọ và phát ROOM.CREATED.",
+      "analogy": "Kiểm tra đủ giấy tờ & chìa khoá trước khi mở sổ đăng ký phòng mới.",
+      "miniIO": { "in": "CreateRoomDto", "out": "RoomDetail + WS & ROOM emit" },
+      "codeRef": {
+        "file": "_backend/src/modules/room/roomService.ts",
+        "startLine": 319,
+        "endLine": 381,
+        "anchor": "public async createRoom("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "CreateRoomDto cho phòng P.201",
+          "data": {
+            "code": "P.201",
+            "rentPrice": 3500000,
+            "images": ["tmp/p201_1.jpg", "tmp/p201_2.jpg"],
+            "amenityIds": ["am-wifi", "am-ac"],
+            "customAmenities": ["Rèm chống nắng"]
+          }
+        },
+        "steps": [
+          {
+            "title": "Tiền kiểm: mã phòng duy nhất, ảnh hợp lệ, tiện nghi tồn tại",
+            "detail": "Trùng mã → 409; ảnh không thuộc user hoặc không phải temp → 400; amenityId không active → 400.",
+            "lines": [325, 335],
+            "diff": [
+              { "op": "keep", "path": "ensureUniqueCode", "value": "P.201 hợp lệ" },
+              { "op": "add", "path": "amenityItems.length", "value": 3 }
+            ]
+          },
+          {
+            "title": "Lưu Room, đồng bộ ảnh ACTIVE & thay thế bảng room_amenities",
+            "detail": "Ghi bản ghi rooms trước để có savedRoom.id rồi truyền sang ImageService.syncImages và roomAmenityRepository.replaceForRoom.",
+            "lines": [337, 362],
+            "diff": [
+              { "op": "add", "path": "savedRoom.id", "value": "room-201" },
+              { "op": "change", "path": "images[*].status", "from": "temp", "to": "active" }
+            ]
+          },
+          {
+            "title": "Cập nhật numberOfRooms & phát socket ROOM.CREATED",
+            "detail": "Gọi syncWorkspaceRoomCount (emit WORKSPACE.UPDATED) rồi emit thin event ROOM.CREATED tới ws:{workspaceId}.",
+            "lines": [370, 380],
+            "diff": [
+              { "op": "add", "path": "socketEvent", "value": "sync { entity: 'room', action: 'created', id: 'room-201' }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "RoomDetail trả về client",
+          "data": { "id": "room-201", "code": "P.201", "imagesCount": 2, "amenitiesCount": 2, "customAmenities": ["Rèm chống nắng"] },
+          "sideEffects": [
+            "DB: INSERT rooms (P.201)",
+            "DB: UPDATE images -> ACTIVE (room-201)",
+            "DB: INSERT room_amenities (3 dòng)",
+            "DB: UPDATE workspaces.numberOfRooms += 1",
+            "Socket: emit WORKSPACE.UPDATED & ROOM.CREATED"
+          ]
+        }
+      }
+    },
+    {
+      "id": "svc-room-update",
+      "lane": "backend-core",
+      "col": 1,
+      "row": 0,
+      "title": "Sửa phòng & Đồng bộ ngược sang Tin đăng",
+      "symbol": "RoomService.updateRoom",
+      "kind": "service",
+      "summary": "Cập nhật thông tin phòng, ảnh và tiện nghi. Sau khi phát ROOM.UPDATED, kiểm tra listingRepository.existsBy({ roomId }) — nếu phòng đang có tin đăng thì phát thêm LISTING.BULK_CHANGED vì tin đăng đọc trực tiếp diện tích/tiện nghi/trạng thái từ phòng.",
+      "analogy": "Sửa thông số phòng mẫu xong thì rung chuông báo kệ rao tin cập nhật lại hiển thị.",
+      "miniIO": { "in": "UpdateRoomDto", "out": "ROOM.UPDATED + LISTING.BULK" },
+      "codeRef": {
+        "file": "_backend/src/modules/room/roomService.ts",
+        "startLine": 443,
+        "endLine": 514,
+        "anchor": "public async updateRoom("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Phòng P.201 đang có tin đăng list-201",
+          "data": { "id": "room-201", "rentPrice": 3500000, "hasListing": true }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra tồn tại, trùng mã mới, tiện nghi & đường dẫn ảnh",
+            "detail": "validatePaths cho phép cả ảnh ACTIVE đang thuộc chính room-201 lẫn ảnh TEMP mới upload.",
+            "lines": [450, 470],
+            "diff": [
+              { "op": "keep", "path": "room.id", "value": "room-201" }
+            ]
+          },
+          {
+            "title": "Ghi DB phòng, sync ảnh (xoá ảnh bị gỡ) & cập nhật tiện nghi",
+            "detail": "ImageService.syncImages gỡ ảnh không còn trong danh sách và xoá trên Cloudinary.",
+            "lines": [472, 494],
+            "diff": [
+              { "op": "change", "path": "room.rentPrice", "from": 3500000, "to": 3800000 }
+            ]
+          },
+          {
+            "title": "Phát ROOM.UPDATED và bắn LISTING.BULK_CHANGED nếu có tin đăng",
+            "detail": "RoomService chỉ inject ListingRepository (không inject ListingService) để tránh phụ thuộc vòng.",
+            "lines": [496, 513],
+            "diff": [
+              { "op": "add", "path": "socketEvent1", "value": "ROOM.UPDATED (id: room-201)" },
+              { "op": "add", "path": "socketEvent2", "value": "LISTING.BULK_CHANGED (ws-nha-tro-a)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Phòng mới + thông báo sang cả 2 màn Phòng & Tin đăng",
+          "data": { "id": "room-201", "rentPrice": 3800000, "listingNotified": true },
+          "sideEffects": [
+            "DB: UPDATE rooms SET rentPrice = 3800000",
+            "Cloudinary: delete ảnh đã bị gỡ khỏi phòng",
+            "Socket: emit ROOM.UPDATED & LISTING.BULK_CHANGED"
+          ]
+        }
+      }
+    },
+    {
+      "id": "svc-room-delete",
+      "lane": "backend-core",
+      "col": 2,
+      "row": 0,
+      "title": "Xoá mềm phòng kéo theo xoá mềm Tin đăng",
+      "symbol": "RoomService.deleteRoom",
+      "kind": "service",
+      "summary": "Xoá mềm phòng và ảnh phòng. Nếu phòng đang gắn tin đăng thì tự động xoá mềm cả tin đăng lẫn ảnh của tin đăng đó, cập nhật lại tổng số phòng của workspace và phát đồng thời ROOM.DELETED + LISTING.DELETED.",
+      "analogy": "Phá bỏ một phòng thì tháo luôn tấm biển quảng cáo cho thuê phòng đó để tránh tin ma.",
+      "miniIO": { "in": "roomId", "out": "Soft-delete Room + Listing" },
+      "codeRef": {
+        "file": "_backend/src/modules/room/roomService.ts",
+        "startLine": 516,
+        "endLine": 554,
+        "anchor": "public async deleteRoom("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Xoá phòng P.201 đang có tin đăng list-201",
+          "data": { "roomId": "room-201", "linkedListingId": "list-201" }
+        },
+        "steps": [
+          {
+            "title": "Soft-delete bản ghi phòng & ảnh phòng",
+            "detail": "imageService.removeByEntity mặc định hardDelete = false → chỉ soft-delete DB để đồng bộ cơ chế audit/khôi phục.",
+            "lines": [522, 526],
+            "diff": [
+              { "op": "change", "path": "room.deletedAt", "from": null, "to": "2026-05-01T10:00:00Z" }
+            ]
+          },
+          {
+            "title": "Tìm và xoá mềm Tin đăng gắn với phòng (nếu có)",
+            "detail": "Soft-delete listing và toàn bộ ảnh thuộc ImageEntityType.LISTING của tin đó.",
+            "lines": [527, 534],
+            "diff": [
+              { "op": "change", "path": "listing.deletedAt", "from": null, "to": "2026-05-01T10:00:00Z" }
+            ]
+          },
+          {
+            "title": "Giảm numberOfRooms & phát ROOM.DELETED + LISTING.DELETED",
+            "detail": "Cập nhật bộ đếm phòng của khu trọ rồi bắn 2 sự kiện DELETED tới mọi thiết bị trong workspace.",
+            "lines": [536, 553],
+            "diff": [
+              { "op": "add", "path": "socketEvents", "value": ["ROOM.DELETED", "LISTING.DELETED"] }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Không còn tin đăng mồ côi sau khi xoá phòng",
+          "data": { "deleted": true, "cascadeListingDeleted": "list-201" },
+          "sideEffects": [
+            "DB: softRemove rooms (room-201) & images (ROOM)",
+            "DB: softRemove listings (list-201) & images (LISTING)",
+            "DB: UPDATE workspaces.numberOfRooms -= 1",
+            "Socket: emit WORKSPACE.UPDATED, ROOM.DELETED & LISTING.DELETED"
+          ]
+        }
+      }
+    },
+    {
+      "id": "infra-image-sync",
+      "lane": "infra",
+      "col": 0,
+      "row": 0,
+      "title": "Đồng bộ ảnh DB ↔ Cloudinary",
+      "symbol": "ImageService.syncImages",
+      "kind": "service",
+      "summary": "Validate quyền dùng ảnh (TEMP của chính user hoặc ACTIVE của chính phòng), tự chuyển ảnh từ folder 'general' sang folder workspace nếu cần, đánh dấu ACTIVE theo đúng sortOrder và xoá các ảnh bị gỡ khỏi cả DB lẫn Cloudinary.",
+      "miniIO": { "in": "paths[]", "out": "ImageDto[] (ACTIVE)" },
+      "codeRef": {
+        "file": "_backend/src/services/imageService.ts",
+        "startLine": 342,
+        "endLine": 406,
+        "anchor": "public async syncImages({"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Danh sách path ảnh mới cho room-201",
+          "data": { "current": ["ws/p201_1.jpg", "ws/p201_old.jpg"], "incoming": ["ws/p201_1.jpg", "tmp/p201_3.jpg"] }
+        },
+        "steps": [
+          {
+            "title": "Xác thực path & xử lý trường hợp xoá sạch ảnh",
+            "detail": "Nếu mảng paths rỗng thì softRemove toàn bộ ảnh hiện tại và xoá trên Cloudinary.",
+            "lines": [349, 369],
+            "diff": [
+              { "op": "keep", "path": "validatedImages.length", "value": 2 }
+            ]
+          },
+          {
+            "title": "Di chuyển folder, gắn ACTIVE + sortOrder & dọn ảnh bị gỡ",
+            "detail": "Gắn entityType='room', entityId='room-201', status='active'; ảnh ws/p201_old.jpg bị lọc vào removedImages và xoá trên Cloudinary.",
+            "lines": [371, 405],
+            "diff": [
+              { "op": "add", "path": "active[1]", "value": "tmp/p201_3.jpg (sortOrder=1)" },
+              { "op": "remove", "path": "removedImages[0]", "value": "ws/p201_old.jpg" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Ảnh DB khớp tuyệt đối với Cloudinary",
+          "data": { "activeCount": 2, "deletedFromCloud": 1 }
+        }
+      }
+    },
+    {
+      "id": "infra-workspace-listing",
+      "lane": "infra",
+      "col": 1,
+      "row": 0,
+      "title": "Đồng bộ tổng số phòng của Khu trọ",
+      "symbol": "RoomService.syncWorkspaceRoomCount",
+      "kind": "db",
+      "summary": "Đếm lại số phòng đang hoạt động (chưa xoá mềm) trong workspace, lưu workspaces.numberOfRooms và bắn WORKSPACE.UPDATED để thanh tiêu đề / danh sách khu trọ cập nhật tức thì.",
+      "miniIO": { "in": "workspaceId", "out": "WORKSPACE.UPDATED" },
+      "codeRef": {
+        "file": "_backend/src/modules/room/roomService.ts",
+        "startLine": 200,
+        "endLine": 218,
+        "anchor": "private async syncWorkspaceRoomCount("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Khu trọ A trước khi thêm/xoá phòng",
+          "data": { "workspaceId": "ws-nha-tro-a", "numberOfRooms": 12 }
+        },
+        "steps": [
+          {
+            "title": "Đếm lại roomRepository.countBy và lưu Workspace",
+            "detail": "Phát thin event WORKSPACE.UPDATED kèm updatedAt làm version tới room ws:{workspaceId}.",
+            "lines": [200, 217],
+            "diff": [
+              { "op": "change", "path": "workspace.numberOfRooms", "from": 12, "to": 13 }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Bộ đếm phòng của Workspace luôn chuẩn xác",
+          "data": { "numberOfRooms": 13, "emitted": "WORKSPACE.UPDATED" }
+        }
+      }
+    },
+    {
+      "id": "rx-realtime-sync",
+      "lane": "receiver",
+      "col": 1,
+      "row": 0,
+      "title": "RealtimeListSync tự vá danh sách trên máy Lan",
+      "symbol": "RoomBloc + RealtimeListSync<RoomModel>",
+      "kind": "receiver",
+      "summary": "Lọc đúng event thuộc _activeWorkspaceId: CREATED gom 500ms rồi tải lại trang đang xem; UPDATED so version updatedAt UTC rồi gọi fetchById vá đúng 1 thẻ phòng; DELETED xoá ngay thẻ phòng khỏi list không cần gọi API.",
+      "analogy": "Sổ danh sách trên tay Lan tự động thêm/sửa/gạch bỏ đúng dòng P.201 mà Lan không cần kéo để tải lại.",
+      "miniIO": { "in": "Socket sync (ROOM)", "out": "RoomRealtimePatchedEvent" },
+      "configItems": [
+        { "key": "coalescerWindow", "default": "500ms", "desc": "Gom nhiều sự kiện CREATED / BULK_CHANGED liên tiếp thành 1 lần refetch." },
+        { "key": "shouldHandle", "desc": "Chỉ xử lý khi event.workspaceId == _activeWorkspaceId để không refetch nhầm khu trọ khác." }
+      ],
+      "codeRef": {
+        "file": "lib/features/room/presentation/bloc/room_bloc.dart",
+        "startLine": 34,
+        "endLine": 53,
+        "anchor": "_realtimeSync = RealtimeListSync<RoomModel>("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Danh sách phòng Lan đang xem (RoomLoaded)",
+          "data": { "workspaceId": "ws-nha-tro-a", "total": 12, "rooms": ["P.101", "P.102"] }
+        },
+        "steps": [
+          {
+            "title": "Nhận event ROOM và áp bản vá phù hợp theo action",
+            "detail": "CREATED → coalescer 500ms gọi fetchPage; UPDATED → so updatedAt rồi fetchById; DELETED → RealtimeRemoveItem xoá ngay khỏi list và giảm total.",
+            "lines": [34, 52],
+            "diff": [
+              { "op": "add", "path": "patchEvent", "value": "RoomRealtimePatchedEvent(patch)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "UI máy Lan cập nhật mượt mà, giữ nguyên vị trí cuộn",
+          "data": { "workspaceId": "ws-nha-tro-a", "total": 13, "synced": true }
+        }
+      },
+      "scenarioOverrides": {
+        "update-room-with-listing": {
+          "summary": "Nhận ROOM.UPDATED (id = room-201), so version UTC mới hơn bản local → gọi GET /rooms/room-201 (fetchById) và thay thế đúng 1 card P.201 với giá 3.800.000đ.",
+          "dataFlow": {
+            "before": {
+              "label": "Thẻ P.201 trên máy Lan trước khi sửa",
+              "data": { "id": "room-201", "rentPrice": 3500000 }
+            },
+            "steps": [
+              {
+                "title": "fetchById lấy bản mới & bắn RealtimeUpsertItem",
+                "detail": "Không cần tải lại cả trang danh sách, giữ nguyên filter & vị trí scroll.",
+                "lines": [46, 51],
+                "diff": [
+                  { "op": "change", "path": "rooms['room-201'].rentPrice", "from": 3500000, "to": 3800000 }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Card P.201 trên máy Lan đã hiện 3.800.000đ",
+              "data": { "id": "room-201", "rentPrice": 3800000 }
+            }
+          }
+        },
+        "delete-room-cascade-listing": {
+          "summary": "Nhận ROOM.DELETED (id = room-201) → phát ngay RealtimeRemoveItem('room-201') để xoá thẻ khỏi màn hình mà không tốn thêm 1 request HTTP nào.",
+          "dataFlow": {
+            "before": {
+              "label": "Danh sách trên máy Lan còn P.201",
+              "data": { "total": 13, "containsP201": true }
+            },
+            "steps": [
+              {
+                "title": "Gỡ ngay item 'room-201' khỏi RoomLoaded",
+                "detail": "applyPatch lọc bỏ room-201 và giảm total xuống 12 tức thì.",
+                "lines": [47, 51],
+                "diff": [
+                  { "op": "remove", "path": "rooms['room-201']", "value": "P.201" },
+                  { "op": "change", "path": "total", "from": 13, "to": 12 }
+                ]
+              }
+            ],
+            "after": {
+              "label": "P.201 biến mất ngay trên máy Lan",
+              "data": { "total": 12, "containsP201": false }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-form-bloc",
+      "from": "ui-room-form",
+      "to": "bloc-room-crud",
+      "label": "Create / UpdateEvent",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": {
+          "file": "lib/features/room/presentation/screens/room_form_screen.dart",
+          "line": 176,
+          "anchor": "context.read<RoomBloc>().add("
+        },
+        "via": "RoomCreateEvent / RoomUpdateEvent",
+        "target": {
+          "file": "lib/features/room/presentation/bloc/room_bloc.dart",
+          "line": 146,
+          "symbol": "RoomBloc._onRoomCreateRequested",
+          "anchor": "_onRoomCreateRequested("
+        },
+        "bindings": [
+          { "arg": "widget.workspaceId", "param": "event.workspaceId", "sample": "\"ws-nha-tro-a\"" },
+          { "arg": "data", "param": "event.data", "sample": "{ code: 'P.201', rentPrice: 3500000, images: [...] }" }
+        ]
+      }
+    },
+    {
+      "id": "e-del-bloc",
+      "from": "ui-room-delete",
+      "to": "bloc-room-delete",
+      "label": "RoomDeleteEvent",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": {
+          "file": "lib/features/room/presentation/screens/detail_room_screen.dart",
+          "line": 144,
+          "anchor": "context.read<RoomBloc>().add("
+        },
+        "via": "RoomDeleteEvent",
+        "target": {
+          "file": "lib/features/room/presentation/bloc/room_bloc.dart",
+          "line": 206,
+          "symbol": "RoomBloc._onRoomDeleteRequested",
+          "anchor": "_onRoomDeleteRequested("
+        },
+        "bindings": [
+          { "arg": "_room.id", "param": "event.id", "sample": "\"room-201\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-bloc-http-crud",
+      "from": "bloc-room-crud",
+      "to": "be-room-routes",
+      "label": "POST / PUT /rooms",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP POST / PUT",
+        "callSite": {
+          "file": "lib/features/room/presentation/bloc/room_bloc.dart",
+          "line": 152,
+          "anchor": "_roomRepository.createRoom("
+        },
+        "via": "POST/PUT /api/v1/workspaces/:workspaceId/rooms → roomRoutes.ts",
+        "target": {
+          "file": "_backend/src/modules/room/roomRoutes.ts",
+          "line": 34,
+          "symbol": "RoomRoutes (room.create / room.edit)",
+          "anchor": "requirePermission(\"room.create\")"
+        }
+      }
+    },
+    {
+      "id": "e-bloc-http-del",
+      "from": "bloc-room-delete",
+      "to": "be-room-routes",
+      "label": "DELETE /rooms/:id",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP DELETE",
+        "callSite": {
+          "file": "lib/features/room/presentation/bloc/room_bloc.dart",
+          "line": 212,
+          "anchor": "_roomRepository.deleteRoom("
+        },
+        "via": "DELETE /api/v1/workspaces/:workspaceId/rooms/:id → roomRoutes.ts:49",
+        "target": {
+          "file": "_backend/src/modules/room/roomRoutes.ts",
+          "line": 51,
+          "symbol": "RoomRoutes (room.delete)",
+          "anchor": "requirePermission(\"room.delete\")"
+        }
+      }
+    },
+    {
+      "id": "e-routes-ctrl",
+      "from": "be-room-routes",
+      "to": "be-room-controller",
+      "label": "qua quyền & Zod",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": {
+          "file": "_backend/src/modules/room/roomRoutes.ts",
+          "line": 36,
+          "anchor": "this.roomController.createRoom"
+        },
+        "target": {
+          "file": "_backend/src/modules/room/roomController.ts",
+          "line": 70,
+          "symbol": "RoomController.createRoom",
+          "anchor": "public createRoom = async"
+        }
+      }
+    },
+    {
+      "id": "e-ctrl-create",
+      "from": "be-room-controller",
+      "to": "svc-room-create",
+      "label": "createRoom()",
+      "kind": "branch",
+      "ref": {
+        "mechanism": "di",
+        "callSite": {
+          "file": "_backend/src/modules/room/roomController.ts",
+          "line": 78,
+          "anchor": "this.roomService.createRoom("
+        },
+        "target": {
+          "file": "_backend/src/modules/room/roomService.ts",
+          "line": 319,
+          "symbol": "RoomService.createRoom",
+          "anchor": "public async createRoom("
+        }
+      }
+    },
+    {
+      "id": "e-ctrl-update",
+      "from": "be-room-controller",
+      "to": "svc-room-update",
+      "label": "updateRoom()",
+      "kind": "branch",
+      "ref": {
+        "mechanism": "di",
+        "callSite": {
+          "file": "_backend/src/modules/room/roomController.ts",
+          "line": 117,
+          "anchor": "this.roomService.updateRoom("
+        },
+        "target": {
+          "file": "_backend/src/modules/room/roomService.ts",
+          "line": 443,
+          "symbol": "RoomService.updateRoom",
+          "anchor": "public async updateRoom("
+        }
+      }
+    },
+    {
+      "id": "e-ctrl-delete",
+      "from": "be-room-controller",
+      "to": "svc-room-delete",
+      "label": "deleteRoom()",
+      "kind": "branch",
+      "ref": {
+        "mechanism": "di",
+        "callSite": {
+          "file": "_backend/src/modules/room/roomController.ts",
+          "line": 137,
+          "anchor": "this.roomService.deleteRoom("
+        },
+        "target": {
+          "file": "_backend/src/modules/room/roomService.ts",
+          "line": 516,
+          "symbol": "RoomService.deleteRoom",
+          "anchor": "public async deleteRoom("
+        }
+      }
+    },
+    {
+      "id": "e-create-img",
+      "from": "svc-room-create",
+      "to": "infra-image-sync",
+      "label": "syncImages (ACTIVE)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": {
+          "file": "_backend/src/modules/room/roomService.ts",
+          "line": 352,
+          "anchor": "this.imageService.syncImages("
+        },
+        "target": {
+          "file": "_backend/src/services/imageService.ts",
+          "line": 342,
+          "symbol": "ImageService.syncImages",
+          "anchor": "public async syncImages({"
+        }
+      }
+    },
+    {
+      "id": "e-update-img",
+      "from": "svc-room-update",
+      "to": "infra-image-sync",
+      "label": "syncImages (cập nhật/xoá)",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": {
+          "file": "_backend/src/modules/room/roomService.ts",
+          "line": 476,
+          "anchor": "this.imageService.syncImages("
+        },
+        "target": {
+          "file": "_backend/src/services/imageService.ts",
+          "line": 342,
+          "symbol": "ImageService.syncImages",
+          "anchor": "public async syncImages({"
+        }
+      }
+    },
+    {
+      "id": "e-create-ws",
+      "from": "svc-room-create",
+      "to": "infra-workspace-listing",
+      "label": "đếm lại số phòng",
+      "kind": "parallel",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": {
+          "file": "_backend/src/modules/room/roomService.ts",
+          "line": 370,
+          "anchor": "this.syncWorkspaceRoomCount("
+        },
+        "target": {
+          "file": "_backend/src/modules/room/roomService.ts",
+          "line": 200,
+          "symbol": "RoomService.syncWorkspaceRoomCount",
+          "anchor": "private async syncWorkspaceRoomCount("
+        }
+      }
+    },
+    {
+      "id": "e-delete-ws",
+      "from": "svc-room-delete",
+      "to": "infra-workspace-listing",
+      "label": "giảm số phòng",
+      "kind": "parallel",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": {
+          "file": "_backend/src/modules/room/roomService.ts",
+          "line": 536,
+          "anchor": "this.syncWorkspaceRoomCount("
+        },
+        "target": {
+          "file": "_backend/src/modules/room/roomService.ts",
+          "line": 200,
+          "symbol": "RoomService.syncWorkspaceRoomCount",
+          "anchor": "private async syncWorkspaceRoomCount("
+        }
+      }
+    },
+    {
+      "id": "e-create-rx",
+      "from": "svc-room-create",
+      "to": "rx-realtime-sync",
+      "label": "Socket ROOM.CREATED",
+      "kind": "async",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io sync",
+        "callSite": {
+          "file": "_backend/src/modules/room/roomService.ts",
+          "line": 372,
+          "anchor": "this.realtimeService.emit("
+        },
+        "via": "Event 'sync' → room ws:{workspaceId} (except X-Socket-Id)",
+        "target": {
+          "file": "lib/features/room/presentation/bloc/room_bloc.dart",
+          "line": 34,
+          "symbol": "RoomBloc._realtimeSync",
+          "anchor": "_realtimeSync = RealtimeListSync<RoomModel>("
+        }
+      }
+    },
+    {
+      "id": "e-update-rx",
+      "from": "svc-room-update",
+      "to": "rx-realtime-sync",
+      "label": "ROOM.UPDATED + LISTING.BULK",
+      "kind": "async",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io sync",
+        "callSite": {
+          "file": "_backend/src/modules/room/roomService.ts",
+          "line": 496,
+          "anchor": "this.realtimeService.emit("
+        },
+        "via": "Event 'sync' → ROOM.UPDATED (+ LISTING.BULK_CHANGED nếu phòng có tin đăng)",
+        "target": {
+          "file": "lib/features/room/presentation/bloc/room_bloc.dart",
+          "line": 34,
+          "symbol": "RoomBloc._realtimeSync",
+          "anchor": "_realtimeSync = RealtimeListSync<RoomModel>("
+        }
+      }
+    },
+    {
+      "id": "e-delete-rx",
+      "from": "svc-room-delete",
+      "to": "rx-realtime-sync",
+      "label": "ROOM.DELETED + LISTING.DELETED",
+      "kind": "async",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io sync",
+        "callSite": {
+          "file": "_backend/src/modules/room/roomService.ts",
+          "line": 538,
+          "anchor": "this.realtimeService.emit("
+        },
+        "via": "Event 'sync' → ROOM.DELETED (& LISTING.DELETED nếu có tin đăng)",
+        "target": {
+          "file": "lib/features/room/presentation/bloc/room_bloc.dart",
+          "line": 34,
+          "symbol": "RoomBloc._realtimeSync",
+          "anchor": "_realtimeSync = RealtimeListSync<RoomModel>("
+        }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "create-room-happy",
+      "title": "Tạo phòng P.201 kèm ảnh & tiện nghi",
+      "description": "Hùng tạo phòng mới có 2 ảnh temp và 3 tiện nghi; hệ thống tiền kiểm chống phòng mồ côi, chuyển ảnh sang ACTIVE, tăng bộ đếm workspace và đồng bộ sang máy Lan.",
+      "steps": [
+        { "nodeId": "ui-room-form", "narration": "Hùng nhập P.201, giá 3.500.000đ, chọn 2 tiện nghi + 1 tiện nghi riêng và 2 ảnh đã upload tạm." },
+        { "nodeId": "bloc-room-crud", "viaEdge": "e-form-bloc", "narration": "RoomBloc bật LoadingOverlay và gửi POST /workspaces/:wsId/rooms." },
+        { "nodeId": "be-room-routes", "viaEdge": "e-bloc-http-crud", "narration": "Middleware kiểm tra quyền room.create và Zod chuẩn hoá mã phòng viết hoa, lọc trùng amenityIds." },
+        { "nodeId": "be-room-controller", "viaEdge": "e-routes-ctrl", "narration": "RoomController tách workspaceId, userId và uỷ quyền RoomService.createRoom." },
+        { "nodeId": "svc-room-create", "viaEdge": "e-ctrl-create", "narration": "Tiền kiểm mã phòng duy nhất + ảnh + tiện nghi trước khi lưu để không tạo phòng mồ côi nếu payload lỗi." },
+        { "nodeId": "infra-image-sync", "viaEdge": "e-create-img", "narration": "ImageService gắn 2 ảnh temp sang ACTIVE theo đúng sortOrder và chuyển thư mục nếu đang ở general." },
+        { "nodeId": "infra-workspace-listing", "viaEdge": "e-create-ws", "narration": "syncWorkspaceRoomCount cập nhật workspaces.numberOfRooms = 13 và phát WORKSPACE.UPDATED." },
+        { "nodeId": "rx-realtime-sync", "viaEdge": "e-create-rx", "narration": "Máy Lan nhận ROOM.CREATED, RealtimeListSync gom nhịp 500ms rồi tự tải lại danh sách ngầm." }
+      ]
+    },
+    {
+      "id": "update-room-with-listing",
+      "title": "Sửa phòng P.201 đang có Tin đăng",
+      "description": "Hùng đổi giá P.201 lên 3.800.000đ và thay 1 ảnh; phòng đang có tin đăng nên ngoài ROOM.UPDATED còn tự bắn thêm LISTING.BULK_CHANGED.",
+      "steps": [
+        { "nodeId": "ui-room-form", "narration": "Ở chế độ sửa, Hùng tăng giá lên 3.800.000đ và thay ảnh cũ bằng ảnh mới." },
+        { "nodeId": "bloc-room-crud", "viaEdge": "e-form-bloc", "narration": "RoomBloc gửi PUT /workspaces/:wsId/rooms/room-201." },
+        { "nodeId": "be-room-routes", "viaEdge": "e-bloc-http-crud", "narration": "Kiểm tra quyền room.edit và validate updateRoomSchema (partial)." },
+        { "nodeId": "be-room-controller", "viaEdge": "e-routes-ctrl", "narration": "RoomController gọi RoomService.updateRoom." },
+        { "nodeId": "svc-room-update", "viaEdge": "e-ctrl-update", "narration": "Cập nhật phòng, phát ROOM.UPDATED và thấy listingRepository.existsBy({ roomId }) = true nên phát thêm LISTING.BULK_CHANGED." },
+        { "nodeId": "infra-image-sync", "viaEdge": "e-update-img", "narration": "ImageService gắn ảnh mới ACTIVE và xoá ảnh cũ bị gỡ khỏi Cloudinary." },
+        { "nodeId": "rx-realtime-sync", "viaEdge": "e-update-rx", "narration": "RealtimeListSync trên máy Lan so version UTC → gọi fetchById vá đúng 1 card P.201 lên 3.800.000đ." }
+      ]
+    },
+    {
+      "id": "delete-room-cascade-listing",
+      "title": "Xoá phòng P.201 kéo theo xoá Tin đăng",
+      "description": "Hùng xoá phòng đang rao tin; hệ thống tự động xoá mềm cả tin đăng lẫn ảnh tin đăng để tránh tin ma và xoá ngay P.201 khỏi danh sách của Lan.",
+      "steps": [
+        { "nodeId": "ui-room-delete", "narration": "Hùng bấm nút Xoá trên màn chi tiết phòng và xác nhận hộp thoại nguy hiểm." },
+        { "nodeId": "bloc-room-delete", "viaEdge": "e-del-bloc", "narration": "RoomBloc gửi DELETE /workspaces/:wsId/rooms/room-201." },
+        { "nodeId": "be-room-routes", "viaEdge": "e-bloc-http-del", "narration": "Kiểm tra quyền room.delete cho Hùng trong Nhà trọ A." },
+        { "nodeId": "be-room-controller", "viaEdge": "e-routes-ctrl", "narration": "RoomController gọi RoomService.deleteRoom." },
+        { "nodeId": "svc-room-delete", "viaEdge": "e-ctrl-delete", "narration": "Xoá mềm phòng + ảnh phòng, tìm tin đăng theo roomId rồi xoá mềm cả tin đăng + ảnh tin đăng." },
+        { "nodeId": "infra-workspace-listing", "viaEdge": "e-delete-ws", "narration": "Giảm workspaces.numberOfRooms xuống 12 và bắn WORKSPACE.UPDATED." },
+        { "nodeId": "rx-realtime-sync", "viaEdge": "e-delete-rx", "narration": "Máy Lan nhận ROOM.DELETED → RealtimeListSync gỡ ngay P.201 khỏi list không cần gọi API." }
+      ]
+    }
+  ]
+}

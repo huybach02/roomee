@@ -1,0 +1,520 @@
+{
+  "version": "1.0",
+  "id": "setup-permission",
+  "category": "setup",
+  "title": "Setup Permission: RBAC, Gộp quyền tạm & Thu hồi Realtime",
+  "subtitle": "Cách Roomee tính quyền hiệu lực (true + false = true), cache TTL động theo giờ hết hạn, chặn API ở Backend và tự đẩy user ra khỏi màn ở Flutter khi bị thu hồi quyền",
+  "module": "permission-setup",
+  "cast": [
+    { "id": "tuan", "name": "Tuấn (Staff)", "role": "Nhân sự có vai trò chính (chỉ xem phòng) + vai trò tạm đến 18:00 (có thêm quyền tạo phòng & xem chat)", "theme": "sender" },
+    { "id": "hung", "name": "Hùng (Landlord)", "role": "Chủ Nhà trọ A — tự động có toàn quyền ALL_PERMISSION_KEYS", "theme": "accent" },
+    { "id": "be", "name": "PermissionService & Worker", "role": "Tính quyền hiệu lực, cache Redis perm:{userId} với TTL động, đồng bộ qua BullMQ", "theme": "server" },
+    { "id": "fl", "name": "PermissionCubit & RouteGuard", "role": "Stale-While-Revalidate trên Flutter + tự đá khỏi màn khi quyền đổi realtime", "theme": "receiver" }
+  ],
+  "lanes": [
+    { "id": "gate", "title": "1. Chốt chặn API & Lịch hẹn", "subtitle": "Middleware & BullMQ", "theme": "accent" },
+    { "id": "engine", "title": "2. Lõi tính & Cache quyền", "subtitle": "PermissionService", "theme": "server" },
+    { "id": "sync", "title": "3. Đồng bộ Realtime", "subtitle": "RealtimeService", "theme": "infra" },
+    { "id": "mobile", "title": "4. Bảo vệ UI & Route Flutter", "subtitle": "PermissionCubit & Guard", "theme": "receiver" }
+  ],
+  "nodes": [
+    {
+      "id": "perm-middleware",
+      "lane": "gate",
+      "col": 0,
+      "row": 0,
+      "title": "Middleware chặn quyền API",
+      "symbol": "requirePermission / requireWorkspaceAccess",
+      "kind": "middleware",
+      "summary": "Chốt chặn bắt buộc trên Express routes. ADMIN đi thẳng qua; user thường phải tra danh sách quyền tại workspaceId qua PermissionService — thiếu quyền trả ngay 403 Forbidden.",
+      "analogy": "Bảo vệ cổng kiểm tra thẻ quyền của Tuấn mỗi lần bấm nút tạo phòng; dù app mobile có lỡ hiện nút thì backend vẫn chặn đứng.",
+      "miniIO": { "in": "req.user + wsId", "out": "next() / 403" },
+      "configItems": [
+        { "key": "requirePermission(key)", "desc": "Chặn nếu mảng quyền tại workspaceId không chứa key (vd: 'room.create', 'chat.view')." },
+        { "key": "requireWorkspaceAccess()", "desc": "Chỉ yêu cầu có quyền vào workspace (map[wsId] !== null), không cần quyền cụ thể." },
+        { "key": "requireWorkspaceOwner()", "desc": "Chỉ chủ sở hữu workspace (workspace.userId === req.user.sub) hoặc ADMIN." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/middlewares/permissionMiddleware.ts",
+        "startLine": 14,
+        "endLine": 47,
+        "anchor": "export const requirePermission"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request tạo phòng của Tuấn",
+          "data": { "userId": "2c00...0004 (Tuấn)", "role": "staff", "workspaceId": "aa00...000a", "requiredKey": "room.create" }
+        },
+        "steps": [
+          {
+            "title": "Bỏ qua nếu là ADMIN; tra quyền tại workspaceId",
+            "detail": "Gọi PermissionService.getWorkspacePermissions(userId, workspaceId) — ưu tiên đọc cực nhanh từ cache perm:{userId}.",
+            "lines": [19, 23],
+            "diff": [{ "op": "add", "path": "permissions", "value": "['room.view', 'room.create', 'chat.view']" }]
+          },
+          {
+            "title": "Kiểm tra có chứa requiredKey hay không",
+            "detail": "Có 'room.create' → gọi next() đi tiếp vào Controller. Nếu thiếu → ném AppError.forbidden (403), Flutter AuthInterceptor bắt 403 sẽ tự refresh quyền.",
+            "lines": [24, 27],
+            "diff": [{ "op": "add", "path": "decision", "value": "ALLOW → next()" }]
+          }
+        ],
+        "after": {
+          "label": "Request vượt qua chốt chặn",
+          "data": { "allowed": true, "checkedKey": "room.create" },
+          "sideEffects": ["Nếu trả 403: Flutter ApiClient kích hoạt onForbidden → permissionCubit.refresh()"]
+        }
+      }
+    },
+    {
+      "id": "perm-worker",
+      "lane": "gate",
+      "col": 2,
+      "row": 0,
+      "title": "BullMQ PermissionWorker (Đúng giờ bắt đầu / hết hạn)",
+      "symbol": "PermissionWorker.handleJob",
+      "kind": "queue",
+      "summary": "Khi gán vai trò tạm có startsAt / expiresAt, hệ thống đặt sẵn delayed job trong BullMQ. Tới đúng giây vai trò tạm bắt đầu hoặc hết hạn, worker chạy tự động để vô hiệu hóa cache và báo realtime.",
+      "analogy": "Đồng hồ báo thức hẹn đúng 18:00: vừa điểm giờ hết hạn là tự thu hồi quyền tạm của Tuấn mà không cần chủ trọ bấm tay.",
+      "miniIO": { "in": "job{userId, wsId}", "out": "notifyPermissionChanged" },
+      "codeRef": {
+        "file": "_backend/src/queues/permission/permissionWorker.ts",
+        "startLine": 21,
+        "endLine": 34,
+        "anchor": "protected async handleJob("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Delayed job kích hoạt lúc 18:00:00",
+          "data": { "queue": "permission", "userId": "2c00...0004 (Tuấn)", "roleId": "role-temp-1", "workspaceId": "aa00...000a" }
+        },
+        "steps": [
+          {
+            "title": "Gọi RealtimeService.notifyPermissionChanged([userId])",
+            "detail": "Xóa cache perm:{userId}, phát thin event 'permission' tới máy Tuấn và đồng bộ lại phòng Socket.io.",
+            "lines": [25, 25],
+            "diff": [{ "op": "add", "path": "notifiedUser", "value": "user:2c00...0004" }]
+          },
+          {
+            "title": "Báo thêm sự kiện ROLE cho màn hình của chủ trọ",
+            "detail": "Phát entity ROLE tới phòng ws:{workspaceId} để tab 'Vai trò & quyền' của Hùng tự cập nhật trạng thái hết hạn.",
+            "lines": [28, 33],
+            "diff": [{ "op": "add", "path": "workspaceEvent", "value": "ws:aa00...000a ← role / updated" }]
+          }
+        ],
+        "after": {
+          "label": "Cả máy Tuấn lẫn máy Hùng đều tự đồng bộ tức thì",
+          "data": { "idempotent": true, "eventsSent": ["permission → Tuấn", "role → ws:Nhà trọ A"] },
+          "sideEffects": ["Chạy lại job nhiều lần vẫn hoàn toàn an toàn (idempotent)"]
+        }
+      }
+    },
+    {
+      "id": "perm-cache",
+      "lane": "engine",
+      "col": 0,
+      "row": 0,
+      "title": "Đọc Cache perm:{userId} & Làm tươi",
+      "symbol": "PermissionService.getUserPermissions",
+      "kind": "service",
+      "summary": "Mọi request API đọc quyền qua key Redis `perm:{userId}` (qua CacheService có fallback Postgres). Nếu cache miss → gọi computeAndCache(). API `/auth/me/permissions` luôn tính mới và ghi đè cache.",
+      "miniIO": { "in": "userId", "out": "UserPermissionMap" },
+      "configItems": [
+        { "key": "perm:{userId}", "default": "TTL tối đa 3600s (1 giờ)", "desc": "Key cache quyền trên Redis + persist_redis. Tự rút ngắn TTL nếu sắp có vai trò tạm bắt đầu hoặc hết hạn." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/services/permissionService.ts",
+        "startLine": 41,
+        "endLine": 77,
+        "anchor": "public async getUserPermissions("
+      },
+      "dataFlow": {
+        "before": { "label": "Tra cache cho Tuấn", "data": { "cacheKey": "perm:2c00...0004", "cached": null } },
+        "steps": [
+          {
+            "title": "Kiểm tra cacheService.get('perm:{userId}')",
+            "detail": "Nếu có trong Redis → trả về ngay (< 1ms), không chạm Postgres. Nếu miss → gọi computeAndCache().",
+            "lines": [42, 48],
+            "diff": [{ "op": "keep", "path": "cacheHit", "value": false }]
+          },
+          {
+            "title": "Tính mới & lưu lại với TTL động",
+            "detail": "Ghi computed.map vào Redis kèm computed.ttl (giây) để cache tự hết hạn đúng thời điểm vai trò tạm đổi trạng thái.",
+            "lines": [72, 76],
+            "diff": [{ "op": "add", "path": "redis['perm:2c00...0004']", "value": "{ 'aa00...000a': ['room.view', 'room.create', 'chat.view'] }" }]
+          }
+        ],
+        "after": {
+          "label": "Map quyền theo từng workspace",
+          "data": { "aa00...000a": ["room.view", "room.create", "chat.view"] },
+          "sideEffects": ["Khi quyền thay đổi: invalidate() xóa sạch key perm:{userId} ở cả Redis lẫn persist_redis"]
+        }
+      }
+    },
+    {
+      "id": "perm-compute",
+      "lane": "engine",
+      "col": 1,
+      "row": 0,
+      "title": "Lõi tính & Gộp quyền (true + false = true)",
+      "symbol": "PermissionService.compute",
+      "kind": "service",
+      "summary": "Truy vấn song song 4 nguồn (workspace sở hữu, workspace đang làm việc, workspace đang tạm nghỉ onLeave, các role_assignments). Hợp nhất quyền bằng Set (OR logic: true + false = true) và rút ngắn TTL sát mốc startsAt/expiresAt gần nhất.",
+      "analogy": "Gom tất cả chìa khóa Tuấn đang cầm (chìa chính + chìa mượn tạm) vào 1 chùm (Set): chỉ cần 1 vai trò mở được cửa thì cửa mở; nhưng nếu đang tạm nghỉ (onLeave) thì tạm khóa toàn bộ chùm tại khu trọ đó.",
+      "miniIO": { "in": "4 DB queries", "out": "map + infos + dynamic ttl" },
+      "codeRef": {
+        "file": "_backend/src/services/permissionService.ts",
+        "startLine": 79,
+        "endLine": 149,
+        "anchor": "private async compute(userId: string)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Dữ liệu thô của Tuấn từ 4 truy vấn song song",
+          "data": {
+            "ownedIds": [],
+            "memberIds": ["aa00...000a"],
+            "onLeaveIds": [],
+            "assignments": [
+              { "name": "Nhân viên trực (chính)", "isPrimary": true, "permissions": { "room.view": true, "room.create": false } },
+              { "name": "Hỗ trợ mở phòng (tạm tới 18:00)", "isPrimary": false, "expiresAt": "18:00", "permissions": { "room.create": true, "chat.view": true } }
+            ]
+          }
+        },
+        "steps": [
+          {
+            "title": "Lọc bỏ vai trò tại workspace đang tạm nghỉ (onLeave)",
+            "detail": "Nếu nhân sự không còn làm việc ở đâu hoặc đang onLeave tại workspace đó → tước toàn bộ assignment tại đó.",
+            "lines": [87, 92],
+            "diff": [{ "op": "keep", "path": "activeAssignments", "value": "2 vai trò hợp lệ" }]
+          },
+          {
+            "title": "Hợp nhất quyền bằng Set (true + false = true) & tính TTL động",
+            "detail": "Vai trò chưa tới giờ startsAt thì bỏ qua nhưng kéo ttlMs về đúng (startsAt - now). Vai trò tạm có expiresAt thì kéo ttlMs về đúng (expiresAt - now). Các quyền được union vào Set.",
+            "lines": [101, 123],
+            "diff": [
+              { "op": "add", "path": "mergedPermissions", "value": "['room.view', 'room.create', 'chat.view']" },
+              { "op": "change", "path": "ttlSeconds", "from": 3600, "to": "min(3600, expiresAt - now)" }
+            ]
+          },
+          {
+            "title": "Chủ trọ tự nhận ALL_PERMISSION_KEYS & chuẩn hóa thứ tự",
+            "detail": "Workspace nằm trong ownedIds luôn được gán toàn bộ ALL_PERMISSION_KEYS và isOwner = true.",
+            "lines": [125, 148],
+            "diff": [{ "op": "add", "path": "temporaryUntil", "value": "null (vì có vai trò chính; hoặc ISO date nếu chỉ có vai trò tạm)" }]
+          }
+        ],
+        "after": {
+          "label": "Kết quả tính toán cho Tuấn",
+          "data": {
+            "map": { "aa00...000a": ["room.view", "room.create", "chat.view"] },
+            "ttl": 900
+          },
+          "sideEffects": ["Dù worker chậm vài giây, TTL động đảm bảo cache tự hết hạn đúng thời điểm expiresAt"]
+        }
+      },
+      "scenarioOverrides": {
+        "revoke-realtime": {
+          "title": "Tính lại quyền sau 18:00: mất room.create & chat.view",
+          "summary": "Vai trò tạm đã hết hạn nên findEffectiveByUser không còn trả về vai trò đó; Tuấn chỉ còn duy nhất 'room.view' từ vai trò chính.",
+          "dataFlow": {
+            "before": {
+              "label": "Quyền cũ trước 18:00",
+              "data": { "aa00...000a": ["room.view", "room.create", "chat.view"] }
+            },
+            "steps": [
+              {
+                "title": "Vai trò tạm hết hạn bị loại khỏi assignments",
+                "detail": "Chỉ còn vai trò chính với quyền ['room.view'].",
+                "lines": [101, 123],
+                "diff": [
+                  { "op": "remove", "path": "room.create", "value": "hết hạn lúc 18:00" },
+                  { "op": "remove", "path": "chat.view", "value": "hết hạn lúc 18:00" }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Quyền mới của Tuấn sau 18:00",
+              "data": { "aa00...000a": ["room.view"] },
+              "sideEffects": ["syncRooms() sẽ lập tức gỡ Tuấn khỏi phòng ws:aa00...000a:chat"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "perm-rt-notify",
+      "lane": "sync",
+      "col": 1,
+      "row": 0,
+      "title": "Xóa cache → Phát thin event → Đồng bộ Socket Rooms",
+      "symbol": "RealtimeService.notifyPermissionChanged",
+      "kind": "realtime",
+      "summary": "Hàm trung tâm gọi SAU KHI commit mọi thay đổi về quyền (gán role, sửa role, xóa staff, hết hạn tạm): 1) xóa cache perm:{id}, 2) phát thin event PERMISSION tới user:{id}, 3) chạy syncRooms(id) để join/leave phòng ngay trên socket đang mở.",
+      "miniIO": { "in": "userIds[]", "out": "del cache + emit + syncRooms" },
+      "codeRef": {
+        "file": "_backend/src/realtime/realtimeService.ts",
+        "startLine": 175,
+        "endLine": 191,
+        "anchor": "public async notifyPermissionChanged("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Socket máy Tuấn đang ở các phòng trước 18:00",
+          "data": { "cache": "perm:2c00...0004 (cũ)", "socketRooms": ["user:2c00...0004", "ws:aa00...000a", "ws:aa00...000a:chat"] }
+        },
+        "steps": [
+          {
+            "title": "Xóa cache perm:{userId} trước khi phát sự kiện",
+            "detail": "Đảm bảo khi máy Tuấn nhận socket và gọi lại /auth/me/permissions sẽ luôn nhận quyền mới nhất, không đọc trúng cache cũ.",
+            "lines": [182, 182],
+            "diff": [{ "op": "remove", "path": "redis['perm:2c00...0004']", "value": "deleted" }]
+          },
+          {
+            "title": "Phát thin event PERMISSION tới phòng user:{id}",
+            "detail": "Không gửi danh sách quyền trong socket payload (thin event) — client tự gọi REST API để lấy nguồn chân lý duy nhất.",
+            "lines": [183, 187],
+            "diff": [{ "op": "add", "path": "socketEmit", "value": "user:2c00...0004 ← { entity: 'permission', action: 'updated' }" }]
+          },
+          {
+            "title": "syncRooms(userId) đá socket ra khỏi phòng không còn quyền",
+            "detail": "Tính lại resolveRooms(): Tuấn mất 'chat.view' → socket.leave('ws:aa00...000a:chat') ngay lập tức để không nghe lén được tin nhắn mới.",
+            "lines": [188, 188],
+            "diff": [{ "op": "remove", "path": "socketRooms", "value": "ws:aa00...000a:chat (left!)" }]
+          }
+        ],
+        "after": {
+          "label": "Socket máy Tuấn sau đồng bộ",
+          "data": { "socketRooms": ["user:2c00...0004", "ws:aa00...000a"] },
+          "sideEffects": ["Đặt trong RealtimeService (không ở PermissionService) để tránh phụ thuộc vòng"]
+        }
+      }
+    },
+    {
+      "id": "perm-cubit",
+      "lane": "mobile",
+      "col": 0,
+      "row": 0,
+      "title": "PermissionCubit: Gom nhịp 500ms & Tải lại quyền",
+      "symbol": "PermissionCubit.refresh",
+      "kind": "bloc",
+      "summary": "Lắng nghe event 'permission' và 'onResync' từ RealtimeClient. Gom nhiều tín hiệu liên tiếp trong 500ms qua RefreshCoalescer, gọi GET /auth/me/permissions (chống race condition bằng _requestId), emit state mới và lưu cache máy.",
+      "miniIO": { "in": "sync(permission)", "out": "PermissionState mới" },
+      "configItems": [
+        { "key": "cached_permissions", "desc": "Key trong FlutterSecureStorage giúp UI hiển thị quyền ngay 0ms lúc mở app (Stale-While-Revalidate)." },
+        { "key": "coalescerWindow", "default": "500ms", "desc": "Gom nhiều sự kiện đổi quyền liên tiếp thành 1 lần gọi API duy nhất." }
+      ],
+      "codeRef": {
+        "file": "lib/core/permission/permission_cubit.dart",
+        "startLine": 54,
+        "endLine": 115,
+        "anchor": ".on(RealtimeEntity.permission)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "PermissionState trên máy Tuấn trước khi tải lại",
+          "data": { "byWorkspace": { "aa00...000a": ["room.view", "room.create", "chat.view"] } }
+        },
+        "steps": [
+          {
+            "title": "Nhận event 'permission' → đưa qua RefreshCoalescer (500ms)",
+            "detail": "Nếu chủ trọ bấm tick/bỏ tick 5 quyền liên tiếp, máy Tuấn chỉ gọi lại API đúng 1 lần.",
+            "lines": [60, 69],
+            "diff": [{ "op": "add", "path": "coalescer", "value": "scheduled 500ms" }]
+          },
+          {
+            "title": "Gọi GET /auth/me/permissions & kiểm tra _requestId",
+            "detail": "Nếu có request mới hơn đã chạy (hoặc user vừa đăng xuất), bỏ qua kết quả cũ để tránh ghi đè ngược.",
+            "lines": [97, 113],
+            "diff": [
+              { "op": "change", "path": "byWorkspace['aa00...000a']", "from": "['room.view','room.create','chat.view']", "to": "['room.view']" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "PermissionState mới đã emit & lưu SecureStorage",
+          "data": { "byWorkspace": { "aa00...000a": ["room.view"] } },
+          "sideEffects": ["Mọi widget bọc PermissionGate tự ẩn nút tạo phòng ngay; BlocListener ở MyApp gọi enforcePermissionChange"]
+        }
+      }
+    },
+    {
+      "id": "perm-guard",
+      "lane": "mobile",
+      "col": 2,
+      "row": 0,
+      "title": "PermissionRouteGuard: Chặn & Tự đẩy khỏi màn hình",
+      "symbol": "permissionRedirect / enforcePermissionChange",
+      "kind": "receiver",
+      "summary": "2 lớp bảo vệ điều hướng trên Flutter: permissionRedirect chặn ngay khi định đi vào route không đủ quyền; enforcePermissionChange kiểm tra màn ĐANG MỞ khi quyền đổi realtime — nếu mất quyền lập tức đẩy về /wrapper + hiện thông báo cảnh báo.",
+      "analogy": "Tuấn đang đứng trong màn hình tạo phòng hay màn chat khu trọ, đúng 18:00 hết quyền tạm → app tự đưa về trang chủ và báo 'Bạn không còn quyền truy cập'.",
+      "miniIO": { "in": "previous vs current", "out": "router.go('/wrapper') + warning" },
+      "codeRef": {
+        "file": "lib/core/permission/permission_route_guard.dart",
+        "startLine": 51,
+        "endLine": 106,
+        "anchor": "void enforcePermissionChange("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Tuấn đang đứng trên màn /room/create",
+          "data": { "matchedLocation": "/room/create", "required": "room.create", "canCreate": false }
+        },
+        "steps": [
+          {
+            "title": "So sánh màn hình đang mở với bộ quyền mới (current)",
+            "detail": "_isRouteAllowed('/room/create', extra, current) trả về false → routeDenied = true.",
+            "lines": [78, 89],
+            "diff": [{ "op": "add", "path": "routeDenied", "value": true }]
+          },
+          {
+            "title": "Đẩy ngay về /wrapper & hiện AppNotification cảnh báo",
+            "detail": "Tách rõ 2 thông báo: bị thu hồi quyền 1 chức năng (errors.forbidden) hoặc bị gỡ khỏi cả workspace (errors.workspaceAccessRevoked).",
+            "lines": [91, 105],
+            "diff": [
+              { "op": "change", "path": "activeRoute", "from": "/room/create", "to": "/wrapper" },
+              { "op": "add", "path": "toast", "value": "AppNotification.showWarning(errors.forbidden)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Người dùng được đưa về màn hợp lệ an toàn",
+          "data": { "route": "/wrapper", "warningShown": true },
+          "sideEffects": ["Đồng thời ActiveWorkspaceCubit tự tải lại danh sách workspace nếu danh sách workspace được phép truy cập vừa thay đổi"]
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-mw-cache",
+      "from": "perm-middleware",
+      "to": "perm-cache",
+      "label": "getWorkspacePermissions()",
+      "kind": "sync",
+      "description": "Middleware gọi PermissionService kiểm tra quyền tại workspaceId (đọc từ cache Redis perm:{userId}).",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe Resolve → PermissionService",
+        "callSite": { "file": "_backend/src/middlewares/permissionMiddleware.ts", "line": 22, "code": "getWorkspacePermissions(req.user!.sub, workspaceIdOf(req))", "anchor": "getWorkspacePermissions(" },
+        "via": "permissionMiddleware.ts:22 → PermissionService.getWorkspacePermissions → getUserPermissions",
+        "target": { "file": "_backend/src/services/permissionService.ts", "line": 41, "symbol": "PermissionService.getUserPermissions", "anchor": "public async getUserPermissions(" },
+        "bindings": [
+          { "arg": "req.user!.sub", "param": "userId", "sample": "\"2c00...0004 (Tuấn)\"" },
+          { "arg": "workspaceIdOf(req)", "param": "workspaceId", "sample": "\"aa00...000a\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-cache-compute",
+      "from": "perm-cache",
+      "to": "perm-compute",
+      "label": "Cache miss → compute()",
+      "kind": "branch",
+      "description": "Khi Redis chưa có key perm:{userId} (hoặc vừa bị invalidate), chạy compute() để gộp quyền từ Postgres.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Direct Call",
+        "callSite": { "file": "_backend/src/services/permissionService.ts", "line": 73, "code": "const computed = await this.compute(userId);", "anchor": "await this.compute(userId)" },
+        "via": "getUserPermissions → computeAndCache → compute(userId)",
+        "target": { "file": "_backend/src/services/permissionService.ts", "line": 79, "symbol": "PermissionService.compute", "anchor": "private async compute(userId: string)" },
+        "bindings": [{ "arg": "userId", "param": "userId", "sample": "\"2c00...0004\"" }]
+      }
+    },
+    {
+      "id": "e-worker-notify",
+      "from": "perm-worker",
+      "to": "perm-rt-notify",
+      "label": "notifyPermissionChanged()",
+      "kind": "async",
+      "description": "BullMQ PermissionWorker kích hoạt đồng bộ quyền khi vai trò tạm bắt đầu hoặc hết hạn.",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "BullMQ Worker → RealtimeService",
+        "callSite": { "file": "_backend/src/queues/permission/permissionWorker.ts", "line": 25, "code": "await this.realtimeService.notifyPermissionChanged([userId], workspaceId);", "anchor": "notifyPermissionChanged(" },
+        "via": "PermissionWorker.handleJob → RealtimeService.notifyPermissionChanged",
+        "target": { "file": "_backend/src/realtime/realtimeService.ts", "line": 175, "symbol": "RealtimeService.notifyPermissionChanged", "anchor": "public async notifyPermissionChanged(" },
+        "bindings": [
+          { "arg": "[userId]", "param": "userIds", "sample": "[\"2c00...0004\"]" },
+          { "arg": "workspaceId", "param": "workspaceId", "sample": "\"aa00...000a\"" }
+        ]
+      }
+    },
+    {
+      "id": "e-notify-invalidate",
+      "from": "perm-rt-notify",
+      "to": "perm-cache",
+      "label": "invalidate([userId])",
+      "kind": "sync",
+      "description": "Xóa sạch cache perm:{userId} trên cả Redis và persist_redis trước khi báo client.",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "Direct DI Call (xóa cache)",
+        "callSite": { "file": "_backend/src/realtime/realtimeService.ts", "line": 182, "code": "await this.permissionService.invalidate(ids);", "anchor": "this.permissionService.invalidate(" },
+        "via": "RealtimeService → PermissionService.invalidate → CacheService.del",
+        "target": { "file": "_backend/src/services/permissionService.ts", "line": 67, "symbol": "PermissionService.invalidate", "anchor": "public async invalidate(" },
+        "bindings": [{ "arg": "ids", "param": "userIds", "sample": "[\"2c00...0004\"]" }]
+      }
+    },
+    {
+      "id": "e-notify-cubit",
+      "from": "perm-rt-notify",
+      "to": "perm-cubit",
+      "label": "sync { entity: 'permission' }",
+      "kind": "parallel",
+      "description": "Phát thin event qua phòng user:{id} để PermissionCubit trên điện thoại tự tải lại bộ quyền mới.",
+      "payload": { "entity": "permission", "action": "updated", "workspaceId": "aa00...000a" },
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io Thin Event → PermissionCubit",
+        "callSite": { "file": "_backend/src/realtime/realtimeService.ts", "line": 183, "code": "this.emit(ids.map(Rooms.user), { entity: RealtimeEntity.PERMISSION, ... });", "anchor": "RealtimeEntity.PERMISSION" },
+        "via": "Room user:2c00...0004 → RealtimeClient.on('permission') → RefreshCoalescer(500ms) → PermissionCubit.refresh()",
+        "target": { "file": "lib/core/permission/permission_cubit.dart", "line": 97, "symbol": "PermissionCubit.refresh", "anchor": "Future<void> refresh()" }
+      }
+    },
+    {
+      "id": "e-cubit-guard",
+      "from": "perm-cubit",
+      "to": "perm-guard",
+      "label": "BlocListener → enforce",
+      "kind": "sync",
+      "description": "Khi PermissionCubit emit state mới, MyApp._onPermissionsChanged gọi enforcePermissionChange để kiểm tra màn hình đang mở.",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BlocListener<PermissionCubit> → Route Guard",
+        "callSite": { "file": "lib/main.dart", "line": 234, "code": "enforcePermissionChange(router: ..., previous: previous, current: current);", "anchor": "enforcePermissionChange(" },
+        "via": "PermissionCubit emit → MyApp._onPermissionsChanged → enforcePermissionChange()",
+        "target": { "file": "lib/core/permission/permission_route_guard.dart", "line": 72, "symbol": "enforcePermissionChange", "anchor": "void enforcePermissionChange(" },
+        "bindings": [
+          { "arg": "previous", "param": "previous", "sample": "có room.create & chat.view" },
+          { "arg": "current", "param": "current", "sample": "chỉ còn room.view" }
+        ]
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "check-and-merge",
+      "title": "Chặn API & Gộp quyền tạm (true + false = true)",
+      "description": "Tuấn gọi API tạo phòng: requirePermission tra cache perm:{userId}; nếu miss thì compute() hợp nhất vai trò chính + vai trò tạm với TTL động sát giờ hết hạn.",
+      "steps": [
+        { "nodeId": "perm-middleware", "note": "Tuấn gọi API tạo phòng → requirePermission('room.create') chặn kiểm tra." },
+        { "nodeId": "perm-cache", "viaEdge": "e-mw-cache", "note": "Tra cache perm:{userId} trên Redis (cache miss → gọi computeAndCache)." },
+        { "nodeId": "perm-compute", "viaEdge": "e-cache-compute", "note": "Gộp vai trò chính + vai trò tạm bằng Set (true + false = true) và kéo TTL sát giờ hết hạn 18:00." }
+      ]
+    },
+    {
+      "id": "revoke-realtime",
+      "title": "Hết hạn vai trò tạm & Đá khỏi màn Realtime",
+      "description": "Đúng 18:00 vai trò tạm của Tuấn hết hạn: BullMQ worker xóa cache, cắt phòng chat socket, báo Flutter tải lại quyền và tự đẩy Tuấn ra khỏi màn hình đang mở.",
+      "steps": [
+        { "nodeId": "perm-worker", "note": "Đúng 18:00, delayed job BullMQ kích hoạt PermissionWorker.handleJob." },
+        { "nodeId": "perm-rt-notify", "viaEdge": "e-worker-notify", "note": "RealtimeService xóa cache perm:{Tuấn}, phát thin event permission và chạy syncRooms() cắt phòng chat." },
+        { "nodeId": "perm-cache", "viaEdge": "e-notify-invalidate", "note": "Cache cũ bị xóa ở cả Redis và bảng persist_redis." },
+        { "nodeId": "perm-cubit", "viaEdge": "e-notify-cubit", "note": "Máy Tuấn nhận event 'permission', gom nhịp 500ms rồi gọi GET /auth/me/permissions." },
+        { "nodeId": "perm-compute", "note": "Server tính lại quyền mới: Tuấn chỉ còn ['room.view'], mất 'room.create' và 'chat.view'." },
+        { "nodeId": "perm-guard", "viaEdge": "e-cubit-guard", "note": "enforcePermissionChange phát hiện Tuấn đang ở màn không còn quyền → đẩy về /wrapper + hiện cảnh báo." }
+      ]
+    }
+  ]
+}

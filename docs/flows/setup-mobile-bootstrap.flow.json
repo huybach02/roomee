@@ -1,0 +1,394 @@
+{
+  "version": "1.0",
+  "id": "setup-mobile-bootstrap",
+  "category": "setup",
+  "title": "Setup Flutter: Khởi động, Auth & Wiring",
+  "subtitle": "Thứ tự khởi tạo i18n, RealtimeClient, ApiClient (AuthInterceptor), Firebase Push, MultiBlocProvider, GoRouter & WrapperScreen",
+  "module": "mobile-setup",
+  "cast": [
+    { "id": "storage", "name": "FlutterSecureStorage", "role": "Lưu access_token, refresh_token, cached_user, app_locale, active_workspace_id", "theme": "accent" },
+    { "id": "network", "name": "ApiClient + RealtimeClient", "role": "HTTP Dio (có AuthInterceptor) + WebSocket dùng chung token & X-Socket-Id", "theme": "server" },
+    { "id": "blocs", "name": "Global BLoCs / Cubits", "role": "AuthBloc, PermissionCubit, ActiveWorkspaceCubit, BadgeCubits", "theme": "sender" },
+    { "id": "router", "name": "GoRouter + WrapperScreen", "role": "Điều phối tự động theo role & hasContract + kiểm soát quyền theo route", "theme": "receiver" }
+  ],
+  "lanes": [
+    { "id": "boot", "title": "1. Entrypoint", "subtitle": "lib/main.dart::main()", "theme": "accent" },
+    { "id": "services", "title": "2. Hạ tầng Mạng & Push", "subtitle": "ApiClient · Socket · FCM", "theme": "server" },
+    { "id": "app-shell", "title": "3. MyApp & Wiring", "subtitle": "MultiBlocProvider · Listeners", "theme": "sender" },
+    { "id": "routing", "title": "4. Điều hướng", "subtitle": "GoRouter & WrapperScreen", "theme": "receiver" }
+  ],
+  "nodes": [
+    {
+      "id": "fl-main",
+      "lane": "boot",
+      "col": 1,
+      "row": 0,
+      "title": "Khởi tạo Binding, i18n & AuthCheck",
+      "symbol": "main",
+      "kind": "config",
+      "summary": "Nạp trước bộ từ điển vi/en vào RAM (AppLocalizations.preload), đọc ngôn ngữ đã lưu trong SecureStorage, rồi khởi tạo AuthBloc kèm AuthCheckEvent ngay lập tức theo chiến lược Stale-While-Revalidate.",
+      "analogy": "Bật điện thoại lên là mở ngay sổ ngôn ngữ và kiểm tra thẻ đăng nhập trong ví để vẽ giao diện tức thì (0ms) không cần chờ mạng.",
+      "miniIO": { "in": "SecureStorage", "out": "initialLocale + authBloc" },
+      "configItems": [
+        { "key": "app_locale", "default": "'vi'", "desc": "Key trong FlutterSecureStorage lưu ngôn ngữ 'vi' hoặc 'en'." },
+        { "key": "AppLocalizations.preload()", "required": true, "desc": "Bắt buộc chạy trước runApp() để hàm t('key') toàn cục hoạt động ở mọi Bloc/Repo không cần BuildContext." }
+      ],
+      "codeRef": {
+        "file": "lib/main.dart",
+        "startLine": 32,
+        "endLine": 55,
+        "anchor": "await AppLocalizations.preload();"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "App vừa mở",
+          "data": { "locale": "unloaded", "authState": "AuthInitial" }
+        },
+        "steps": [
+          {
+            "title": "Preload JSON i18n & khôi phục locale đã lưu",
+            "detail": "Đọc 'app_locale' từ FlutterSecureStorage; nếu không có thì dùng mặc định tiếng Việt ('vi').",
+            "lines": [33, 41],
+            "diff": [
+              { "op": "add", "path": "i18nCache", "value": "vi.json + en.json loaded" },
+              { "op": "add", "path": "initialLocale", "value": "Locale('vi')" }
+            ]
+          },
+          {
+            "title": "Tạo AuthBloc + kích hoạt AuthCheckEvent() & dựng RealtimeClient",
+            "detail": "Gắn hook onSessionRevoked và onAuthError từ Socket quay ngược về AuthBloc để tự làm mới phiên hoặc đăng xuất khi server cắt kết nối.",
+            "lines": [43, 54],
+            "diff": [
+              { "op": "add", "path": "authBloc", "value": "dispatched AuthCheckEvent()" },
+              { "op": "add", "path": "realtimeClient", "value": "hooked to authBloc" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Sẵn sàng cấu hình ApiClient & PushService",
+          "data": { "initialLocale": "vi", "authBloc": "checking cached_user + /auth/me", "realtimeClient": "created (disconnected)" },
+          "sideEffects": ["Chưa kết nối Socket ngay — chỉ connect() sau khi AuthBloc emit Authenticated"]
+        }
+      }
+    },
+    {
+      "id": "fl-api-client",
+      "lane": "services",
+      "col": 0,
+      "row": 0,
+      "title": "ApiClient Singleton & Chuỗi Dio Interceptors",
+      "symbol": "ApiClient._internal",
+      "kind": "api",
+      "summary": "Cấu hình 1 Dio duy nhất với timeout 15s và 3 interceptor theo đúng thứ tự: AuthInterceptor (refresh token ngầm + hàng đợi FIFO), X-Socket-Id header (chống phản hồi socket thừa), và LoggingInterceptor.",
+      "miniIO": { "in": "hooks + getSocketId", "out": "Configured Dio" },
+      "configItems": [
+        { "key": "apiBaseUrl", "default": "constanst.dart", "desc": "URL gốc của Roomee Backend API." },
+        { "key": "connect/receive/sendTimeout", "default": "15s", "desc": "Ngưỡng timeout chuẩn cho mọi HTTP request." },
+        { "key": "X-Socket-Id", "default": "realtimeClient.socketId", "desc": "Gắn tự động lên mọi request để backend .except(socketId) tránh bắn ngược socket cho chính máy vừa gửi." }
+      ],
+      "codeRef": {
+        "file": "lib/core/network/api_client.dart",
+        "startLine": 12,
+        "endLine": 63,
+        "anchor": "AuthInterceptor("
+      },
+      "dataFlow": {
+        "before": { "label": "Chưa cấu hình Singleton", "data": { "ApiClient._instance": null } },
+        "steps": [
+          {
+            "title": "Gắn AuthInterceptor với 3 hook toàn cục",
+            "detail": "401 không refresh được → AuthLogoutEvent; 403 → làm mới quyền (permissionCubit.refresh); mất mạng → hiện NoInternetScreen mà không đăng xuất.",
+            "lines": [36, 46],
+            "diff": [
+              { "op": "add", "path": "interceptors[0]", "value": "AuthInterceptor (Lock + FIFO retry queue)" }
+            ]
+          },
+          {
+            "title": "Gắn interceptor chèn X-Socket-Id & LoggingInterceptor",
+            "detail": "Mỗi HTTP request tự mang socketId mới nhất của RealtimeClient.",
+            "lines": [47, 59],
+            "diff": [
+              { "op": "add", "path": "interceptors[1]", "value": "X-Socket-Id injector" },
+              { "op": "add", "path": "interceptors[2]", "value": "LoggingInterceptor" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "ApiClient.instance sẵn sàng cho mọi Repository",
+          "data": { "singleton": "ready", "interceptors": ["AuthInterceptor", "X-Socket-Id", "LoggingInterceptor"] },
+          "sideEffects": ["Lưu ý thứ tự trong main(): PermissionCubit phải tạo SAU ApiClient để dùng đúng client đã cấu hình"]
+        }
+      }
+    },
+    {
+      "id": "fl-push-init",
+      "lane": "services",
+      "col": 2,
+      "row": 0,
+      "title": "Khởi tạo Firebase & PushService",
+      "symbol": "main (Firebase.initializeApp)",
+      "kind": "queue",
+      "summary": "Khởi tạo Firebase Core và PushService (truyền callback ConversationScreen.isShowing để không hiện banner đè khi đang mở đúng màn chat đó). Nếu nền tảng chưa cấu hình Firebase (web/desktop) thì bỏ qua an toàn.",
+      "miniIO": { "in": "DefaultFirebaseOptions", "out": "pushService?" },
+      "codeRef": {
+        "file": "lib/main.dart",
+        "startLine": 74,
+        "endLine": 90,
+        "anchor": "Firebase.initializeApp("
+      },
+      "dataFlow": {
+        "before": { "label": "Chưa bật FCM", "data": { "pushService": null } },
+        "steps": [
+          {
+            "title": "Khởi tạo Firebase & Local Notifications channel",
+            "detail": "Gọi service.init() thiết lập Android channel roomee_default và lắng nghe khi người dùng chạm thông báo.",
+            "lines": [76, 84],
+            "diff": [{ "op": "change", "path": "pushService", "from": null, "to": "PushService (initialized)" }]
+          }
+        ],
+        "after": {
+          "label": "PushService sẵn sàng đăng ký token khi user đăng nhập",
+          "data": { "pushService": "ready (or null on unsupported OS)" },
+          "sideEffects": ["Không làm crash app nếu chạy trên desktop/web hoặc thiếu cấu hình Firebase"]
+        }
+      }
+    },
+    {
+      "id": "fl-myapp-wiring",
+      "lane": "app-shell",
+      "col": 1,
+      "row": 0,
+      "title": "MyApp: Global Providers, Listeners & Lifecycle",
+      "symbol": "_MyAppState.build / didChangeAppLifecycleState",
+      "kind": "bloc",
+      "summary": "Cung cấp 9 Bloc/Cubit toàn cục + IRealtimeClient qua RepositoryProvider. Tự nối/ngắt Socket + tải/xóa quyền & badge mỗi khi đăng nhập/đăng xuất, và tự làm mới dữ liệu khi quay lại từ Background.",
+      "miniIO": { "in": "AuthState + Lifecycle", "out": "Socket + Cubits synced" },
+      "codeRef": {
+        "file": "lib/main.dart",
+        "startLine": 244,
+        "endLine": 318,
+        "anchor": "RepositoryProvider<IRealtimeClient>.value"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Trạng thái trước khi Authenticated",
+          "data": { "socketConnected": false, "permissionsLoaded": false, "chatBadge": 0 }
+        },
+        "steps": [
+          {
+            "title": "Expose IRealtimeClient & 9 global BLoC/Cubit",
+            "detail": "Các màn hình con tạo Bloc cục bộ (vd. StaffRoleBloc, ConversationBloc) lấy socket qua realtimeClientOf(context).",
+            "lines": [246, 281],
+            "diff": [{ "op": "add", "path": "providers", "value": "IRealtimeClient + 9 Global BLoCs/Cubits" }]
+          },
+          {
+            "title": "AuthBloc chuyển sang Authenticated → kích hoạt đồng loạt",
+            "detail": "Kết nối Socket, tải quyền, tải số đỏ thông báo & chat, đăng ký FCM token kèm locale hiện tại; khi Unauthenticated thì dọn sạch tất cả.",
+            "lines": [283, 315],
+            "diff": [
+              { "op": "change", "path": "socketConnected", "from": false, "to": true },
+              { "op": "change", "path": "permissionsLoaded", "from": false, "to": true },
+              { "op": "add", "path": "fcmRegistered", "value": true }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Toàn bộ hạ tầng mobile đã đồng bộ theo user",
+          "data": { "socketConnected": true, "permissionsLoaded": true, "badgesLoaded": true, "fcmRegistered": true },
+          "sideEffects": ["Khi chuyển app từ Background lên Foreground, didChangeAppLifecycleState tự kích hoạt AuthCheckEvent + refresh quyền/badge + nối lại socket"]
+        }
+      }
+    },
+    {
+      "id": "fl-router",
+      "lane": "routing",
+      "col": 0,
+      "row": 0,
+      "title": "GoRouter & Permission Route Guard",
+      "symbol": "createAppRouter",
+      "kind": "controller",
+      "summary": "Khai báo tập trung toàn bộ đường dẫn trong AppRoutes với điểm vào mặc định là AppRoutes.wrapper và redirect toàn cục qua permissionRedirect để chặn truy cập route không có quyền.",
+      "miniIO": { "in": "initialLocation: /wrapper", "out": "GoRouter" },
+      "configItems": [
+        { "key": "initialLocation", "default": "AppRoutes.wrapper ('/wrapper')", "desc": "Mọi lần mở app hoặc Hot Restart đều đi qua WrapperScreen để tự điều phối đúng màn hình." },
+        { "key": "redirect", "default": "permissionRedirect", "desc": "Chốt chặn quyền tự động ở tầng router (kết hợp enforcePermissionChange khi quyền đổi realtime)." }
+      ],
+      "codeRef": {
+        "file": "lib/core/router/app_router.dart",
+        "startLine": 100,
+        "endLine": 120,
+        "anchor": "GoRouter createAppRouter("
+      },
+      "dataFlow": {
+        "before": { "label": "App bắt đầu điều hướng", "data": { "initialLocation": "/wrapper" } },
+        "steps": [
+          {
+            "title": "Mở GoRouter tại /wrapper với permissionRedirect",
+            "detail": "Tất cả route nghiệp vụ đều lấy socket realtime qua helper realtimeClientOf(context).",
+            "lines": [110, 120],
+            "diff": [{ "op": "add", "path": "activeRoute", "value": "/wrapper (WrapperScreen)" }]
+          }
+        ],
+        "after": {
+          "label": "Router mở WrapperScreen",
+          "data": { "route": "/wrapper", "guard": "permissionRedirect" },
+          "sideEffects": ["Quyền bị thu hồi realtime sẽ tự đẩy user ra khỏi màn không còn quyền"]
+        }
+      }
+    },
+    {
+      "id": "fl-wrapper",
+      "lane": "routing",
+      "col": 2,
+      "row": 0,
+      "title": "WrapperScreen: Tự điều phối theo Role & Hợp đồng",
+      "symbol": "_WrapperScreenState._redirect",
+      "kind": "decision",
+      "summary": "Nghe AuthBloc: chưa đăng nhập → WelcomeScreen; Landlord/Staff → nạp ActiveWorkspaceCubit rồi vào LandlordScreen; Tenant có hợp đồng → TenantScreen; Tenant chưa có hợp đồng → HomeScreen.",
+      "miniIO": { "in": "AuthState", "out": "Welcome / Home / Tenant / Landlord" },
+      "codeRef": {
+        "file": "lib/core/screens/wrapper_screen.dart",
+        "startLine": 35,
+        "endLine": 86,
+        "anchor": "Future<void> _redirect(AuthState state)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "AuthState từ cached_user (0ms) hoặc /auth/me",
+          "data": { "state": "Authenticated", "user": { "role": "landlord", "hasContract": false } }
+        },
+        "steps": [
+          {
+            "title": "Rẽ nhánh theo trạng thái đăng nhập & vai trò",
+            "detail": "Unauthenticated → '/'. Tenant + hasContract → '/tenant'. Tenant chưa hợp đồng → '/home'. Landlord/Staff → gọi _redirectToLandlord().",
+            "lines": [38, 60],
+            "diff": [{ "op": "add", "path": "branch", "value": "landlord/staff → _redirectToLandlord()" }]
+          },
+          {
+            "title": "Nạp danh sách Workspace trước khi mở LandlordScreen",
+            "detail": "Nếu đã có activeWorkspace thì mở thẳng tab Quản lý trọ (index 2), chưa có thì mở tab Trang chủ (index 0).",
+            "lines": [62, 86],
+            "diff": [
+              { "op": "add", "path": "targetRoute", "value": "/landlord (extra: tabIndex 2 hoặc 0)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Người dùng vào đúng màn hình làm việc",
+          "data": { "navigatedTo": "/landlord | /tenant | /home | /" },
+          "sideEffects": ["Nếu /auth/me trả về role hoặc hasContract mới thay đổi, Wrapper tự điều hướng lại mượt mà"]
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-main-api",
+      "from": "fl-main",
+      "to": "fl-api-client",
+      "label": "1. ApiClient(...)",
+      "kind": "sync",
+      "description": "Khởi tạo singleton ApiClient kèm các callback kết nối với AuthBloc, PermissionCubit và RealtimeClient.",
+      "ref": {
+        "mechanism": "callback",
+        "mechanismLabel": "Singleton Factory + Wiring Callbacks",
+        "callSite": { "file": "lib/main.dart", "line": 58, "code": "ApiClient(onUnauthorized: ..., onForbidden: ..., getSocketId: ...);", "anchor": "ApiClient(" },
+        "via": "main.dart:58 → ApiClient factory → ApiClient._internal",
+        "target": { "file": "lib/core/network/api_client.dart", "line": 12, "symbol": "ApiClient._internal", "anchor": "ApiClient._internal({" },
+        "bindings": [
+          { "arg": "() => authBloc.add(AuthLogoutEvent())", "param": "onUnauthorized", "sample": "logout khi 401 refresh fail" },
+          { "arg": "() => realtimeClient.socketId", "param": "getSocketId", "sample": "chèn header X-Socket-Id" }
+        ]
+      }
+    },
+    {
+      "id": "e-main-push",
+      "from": "fl-main",
+      "to": "fl-push-init",
+      "label": "2. Firebase + Push",
+      "kind": "parallel",
+      "description": "Khởi tạo Firebase và PushService trước khi gọi runApp().",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Async Init (có try/catch an toàn)",
+        "callSite": { "file": "lib/main.dart", "line": 76, "code": "await Firebase.initializeApp(options: ...);", "anchor": "Firebase.initializeApp(" },
+        "via": "main.dart:76 → PushService.init()",
+        "target": { "file": "lib/main.dart", "line": 79, "symbol": "PushService", "anchor": "final service = PushService(" }
+      }
+    },
+    {
+      "id": "e-main-myapp",
+      "from": "fl-main",
+      "to": "fl-myapp-wiring",
+      "label": "3. runApp(MyApp)",
+      "kind": "sync",
+      "description": "Truyền toàn bộ dịch vụ đã khởi tạo (locale, authBloc, permissionCubit, realtimeClient, pushService) vào cây Widget MyApp.",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "Constructor Injection vào Root Widget",
+        "callSite": { "file": "lib/main.dart", "line": 91, "code": "runApp(MyApp(initialLocale: ..., authBloc: ..., realtimeClient: ...));", "anchor": "runApp(" },
+        "via": "main.dart:91 → MyApp → _MyAppState.build()",
+        "target": { "file": "lib/main.dart", "line": 249, "symbol": "_MyAppState.build", "anchor": "Widget build(BuildContext context)" },
+        "bindings": [
+          { "arg": "realtimeClient", "param": "RepositoryProvider<IRealtimeClient>", "sample": "dùng chung cho mọi route" },
+          { "arg": "authBloc", "param": "BlocProvider.value(_authBloc)", "sample": "đã dispatch AuthCheckEvent" }
+        ]
+      }
+    },
+    {
+      "id": "e-myapp-router",
+      "from": "fl-myapp-wiring",
+      "to": "fl-router",
+      "label": "routerConfig: appRouter",
+      "kind": "sync",
+      "description": "MaterialApp.router gắn appRouter (tạo bởi createAppRouter) bắt đầu tại /wrapper.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "MaterialApp.router Configuration",
+        "callSite": { "file": "lib/main.dart", "line": 339, "code": "routerConfig: widget.router ?? appRouter,", "anchor": "routerConfig:" },
+        "via": "MaterialApp.router → createAppRouter(initialLocation: AppRoutes.wrapper)",
+        "target": { "file": "lib/core/router/app_router.dart", "line": 110, "symbol": "createAppRouter", "anchor": "GoRouter createAppRouter(" }
+      }
+    },
+    {
+      "id": "e-router-wrapper",
+      "from": "fl-router",
+      "to": "fl-wrapper",
+      "label": "initialLocation: /wrapper",
+      "kind": "sync",
+      "description": "GoRouter dựng WrapperScreen làm màn hình khởi điểm để đọc AuthState và điều phối sang đúng màn hình.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "GoRoute Dispatcher",
+        "callSite": { "file": "lib/core/router/app_router.dart", "line": 116, "code": "initialLocation: initialLocation, // AppRoutes.wrapper", "anchor": "initialLocation: initialLocation" },
+        "via": "GoRouter('/wrapper') → WrapperScreen → _WrapperScreenState._redirect()",
+        "target": { "file": "lib/core/screens/wrapper_screen.dart", "line": 35, "symbol": "_WrapperScreenState._redirect", "anchor": "Future<void> _redirect(AuthState state)" }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "cold-start",
+      "title": "Mở app (Cold Start & Điều phối)",
+      "description": "Trình tự đầy đủ từ lúc chạm icon app trên điện thoại tới khi hiện đúng màn hình Welcome / Home / Tenant / Landlord.",
+      "steps": [
+        { "nodeId": "fl-main", "note": "Preload i18n JSON, đọc app_locale và khởi tạo AuthBloc(AuthCheckEvent)." },
+        { "nodeId": "fl-api-client", "viaEdge": "e-main-api", "note": "Cấu hình ApiClient singleton với AuthInterceptor (FIFO retry) & X-Socket-Id." },
+        { "nodeId": "fl-push-init", "viaEdge": "e-main-push", "note": "Khởi tạo Firebase & PushService (bỏ qua an toàn nếu nền tảng chưa hỗ trợ)." },
+        { "nodeId": "fl-myapp-wiring", "viaEdge": "e-main-myapp", "note": "MyApp cung cấp 9 global BLoC/Cubit và lắng nghe AuthBloc để bật Socket/Quyền/Badge." },
+        { "nodeId": "fl-router", "viaEdge": "e-myapp-router", "note": "MaterialApp.router khởi động GoRouter tại /wrapper kèm permissionRedirect." },
+        { "nodeId": "fl-wrapper", "viaEdge": "e-router-wrapper", "note": "WrapperScreen kiểm tra role & hasContract để nhảy đúng vào Landlord / Tenant / Home / Welcome." }
+      ]
+    },
+    {
+      "id": "resume-refresh",
+      "title": "Quay lại từ Background & 401 Refresh",
+      "description": "Khi người dùng mở lại app từ nền hoặc gặp 401/403 từ API, các hook đã wire trong main.dart tự động làm mới dữ liệu.",
+      "steps": [
+        { "nodeId": "fl-myapp-wiring", "note": "didChangeAppLifecycleState(resumed) tự bắn AuthCheckEvent, refresh quyền/badge và nối lại Socket." },
+        { "nodeId": "fl-api-client", "note": "Nếu Access Token đã hết hạn (401), AuthInterceptor khóa hàng đợi FIFO, refresh ngầm 1 lần rồi replay toàn bộ request." },
+        { "nodeId": "fl-wrapper", "note": "Nếu phiên bị thu hồi hoặc role/hasContract đổi, AuthBloc phát state mới để app tự chuyển đúng màn hình." }
+      ]
+    }
+  ]
+}

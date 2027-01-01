@@ -1,0 +1,566 @@
+{
+  "version": "1.0",
+  "id": "setup-backend-bootstrap",
+  "category": "setup",
+  "title": "Setup Backend: Khởi động & Tắt an toàn",
+  "subtitle": "Thứ tự khởi tạo Postgres, Redis, Express Middlewares, DI Routes, Socket.io, BullMQ Workers, Cron & Graceful Shutdown",
+  "module": "backend-setup",
+  "cast": [
+    { "id": "env", "name": ".env & Config", "role": "Biến môi trường DATABASE_URL, REDIS_URL, PORT, TRUST_PROXY", "theme": "accent" },
+    { "id": "infra", "name": "Postgres + Redis", "role": "Hai hạ tầng bắt buộc phải kết nối trước khi mở HTTP", "theme": "infra" },
+    { "id": "express", "name": "Express + tsyringe", "role": "Web server, chuỗi middleware & DI routes", "theme": "server" },
+    { "id": "async", "name": "Socket.io + BullMQ + Cron", "role": "Realtime, hàng đợi nền & dọn rác định kỳ", "theme": "receiver" }
+  ],
+  "lanes": [
+    { "id": "entry", "title": "1. Điểm vào", "subtitle": "src/index.ts", "theme": "accent" },
+    { "id": "storage", "title": "2. Kết nối Hạ tầng", "subtitle": "TypeORM & ioredis", "theme": "infra" },
+    { "id": "http", "title": "3. Express App & DI", "subtitle": "Middlewares · Routes · Errors", "theme": "server" },
+    { "id": "runtime", "title": "4. Dịch vụ chạy nền", "subtitle": "Socket.io · BullMQ · Cron", "theme": "receiver" }
+  ],
+  "nodes": [
+    {
+      "id": "be-bootstrap",
+      "lane": "entry",
+      "col": 1,
+      "row": 0,
+      "title": "Bootstrap Entrypoint",
+      "symbol": "bootstrap",
+      "kind": "config",
+      "summary": "Nạp reflect-metadata (bắt buộc cho tsyringe DI) và dotenv/config, sau đó kết nối Postgres → Redis → Cron → dựng Express App theo đúng thứ tự. Nếu bất kỳ bước nào lỗi thì thoát process(1).",
+      "analogy": "Checklist nổ máy: bật nguồn điện (DI + .env) → kiểm tra bình xăng (Postgres + Redis) → rồi mới mở cửa đón khách (listen).",
+      "miniIO": { "in": "process.env", "out": "Running Server" },
+      "configItems": [
+        { "key": "PORT", "default": "DEFAULT_PORT (5000)", "desc": "Cổng lắng nghe HTTP & Socket.io của backend." },
+        { "key": "reflect-metadata", "required": true, "desc": "Phải import ở dòng 1 trước mọi module để decorator @injectable() / @singleton() của tsyringe hoạt động." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/index.ts",
+        "startLine": 1,
+        "endLine": 31,
+        "anchor": "async function bootstrap()"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Trạng thái tiến trình vừa khởi động",
+          "data": { "dbInitialized": false, "redisStatus": "wait", "httpListening": false }
+        },
+        "steps": [
+          {
+            "title": "Khởi tạo Postgres trước tiên",
+            "detail": "await AppDataSource.initialize() — không kết nối được DB thì fail-fast ngay lập tức.",
+            "lines": [13, 15],
+            "diff": [{ "op": "change", "path": "dbInitialized", "from": false, "to": true }]
+          },
+          {
+            "title": "Kết nối Redis tường minh (lazyConnect)",
+            "detail": "Redis cấu hình lazyConnect: true nên chỉ thực sự nối mạng khi gọi connectRedis().",
+            "lines": [17, 19],
+            "diff": [{ "op": "change", "path": "redisStatus", "from": "wait", "to": "ready" }]
+          },
+          {
+            "title": "Bật Cron & dựng App + listen()",
+            "detail": "Kích hoạt cron dọn cache/ảnh/thông báo, tạo App(PORT) đăng ký toàn bộ middleware/route rồi gọi listen().",
+            "lines": [21, 24],
+            "diff": [{ "op": "change", "path": "httpListening", "from": false, "to": true }]
+          }
+        ],
+        "after": {
+          "label": "Server sẵn sàng nhận traffic",
+          "data": { "dbInitialized": true, "redisStatus": "ready", "cronActive": true, "httpListening": true },
+          "sideEffects": ["Nếu lỗi ở bất kỳ bước nào → process.exit(1)"]
+        }
+      }
+    },
+    {
+      "id": "be-db",
+      "lane": "storage",
+      "col": 0,
+      "row": 0,
+      "title": "TypeORM DataSource (Postgres)",
+      "symbol": "AppDataSource",
+      "kind": "db",
+      "summary": "Cấu hình kết nối PostgreSQL với synchronize: false (bắt buộc dùng migration), tự quét entities/migrations và gắn AuditSubscriber để tự điền createdBy/updatedBy.",
+      "miniIO": { "in": "DATABASE_URL", "out": "TypeORM Pool" },
+      "configItems": [
+        { "key": "DATABASE_URL", "required": true, "desc": "Chuỗi kết nối PostgreSQL (postgres://user:pass@host:port/db)." },
+        { "key": "synchronize", "default": "false", "desc": "Khóa cứng false để tránh TypeORM tự sửa/xóa cột ngoài ý muốn trên DB thật." },
+        { "key": "NODE_ENV", "default": "development", "desc": "Chỉ log SQL error khi đang ở development." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/config/data-source.ts",
+        "startLine": 45,
+        "endLine": 54,
+        "anchor": "export const AppDataSource"
+      },
+      "dataFlow": {
+        "before": { "label": "Cấu hình khởi tạo", "data": { "type": "postgres", "synchronize": false } },
+        "steps": [
+          {
+            "title": "Nạp toàn bộ Entities, Migrations & AuditSubscriber",
+            "detail": "CustomDataSource sắp xếp lại thứ tự cột (PK lên đầu, các cột audit xuống cuối) và gắn AuditSubscriber tự ghi vết người tạo/sửa.",
+            "lines": [45, 54],
+            "diff": [
+              { "op": "add", "path": "subscribers", "value": ["AuditSubscriber"] },
+              { "op": "add", "path": "isInitialized", "value": true }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Kết nối Postgres sẵn sàng",
+          "data": { "isInitialized": true, "synchronize": false, "subscribers": ["AuditSubscriber"] },
+          "sideEffects": ["Mọi Custom Repository dùng AppDataSource.manager đều hoạt động"]
+        }
+      }
+    },
+    {
+      "id": "be-redis",
+      "lane": "storage",
+      "col": 2,
+      "row": 0,
+      "title": "Redis Client & BullMQ Connection",
+      "symbol": "redis / connectRedis",
+      "kind": "config",
+      "summary": "Tạo 1 kết nối Redis chính (lazyConnect: true) cho CacheService/Blacklist và hàm factory createRedisConnection() với maxRetriesPerRequest: null riêng cho BullMQ.",
+      "miniIO": { "in": "REDIS_URL", "out": "ioredis ready" },
+      "configItems": [
+        { "key": "REDIS_URL", "required": true, "desc": "Nếu thiếu biến này, module lập tức ném Error khi import." },
+        { "key": "lazyConnect", "default": "true", "desc": "Không tự nối lúc import file (giúp chạy CLI/test không cần Redis), chỉ nối khi gọi connectRedis()." },
+        { "key": "maxRetriesPerRequest", "default": "null (BullMQ)", "desc": "Yêu cầu bắt buộc của BullMQ Worker để kết nối blocking không bị ngắt sau 20 lần retry." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/config/redis.ts",
+        "startLine": 1,
+        "endLine": 47,
+        "anchor": "export async function connectRedis()"
+      },
+      "dataFlow": {
+        "before": { "label": "Trạng thái khi import", "data": { "redis.status": "wait" } },
+        "steps": [
+          {
+            "title": "Kiểm tra REDIS_URL & khởi tạo client lười",
+            "detail": "Tạo instance redis ở trạng thái wait, lắng nghe sự kiện error để không làm crash tiến trình nếu Redis chập chờn.",
+            "lines": [4, 16],
+            "diff": [{ "op": "add", "path": "redis.lazyConnect", "value": true }]
+          },
+          {
+            "title": "Nối mạng thực sự qua connectRedis()",
+            "detail": "Gọi redis.connect() khi bootstrap chạy.",
+            "lines": [35, 38],
+            "diff": [{ "op": "change", "path": "redis.status", "from": "wait", "to": "ready" }]
+          }
+        ],
+        "after": {
+          "label": "Redis sẵn sàng phục vụ Cache & Queue",
+          "data": { "redis.status": "ready", "bullmqFactory": "createRedisConnection()" },
+          "sideEffects": ["CacheService có thể đọc/ghi + fallback sang bảng persist_redis nếu Redis sập"]
+        }
+      }
+    },
+    {
+      "id": "be-middlewares",
+      "lane": "http",
+      "col": 0,
+      "row": 0,
+      "title": "Chuỗi Express Middlewares & Proxy",
+      "symbol": "App.configureTrustProxy / initializeMiddlewares",
+      "kind": "middleware",
+      "summary": "Cấu hình trust proxy để đọc đúng req.ip sau Nginx/Cloudflare, sau đó gắn đúng thứ tự: cors → json/urlencoded → requestContextMiddleware (X-Socket-Id) → i18nMiddleware (AsyncLocalStorage).",
+      "miniIO": { "in": "Express App", "out": "Middleware pipeline" },
+      "configItems": [
+        { "key": "TRUST_PROXY", "default": "1", "desc": "Số hop proxy tin cậy (hoặc true/false). Cần thiết để express-rate-limit và account lockout nhận đúng IP thật." },
+        { "key": "NODE_ENV", "default": "development", "desc": "Khác 'production' sẽ bật request logger in method + URL ra console." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/app.ts",
+        "startLine": 39,
+        "endLine": 73,
+        "anchor": "private initializeMiddlewares()"
+      },
+      "dataFlow": {
+        "before": { "label": "Express trống", "data": { "middlewares": [] } },
+        "steps": [
+          {
+            "title": "Thiết lập trust proxy",
+            "detail": "Mặc định tin cậy 1 lớp reverse proxy để req.ip phản ánh đúng IP client.",
+            "lines": [39, 55],
+            "diff": [{ "op": "add", "path": "app.trustProxy", "value": 1 }]
+          },
+          {
+            "title": "Gắn RequestContext & i18n vào AsyncLocalStorage",
+            "detail": "Mọi service phía sau có thể gọi t('key') và đọc X-Socket-Id mà không cần truyền req xuống từng hàm.",
+            "lines": [58, 63],
+            "diff": [
+              { "op": "add", "path": "pipeline", "value": ["cors", "json", "urlencoded", "requestContext", "i18n"] }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Pipeline xử lý mọi HTTP request",
+          "data": { "trustProxy": 1, "pipeline": ["cors", "json", "urlencoded", "requestContext", "i18n"] },
+          "sideEffects": ["Mọi request đều có req.ip chuẩn, locale tiếng Việt/Anh và ngữ cảnh X-Socket-Id"]
+        }
+      }
+    },
+    {
+      "id": "be-routes",
+      "lane": "http",
+      "col": 1,
+      "row": 0,
+      "title": "Đăng ký 7 Module Routes qua tsyringe DI",
+      "symbol": "Routes.register",
+      "kind": "controller",
+      "summary": "Resolve class Routes từ container tsyringe (tự inject toàn bộ cây Routes → Controller → Service → Repository) rồi mount dưới /api/v1, tiếp theo là 404 và Global Error Handler.",
+      "miniIO": { "in": "API_PREFIX (/api/v1)", "out": "7 sub-routers" },
+      "configItems": [
+        { "key": "API_PREFIX", "default": "/api/v1", "desc": "Tiền tố chung cho mọi API nghiệp vụ (định nghĩa ở src/utils/constanst.ts)." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/routes.ts",
+        "startLine": 12,
+        "endLine": 36,
+        "anchor": "public register(app: Application)"
+      },
+      "dataFlow": {
+        "before": { "label": "App mới có / và /api/health", "data": { "mountedModules": [] } },
+        "steps": [
+          {
+            "title": "tsyringe tự khởi tạo toàn bộ cây DI của 7 module",
+            "detail": "Một lệnh container.resolve(Routes) tự động tiêm Auth, General, Amenity, Workspace, Notification, HomeListing và Chat.",
+            "lines": [13, 22],
+            "diff": [{ "op": "add", "path": "diTree", "value": "7 module routes + controllers + services + repos" }]
+          },
+          {
+            "title": "Mount từng router vào /api/v1/*",
+            "detail": "Gắn /auth, /general, /amenities, /workspaces, /notifications, /listings, /chat.",
+            "lines": [24, 35],
+            "diff": [
+              { "op": "add", "path": "routes", "value": ["/auth", "/general", "/amenities", "/workspaces", "/notifications", "/listings", "/chat"] }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Toàn bộ API sẵn sàng kèm Error Handler chuẩn",
+          "data": { "prefix": "/api/v1", "modules": 7, "errorHandler": "AppError -> status | Unknown -> 500 (ẩn SQL)" },
+          "sideEffects": ["Lỗi hệ thống không bao giờ lộ stack trace hay SQL ra client"]
+        }
+      }
+    },
+    {
+      "id": "be-listen-shutdown",
+      "lane": "http",
+      "col": 2,
+      "row": 0,
+      "title": "Mở cổng HTTP & Đăng ký Graceful Shutdown",
+      "symbol": "App.listen",
+      "kind": "service",
+      "summary": "Khởi động 5 BullMQ Workers, mở HTTP server, gắn Socket.io vào cùng HTTP server đó, và đăng ký handler SIGINT/SIGTERM để tắt sạch theo thứ tự ngược lại.",
+      "miniIO": { "in": "PORT", "out": "HTTP + WS + Shutdown hook" },
+      "codeRef": {
+        "file": "_backend/src/app.ts",
+        "startLine": 135,
+        "endLine": 177,
+        "anchor": "public listen(): void"
+      },
+      "dataFlow": {
+        "before": { "label": "App đã cấu hình xong nhưng chưa mở cổng", "data": { "listening": false } },
+        "steps": [
+          {
+            "title": "Khởi chạy Workers + app.listen + initSocketServer",
+            "detail": "Express và Socket.io chia sẻ chung 1 cổng HTTP.",
+            "lines": [137, 145],
+            "diff": [
+              { "op": "add", "path": "workers", "value": "5 BullMQ workers started" },
+              { "op": "add", "path": "socketServer", "value": "attached to HTTP server" }
+            ]
+          },
+          {
+            "title": "Khi nhận SIGINT / SIGTERM: dọn dẹp theo thứ tự an toàn",
+            "detail": "Dừng Cron → dừng Workers → đóng Queues → đóng Socket.io → đóng Postgres → đóng Redis → đóng HTTP server.",
+            "lines": [148, 176],
+            "diff": [
+              { "op": "add", "path": "shutdownOrder", "value": "Cron → Workers → Queues → Socket → Postgres → Redis → HTTP" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Toàn hệ thống Backend online",
+          "data": { "http": "listening", "socket": "attached", "gracefulShutdown": ["SIGINT", "SIGTERM"] },
+          "sideEffects": ["Tắt server không làm đứt job đang chạy dở hay rò kết nối DB/Redis"]
+        }
+      }
+    },
+    {
+      "id": "be-socket",
+      "lane": "runtime",
+      "col": 0,
+      "row": 0,
+      "title": "Socket.io Auth Handshake & Auto-Join Rooms",
+      "symbol": "initSocketServer",
+      "kind": "realtime",
+      "summary": "Gắn Socket.io lên HTTP server, dùng chung verifyAccessToken (JWT + Redis session blacklist) lúc bắt tay, rồi tự tính và join đúng phòng (user:{id}, ws:{id}, ws:{id}:{module}).",
+      "miniIO": { "in": "httpServer", "out": "AppSocketServer" },
+      "codeRef": {
+        "file": "_backend/src/realtime/socketServer.ts",
+        "startLine": 23,
+        "endLine": 77,
+        "anchor": "export function initSocketServer("
+      },
+      "dataFlow": {
+        "before": { "label": "HTTP server thuần", "data": { "realtimeServer": null } },
+        "steps": [
+          {
+            "title": "Gắn Socket.io vào RealtimeService singleton",
+            "detail": "Mọi service nghiệp vụ chỉ gọi RealtimeService.emit(), không chạm trực tiếp vào io.",
+            "lines": [37, 38],
+            "diff": [{ "op": "add", "path": "realtimeService.io", "value": "Server instance" }]
+          },
+          {
+            "title": "Xác thực JWT khi handshake & tự join rooms lúc connect",
+            "detail": "Nếu token hết hạn hoặc phiên bị thu hồi → trả lỗi UNAUTHORIZED ngay lúc handshake.",
+            "lines": [41, 75],
+            "diff": [
+              { "op": "add", "path": "handshakeAuth", "value": "verifyAccessToken(token)" },
+              { "op": "add", "path": "onConnect", "value": "socket.join(resolveRooms(userId))" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Realtime server sẵn sàng",
+          "data": { "event": "sync", "auth": "HS256 JWT + Redis blacklist" },
+          "sideEffects": ["Client kết nối là tự động vào đủ các phòng đúng theo quyền hiện tại"]
+        }
+      }
+    },
+    {
+      "id": "be-queues",
+      "lane": "runtime",
+      "col": 1,
+      "row": 0,
+      "title": "5 BullMQ Background Workers",
+      "symbol": "startQueueWorkers",
+      "kind": "queue",
+      "summary": "Khởi chạy 5 worker độc lập qua tsyringe singleton: Mail (OTP), Permission (đồng bộ quyền), Notification, Chat (FCM push), và ImageCleanup (xóa ảnh Cloudinary).",
+      "miniIO": { "in": "Redis BullMQ", "out": "5 active workers" },
+      "codeRef": {
+        "file": "_backend/src/queues/index.ts",
+        "startLine": 16,
+        "endLine": 28,
+        "anchor": "export function startQueueWorkers()"
+      },
+      "dataFlow": {
+        "before": { "label": "Chưa có worker nào chạy", "data": { "activeWorkers": [] } },
+        "steps": [
+          {
+            "title": "Resolve singleton & gọi .start() cho cả 5 worker",
+            "detail": "Dùng @singleton() để lúc shutdown stopQueueWorkers() resolve ra đúng instance đang chạy.",
+            "lines": [16, 27],
+            "diff": [
+              { "op": "add", "path": "activeWorkers", "value": ["MailWorker", "PermissionWorker", "NotificationWorker", "ChatWorker", "ImageCleanupWorker"] }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Hệ thống xử lý bất đồng bộ sẵn sàng",
+          "data": { "workers": 5, "retryPolicy": "3 lần, exponential backoff (BaseQueue)" },
+          "sideEffects": ["API trả về tức thì (< 5ms), việc gửi mail/push/xóa ảnh chạy nền an toàn"]
+        }
+      }
+    },
+    {
+      "id": "be-cron",
+      "lane": "runtime",
+      "col": 2,
+      "row": 0,
+      "title": "3 Cronjobs Dọn Rác Định Kỳ",
+      "symbol": "startCronJobs",
+      "kind": "config",
+      "summary": "Kích hoạt 3 lịch chạy nền bằng node-cron (có noOverlap: true): dọn bảng persist_redis hết hạn, dọn ảnh tạm chưa gắn entity, và dọn thông báo cũ.",
+      "miniIO": { "in": "node-cron", "out": "3 scheduled jobs" },
+      "configItems": [
+        { "key": "CLEAN_PERSIST_REDIS_CRON", "default": "0 0 * * *", "desc": "Lịch dọn record cache hết hạn trong bảng persist_redis (mặc định 00:00 mỗi ngày)." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/cron/index.ts",
+        "startLine": 17,
+        "endLine": 21,
+        "anchor": "export function startCronJobs()"
+      },
+      "dataFlow": {
+        "before": { "label": "Chưa bật lịch định kỳ", "data": { "crons": [] } },
+        "steps": [
+          {
+            "title": "Đăng ký 3 cronjob dọn dẹp",
+            "detail": "Chạy nền trong suốt vòng đời server và được dừng gọn qua stopCronJobs() lúc shutdown.",
+            "lines": [17, 21],
+            "diff": [
+              { "op": "add", "path": "crons", "value": ["cleanExpiredRedis", "cleanTempImages", "cleanOldNotifications"] }
+            ]
+          }
+        ],
+        "after": {
+          "label": "3 cronjob đang theo lịch",
+          "data": { "crons": ["cleanExpiredRedis", "cleanTempImages", "cleanOldNotifications"] },
+          "sideEffects": ["Giữ sạch bảng persist_redis, ảnh mồ côi trên Cloudinary và bảng notifications"]
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-boot-db",
+      "from": "be-bootstrap",
+      "to": "be-db",
+      "label": "1. initialize()",
+      "kind": "sync",
+      "description": "Kết nối PostgreSQL trước mọi thành phần khác.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Khởi tạo TypeORM DataSource",
+        "callSite": { "file": "_backend/src/index.ts", "line": 14, "code": "await AppDataSource.initialize();", "anchor": "AppDataSource.initialize()" },
+        "via": "index.ts:14 → CustomDataSource (data-source.ts)",
+        "target": { "file": "_backend/src/config/data-source.ts", "line": 45, "symbol": "AppDataSource", "anchor": "export const AppDataSource" },
+        "bindings": [{ "arg": "process.env.DATABASE_URL", "param": "DataSource.url", "sample": "postgres://.../roomee" }]
+      }
+    },
+    {
+      "id": "e-boot-redis",
+      "from": "be-bootstrap",
+      "to": "be-redis",
+      "label": "2. connectRedis()",
+      "kind": "sync",
+      "description": "Kết nối Redis tường minh sau khi DB đã online.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Direct Call",
+        "callSite": { "file": "_backend/src/index.ts", "line": 18, "code": "await connectRedis();", "anchor": "await connectRedis();" },
+        "via": "index.ts:18 → config/redis.ts:35",
+        "target": { "file": "_backend/src/config/redis.ts", "line": 35, "symbol": "connectRedis", "anchor": "export async function connectRedis()" },
+        "bindings": [{ "arg": "process.env.REDIS_URL", "param": "redis.connect()", "sample": "redis://localhost:6379" }]
+      }
+    },
+    {
+      "id": "e-boot-cron",
+      "from": "be-bootstrap",
+      "to": "be-cron",
+      "label": "3. startCronJobs()",
+      "kind": "async",
+      "description": "Bật 3 cronjob dọn dẹp sau khi DB & Redis đã sẵn sàng.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Direct Call",
+        "callSite": { "file": "_backend/src/index.ts", "line": 21, "code": "startCronJobs();", "anchor": "startCronJobs();" },
+        "via": "index.ts:21 → cron/index.ts:17",
+        "target": { "file": "_backend/src/cron/index.ts", "line": 17, "symbol": "startCronJobs", "anchor": "export function startCronJobs()" }
+      }
+    },
+    {
+      "id": "e-boot-app",
+      "from": "be-bootstrap",
+      "to": "be-middlewares",
+      "label": "4. new App(PORT)",
+      "kind": "sync",
+      "description": "Constructor của App cấu hình trust proxy, chuỗi middlewares, routes và error handler.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Class Constructor",
+        "callSite": { "file": "_backend/src/index.ts", "line": 23, "code": "const server = new App(PORT);", "anchor": "new App(PORT)" },
+        "via": "App constructor → configureTrustProxy → initializeMiddlewares → initializeRoutes → initializeErrorHandling",
+        "target": { "file": "_backend/src/app.ts", "line": 29, "symbol": "App.constructor", "anchor": "constructor(port: number = 5000)" },
+        "bindings": [{ "arg": "PORT", "param": "port", "sample": "5000" }]
+      }
+    },
+    {
+      "id": "e-mw-routes",
+      "from": "be-middlewares",
+      "to": "be-routes",
+      "label": "container.resolve(Routes)",
+      "kind": "sync",
+      "description": "Đăng ký toàn bộ 7 module routes thông qua tsyringe DI container.",
+      "ref": {
+        "mechanism": "di",
+        "mechanismLabel": "tsyringe DI Resolve",
+        "callSite": { "file": "_backend/src/app.ts", "line": 97, "code": "container.resolve(Routes).register(this.app);", "anchor": "container.resolve(Routes)" },
+        "via": "App.initializeRoutes() → tsyringe DI → Routes.register(app)",
+        "target": { "file": "_backend/src/routes.ts", "line": 24, "symbol": "Routes.register", "anchor": "public register(app: Application)" },
+        "bindings": [{ "arg": "this.app", "param": "app", "sample": "Express Application" }]
+      }
+    },
+    {
+      "id": "e-routes-listen",
+      "from": "be-routes",
+      "to": "be-listen-shutdown",
+      "label": "5. server.listen()",
+      "kind": "sync",
+      "description": "Mở cổng lắng nghe HTTP và khởi động các dịch vụ nền + hook tắt an toàn.",
+      "ref": {
+        "mechanism": "direct",
+        "mechanismLabel": "Direct Call",
+        "callSite": { "file": "_backend/src/index.ts", "line": 24, "code": "server.listen();", "anchor": "server.listen();" },
+        "via": "index.ts:24 → App.listen()",
+        "target": { "file": "_backend/src/app.ts", "line": 135, "symbol": "App.listen", "anchor": "public listen(): void" }
+      }
+    },
+    {
+      "id": "e-listen-queues",
+      "from": "be-listen-shutdown",
+      "to": "be-queues",
+      "label": "startQueueWorkers()",
+      "kind": "parallel",
+      "description": "Khởi động song song 5 BullMQ worker xử lý job nền.",
+      "ref": {
+        "mechanism": "queue",
+        "mechanismLabel": "Khởi chạy 5 BullMQ Workers",
+        "callSite": { "file": "_backend/src/app.ts", "line": 137, "code": "startQueueWorkers();", "anchor": "startQueueWorkers();" },
+        "via": "App.listen:137 → queues/index.ts:16",
+        "target": { "file": "_backend/src/queues/index.ts", "line": 16, "symbol": "startQueueWorkers", "anchor": "export function startQueueWorkers()" }
+      }
+    },
+    {
+      "id": "e-listen-socket",
+      "from": "be-listen-shutdown",
+      "to": "be-socket",
+      "label": "initSocketServer(server)",
+      "kind": "parallel",
+      "description": "Gắn Socket.io server lên cùng HTTP server của Express.",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Attach Socket.io vào HTTP Server",
+        "callSite": { "file": "_backend/src/app.ts", "line": 144, "code": "const io = initSocketServer(server);", "anchor": "initSocketServer(server)" },
+        "via": "App.listen:144 → realtime/socketServer.ts:23",
+        "target": { "file": "_backend/src/realtime/socketServer.ts", "line": 23, "symbol": "initSocketServer", "anchor": "export function initSocketServer(" },
+        "bindings": [{ "arg": "server", "param": "httpServer", "sample": "node:http Server" }]
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "startup",
+      "title": "Thứ tự khởi động Server (Startup)",
+      "description": "Theo dõi đúng trình tự 1 → 8 từ lúc chạy `node dist/index.js` cho tới khi toàn bộ HTTP, Socket.io, BullMQ và Cron sẵn sàng.",
+      "steps": [
+        { "nodeId": "be-bootstrap", "note": "Nạp reflect-metadata + .env và bắt đầu chuỗi khởi tạo." },
+        { "nodeId": "be-db", "viaEdge": "e-boot-db", "note": "Bước 1: Kết nối PostgreSQL qua TypeORM (synchronize: false)." },
+        { "nodeId": "be-redis", "viaEdge": "e-boot-redis", "note": "Bước 2: Kết nối Redis (lazyConnect → ready)." },
+        { "nodeId": "be-cron", "viaEdge": "e-boot-cron", "note": "Bước 3: Bật 3 cronjob dọn dẹp định kỳ." },
+        { "nodeId": "be-middlewares", "viaEdge": "e-boot-app", "note": "Bước 4: Dựng Express App với trust proxy, CORS, RequestContext & i18n." },
+        { "nodeId": "be-routes", "viaEdge": "e-mw-routes", "note": "Resolve cây DI tsyringe và mount 7 module routes dưới /api/v1." },
+        { "nodeId": "be-listen-shutdown", "viaEdge": "e-routes-listen", "note": "Bước 5: Mở cổng HTTP và đăng ký hook tắt an toàn SIGINT/SIGTERM." },
+        { "nodeId": "be-queues", "viaEdge": "e-listen-queues", "note": "Bật song song 5 BullMQ Workers (Mail, Permission, Notification, Chat, ImageCleanup)." },
+        { "nodeId": "be-socket", "viaEdge": "e-listen-socket", "note": "Gắn Socket.io server dùng chung xác thực JWT và auto-join rooms." }
+      ]
+    },
+    {
+      "id": "shutdown",
+      "title": "Tắt server an toàn (Graceful Shutdown)",
+      "description": "Khi bấm Ctrl+C (SIGINT) hoặc deploy mới (SIGTERM), App.listen đóng từng tài nguyên theo thứ tự ngược để không mất job hay treo kết nối.",
+      "steps": [
+        { "nodeId": "be-listen-shutdown", "note": "Nhận tín hiệu SIGINT/SIGTERM → gọi shutdown(): ngừng nhận việc mới trước." },
+        { "nodeId": "be-cron", "note": "1. Dừng 3 cronjob để không kích hoạt thêm tác vụ định kỳ." },
+        { "nodeId": "be-queues", "note": "2. Chờ 5 BullMQ Workers xử lý nốt job đang chạy rồi đóng kết nối các Queue." },
+        { "nodeId": "be-socket", "note": "3. Gỡ io khỏi RealtimeService và đóng Socket.io server." },
+        { "nodeId": "be-db", "note": "4. Đóng kết nối PostgreSQL qua AppDataSource.destroy()." },
+        { "nodeId": "be-redis", "note": "5. Đóng kết nối Redis gọn gàng qua closeRedis() rồi thoát process(0)." }
+      ]
+    }
+  ]
+}

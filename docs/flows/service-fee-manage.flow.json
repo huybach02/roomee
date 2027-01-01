@@ -1,0 +1,901 @@
+{
+  "version": "1.0",
+  "id": "service-fee-manage",
+  "category": "feature",
+  "title": "ServiceFee: Cấu hình hàng loạt, Lịch sử giá, Chống ghi đè & Realtime",
+  "subtitle": "Lưu biểu phí điện/nước/cố định theo khu trọ theo mô hình batch all-or-nothing: validate 2 tầng, kiểm tra serviceFee.edit, chống đụng tên chéo, tự ghi ServiceFeePriceHistory, khoá lạc quan 409 Stale và cảnh báo realtime khi đang sửa",
+  "module": "serviceFee",
+  "cast": [
+    {
+      "id": "hung",
+      "name": "Hùng (Chủ trọ)",
+      "role": "Chủ Nhà trọ A — chỉnh giá Tiền điện 3.500 → 3.800đ/kWh và thêm phí Gửi xe máy 100.000đ/xe",
+      "theme": "sender"
+    },
+    {
+      "id": "lan",
+      "name": "Lan (Nhân sự)",
+      "role": "Có quyền serviceFee.view / serviceFee.edit — đang mở cùng màn Biểu phí Nhà trọ A trên thiết bị khác",
+      "theme": "receiver"
+    }
+  ],
+  "lanes": [
+    {
+      "id": "mobile-ui",
+      "title": "1. Mobile UI",
+      "subtitle": "ServiceFeeScreen & ServiceFeeDraft",
+      "theme": "sender"
+    },
+    {
+      "id": "mobile-bloc",
+      "title": "2. Mobile BLoC",
+      "subtitle": "ServiceFeeBloc & ServiceFeeHistoryCubit",
+      "theme": "sender"
+    },
+    {
+      "id": "backend-entry",
+      "title": "3. Backend Entry",
+      "subtitle": "ServiceFeeRoutes, Zod & Controller",
+      "theme": "server"
+    },
+    {
+      "id": "backend-core",
+      "title": "4. Backend Core",
+      "subtitle": "ServiceFeeService Transaction",
+      "theme": "server"
+    },
+    {
+      "id": "infra",
+      "title": "5. Postgres & Realtime",
+      "subtitle": "service_fees, price_histories & Socket",
+      "theme": "infra"
+    },
+    {
+      "id": "receiver",
+      "title": "6. Máy nhân sự (Realtime)",
+      "subtitle": "Tự tải lại ngầm / Banner Stale",
+      "theme": "receiver"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ui-edit-drafts",
+      "lane": "mobile-ui",
+      "col": 0,
+      "row": 0,
+      "title": "Chỉnh sửa hàng loạt & Bấm Xác nhận",
+      "symbol": "ServiceFeeScreen._buildHeader",
+      "kind": "ui",
+      "summary": "Nút Sửa bọc PermissionGate(Perm.serviceFeeEdit). Khi bấm Sửa, toàn bộ biểu phí chuyển sang danh sách ServiceFeeDraft (cho thêm, sửa, bật/tắt, đánh dấu xoá). Thẻ bị xoá vẫn giữ slot SizedBox.shrink() để index khớp lỗi từ server.",
+      "analogy": "Sửa cả bảng giá trên nháp rồi bấm Lưu 1 lần duy nhất thay vì lưu lẻ từng dòng.",
+      "miniIO": { "in": "Draft cards", "out": "ServiceFeeConfirmEvent" },
+      "configItems": [
+        { "key": "maxServiceFeesPerWorkspace", "default": "50", "desc": "Khoá nút Thêm phí khi đủ 50 khoản phí trong 1 khu trọ." },
+        { "key": "DEFAULT_SERVICE_FEES", "default": "electricity, water, wifi, garbage", "desc": "4 phí hệ thống (isSystem = true) chỉ cho tắt (isActive = false), không cho xoá." }
+      ],
+      "codeRef": {
+        "file": "lib/features/service_fee/presentation/screens/service_fee_screen.dart",
+        "startLine": 178,
+        "endLine": 240,
+        "anchor": "Widget _buildHeader(ServiceFeeLoaded? loaded)"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Biểu phí Nhà trọ A khi Hùng bấm Sửa",
+          "data": {
+            "fees": [
+              { "id": "fee-elec", "name": "Tiền điện", "chargeType": "by_meter", "unit": "kWh", "price": 3500, "isSystem": true },
+              { "id": "fee-wifi", "name": "Wifi", "chargeType": "per_room", "unit": null, "price": 100000, "isSystem": true }
+            ]
+          }
+        },
+        "steps": [
+          {
+            "title": "Chuyển sang chế độ chỉnh sửa (PermissionGate)",
+            "detail": "Bấm nút Sửa phát ServiceFeeEnterEditEvent, clone danh sách model sang ServiceFeeDraft giữ nguyên updatedAt gốc.",
+            "lines": [200, 212],
+            "diff": [
+              { "op": "change", "path": "isEditing", "from": false, "to": true }
+            ]
+          },
+          {
+            "title": "Chỉnh giá điện, thêm phí Gửi xe & bấm Xác nhận",
+            "detail": "Phát ServiceFeeConfirmEvent gửi toàn bộ danh sách draft sang ServiceFeeBloc.",
+            "lines": [225, 236],
+            "diff": [
+              { "op": "change", "path": "drafts[0].priceText", "from": "3.500", "to": "3.800" },
+              { "op": "add", "path": "drafts[2]", "value": "{ name: 'Gửi xe máy', chargeType: 'by_quantity', unit: 'xe', price: 100000 }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Event Xác nhận vào ServiceFeeBloc",
+          "data": { "workspaceId": "ws-nha-tro-a", "draftCount": 3 }
+        }
+      }
+    },
+    {
+      "id": "ui-conflict-banner",
+      "lane": "mobile-ui",
+      "col": 2,
+      "row": 0,
+      "title": "Xử lý xung đột 409 & Cuộn tới lỗi",
+      "symbol": "ServiceFeeScreen._showConflictDialog / _onStateChanged",
+      "kind": "ui",
+      "summary": "Khi server trả 409 (hasConflict = true) do người khác đã lưu trước, tự mở hộp thoại nhắc Tải lại biểu phí mới nhất để không ghi đè; nếu có lỗi từng thẻ thì tự cuộn tới thẻ lỗi đầu tiên.",
+      "miniIO": { "in": "hasConflict / fieldErrors", "out": "Reload dialog / Scroll" },
+      "codeRef": {
+        "file": "lib/features/service_fee/presentation/screens/service_fee_screen.dart",
+        "startLine": 118,
+        "endLine": 156,
+        "anchor": "Future<void> _showConflictDialog() async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Lan cố bấm Lưu khi bản nháp đã cũ",
+          "data": { "hasConflict": true, "isStale": true }
+        },
+        "steps": [
+          {
+            "title": "Hiện hộp thoại xác nhận tải lại dữ liệu mới",
+            "detail": "Tránh hiện trùng bằng cờ _conflictDialogVisible; nếu Lan chọn Tải lại thì bắn ServiceFeeReloadEvent.",
+            "lines": [118, 133],
+            "diff": [
+              { "op": "add", "path": "action", "value": "ServiceFeeReloadEvent()" }
+            ]
+          },
+          {
+            "title": "Bắt state ServiceFeeSaved / errorMessage / fieldErrors",
+            "detail": "Nếu có fieldErrors, tìm index nhỏ nhất và gọi _scrollToDraft để đưa card lỗi vào tầm mắt.",
+            "lines": [135, 156],
+            "diff": [
+              { "op": "keep", "path": "scrollToFirstError", "value": true }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Lan tải lại biểu phí mới nhất từ server",
+          "data": { "reloaded": true, "isEditing": false }
+        }
+      }
+    },
+    {
+      "id": "bloc-batch-confirm",
+      "lane": "mobile-bloc",
+      "col": 0,
+      "row": 0,
+      "title": "Validate cục bộ & Gửi PUT /batch",
+      "symbol": "ServiceFeeBloc._onConfirmRequested",
+      "kind": "bloc",
+      "summary": "Validate toàn bộ danh sách nháp trước khi gọi mạng (tên không rỗng/trùng, kiểu tính by_meter & by_quantity phải có đơn vị, phí đang tắt không bắt buộc đơn giá). Nhận 409 thì bật hasConflict; nhận 400 thì map lỗi fees.i.field về đúng card.",
+      "miniIO": { "in": "List<ServiceFeeDraft>", "out": "PUT /service-fees/batch" },
+      "codeRef": {
+        "file": "lib/features/service_fee/presentation/bloc/service_fee_bloc.dart",
+        "startLine": 205,
+        "endLine": 262,
+        "anchor": "Future<void> _onConfirmRequested("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Danh sách 3 draft hợp lệ của Hùng",
+          "data": { "workspaceId": "ws-nha-tro-a", "drafts": ["Tiền điện (3.800)", "Wifi (100.000)", "Gửi xe máy (100.000)"] }
+        },
+        "steps": [
+          {
+            "title": "Chạy _validate(drafts) & bật isSaving",
+            "detail": "Phát hiện lỗi sớm trên máy mà không cần gọi API; nếu sạch thì khoá nút và bật LoadingOverlay.",
+            "lines": [216, 228],
+            "diff": [
+              { "op": "change", "path": "isSaving", "from": false, "to": true }
+            ]
+          },
+          {
+            "title": "Gọi batchSave và phân loại kết quả 200 / 409 / 400",
+            "detail": "Thành công phát ServiceFeeSaved; 409 bật hasConflict: true; 400 gọi _mapServerErrors ánh xạ lỗi về từng card.",
+            "lines": [230, 255],
+            "diff": [
+              { "op": "add", "path": "state", "value": "ServiceFeeSaved (hoặc hasConflict: true)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Danh sách phí mới có kèm historyCount",
+          "data": { "feesCount": 3, "elecHistoryCount": 1 }
+        }
+      },
+      "scenarioOverrides": {
+        "optimistic-lock-conflict": {
+          "summary": "Lan gửi PUT /batch mang updatedAt cũ (trước lúc Hùng lưu). Server trả 409 Conflict → BLoC bắt ClientException(409) và phát hasConflict: true.",
+          "dataFlow": {
+            "before": {
+              "label": "Draft của Lan vẫn mang updatedAt cũ lúc 09:00",
+              "data": { "id": "fee-elec", "price": 3600, "updatedAt": "2026-05-01T09:00:00Z" }
+            },
+            "steps": [
+              {
+                "title": "Bắt mã 409 từ ClientException",
+                "detail": "Giữ nguyên dữ liệu Lan đang sửa trên màn hình và bật hasConflict = true để UI hiện dialog chọn Tải lại.",
+                "lines": [243, 248],
+                "diff": [
+                  { "op": "change", "path": "isSaving", "from": true, "to": false },
+                  { "op": "change", "path": "hasConflict", "from": false, "to": true }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Kích hoạt dialog xung đột trên màn hình Lan",
+              "data": { "hasConflict": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "bloc-history-cubit",
+      "lane": "mobile-bloc",
+      "col": 2,
+      "row": 0,
+      "title": "Tải lịch sử đổi giá của 1 khoản phí",
+      "symbol": "ServiceFeeHistoryCubit.load",
+      "kind": "bloc",
+      "summary": "Cubit chỉ đọc sống theo vòng đời bottom sheet ServiceFeeHistorySheet: gọi GET /service-fees/:id/history lấy toàn bộ các mốc đổi giá/đơn vị/kiểu tính kèm tên người đổi.",
+      "miniIO": { "in": "serviceFeeId", "out": "List<ServiceFeeHistoryModel>" },
+      "codeRef": {
+        "file": "lib/features/service_fee/presentation/bloc/service_fee_history_cubit.dart",
+        "startLine": 43,
+        "endLine": 53,
+        "anchor": "Future<void> load() async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Lan bấm nút Lịch sử trên thẻ Tiền điện",
+          "data": { "workspaceId": "ws-nha-tro-a", "serviceFeeId": "fee-elec" }
+        },
+        "steps": [
+          {
+            "title": "Gọi GET /workspaces/:wsId/service-fees/:id/history",
+            "detail": "Trả về mốc 3.500đ/kWh → 3.800đ/kWh do Hùng thay đổi lúc 09:05.",
+            "lines": [43, 52],
+            "diff": [
+              { "op": "add", "path": "items[0]", "value": "{ priceBefore: 3500, priceAfter: 3800, changedBy: 'Hùng' }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Bottom sheet hiển thị timeline đổi giá",
+          "data": { "historyItems": 1 }
+        }
+      }
+    },
+    {
+      "id": "be-sf-routes",
+      "lane": "backend-entry",
+      "col": 0,
+      "row": 0,
+      "title": "Phân quyền serviceFee.* & Validate Zod Batch",
+      "symbol": "ServiceFeeRoutes.initializeRoutes",
+      "kind": "middleware",
+      "summary": "Gắn dưới /workspaces/:workspaceId/service-fees (sau authMiddleware). GET / và GET /:id/history đòi serviceFee.view; PUT /batch đòi serviceFee.edit và đi qua batchServiceFeesSchema.superRefine().",
+      "miniIO": { "in": "HTTP PUT /batch", "out": "BatchServiceFeesDto" },
+      "configItems": [
+        { "key": "requirePermission('serviceFee.view / edit')", "desc": "Chặn nhân sự không có quyền xem hoặc chỉnh sửa biểu phí khu trọ." },
+        { "key": "SERVICE_FEE_BATCH_MAX_ITEMS", "default": "50", "desc": "Tối đa 50 khoản phí trong 1 request batch." },
+        { "key": "SERVICE_FEE_PRICE_MAX", "default": "1.000.000.000", "desc": "Đơn giá nguyên không âm, tối đa 1 tỷ." },
+        { "key": "serviceFeeRequiresUnit()", "default": "by_meter | by_quantity", "desc": "Chỉ bắt buộc đơn vị (kWh, m³, xe…) cho 2 kiểu tính theo chỉ số/số lượng; phí đang tắt không bắt buộc đơn giá." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/serviceFee/serviceFeeRoutes.ts",
+        "startLine": 16,
+        "endLine": 33,
+        "anchor": "requirePermission(\"serviceFee.edit\")"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Payload PUT /service-fees/batch",
+          "data": {
+            "fees": [
+              { "id": "fee-elec", "updatedAt": "2026-05-01T09:00:00Z", "name": "Tiền điện", "chargeType": "by_meter", "unit": "kWh", "price": 3800 },
+              { "name": "Gửi xe máy", "chargeType": "by_quantity", "unit": "xe", "price": 100000 }
+            ]
+          }
+        },
+        "steps": [
+          {
+            "title": "Xác thực quyền serviceFee.edit & kiểm tra quy tắc từng item",
+            "detail": "Zod superRefine kiểm tra deleted phải có id, tên ≤ 100 ký tự, đơn giá hợp lệ và unit bắt buộc khi chargeType ∈ {by_meter, by_quantity}.",
+            "lines": [17, 32],
+            "diff": [
+              { "op": "keep", "path": "permission", "value": "serviceFee.edit OK" },
+              { "op": "keep", "path": "dto.fees.length", "value": 2 }
+            ]
+          }
+        ],
+        "after": {
+          "label": "DTO sạch đi vào ServiceFeeController",
+          "data": { "valid": true, "itemCount": 2 }
+        }
+      }
+    },
+    {
+      "id": "be-sf-controller",
+      "lane": "backend-entry",
+      "col": 1,
+      "row": 0,
+      "title": "Controller điều phối batchSave & getHistory",
+      "symbol": "ServiceFeeController.batchSave / getHistory",
+      "kind": "controller",
+      "summary": "Parse UUID workspaceId/id từ req.params, gọi serviceFeeService.batchSave hoặc getHistory và trả về danh sách biểu phí mới nhất (kèm historyCount) qua CustomResponse.",
+      "miniIO": { "in": "workspaceId + dto", "out": "200 ServiceFee[]" },
+      "codeRef": {
+        "file": "_backend/src/modules/serviceFee/serviceFeeController.ts",
+        "startLine": 28,
+        "endLine": 56,
+        "anchor": "public batchSave = async"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Request hợp lệ vào Controller",
+          "data": { "workspaceId": "ws-nha-tro-a", "method": "PUT /batch | GET /:id/history" }
+        },
+        "steps": [
+          {
+            "title": "Gọi ServiceFeeService tương ứng",
+            "detail": "batchSave trả toàn bộ danh sách phí sau khi commit; getHistory trả mảng ServiceFeeHistoryDto.",
+            "lines": [28, 55],
+            "diff": [
+              { "op": "add", "path": "response", "value": "CustomResponse.success(res, result)" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Trả JSON về Flutter",
+          "data": { "success": true }
+        }
+      }
+    },
+    {
+      "id": "svc-sf-stale-check",
+      "lane": "backend-core",
+      "col": 0,
+      "row": 0,
+      "title": "Chống ghi đè 409 & Kiểm tra ràng buộc DB",
+      "symbol": "ServiceFeeService.ensureNotStale & buildWrites",
+      "kind": "decision",
+      "summary": "So sánh updatedAt client gửi với bản ghi DB (dung sai 1000ms) — lệch dù 1 dòng sẽ ném 409 Conflict cho cả batch. Sau đó buildWrites kiểm tra phí hệ thống (cấm xoá), ép unit = null cho per_room/per_person và kiểm tra trùng tên trên trạng thái cuối.",
+      "analogy": "So dấu thời gian trên bảng giá gốc trước khi sửa để không vô tình xoá công sức đồng nghiệp vừa lưu.",
+      "miniIO": { "in": "dto + current DB", "out": "PlannedWrite[] | 409/400" },
+      "configItems": [
+        { "key": "SERVICE_FEE_UPDATED_AT_TOLERANCE_MS", "default": "1000ms", "desc": "Dung sai giữa timestamptz Postgres và ISO string từ Flutter." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+        "startLine": 220,
+        "endLine": 335,
+        "anchor": "private ensureNotStale("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Dữ liệu hiện tại trong DB vs payload batch",
+          "data": { "dbUpdatedAt": "2026-05-01T09:00:00Z", "clientUpdatedAt": "2026-05-01T09:00:00Z" }
+        },
+        "steps": [
+          {
+            "title": "ensureNotStale: kiểm tra lệch updatedAt > 1000ms",
+            "detail": "Nếu người khác vừa lưu trước đó → thu thập danh sách stale và ném AppError.conflict (409) cho toàn request.",
+            "lines": [220, 242],
+            "diff": [
+              { "op": "keep", "path": "driftMs", "value": "0ms <= 1000ms (Hợp lệ)" }
+            ]
+          },
+          {
+            "title": "buildWrites: bảo vệ phí hệ thống, chuẩn hoá unit & kiểm tra trùng tên",
+            "detail": "Cấm deleted=true trên isSystem=true; tự ép unit=null nếu chargeType là per_room/per_person; gom lỗi cả batch trả 400 nếu có.",
+            "lines": [244, 334],
+            "diff": [
+              { "op": "add", "path": "writes.length", "value": 2 }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Kế hoạch ghi sạch, sẵn sàng thực thi",
+          "data": { "writes": ["UPDATE Tiền điện (3800)", "INSERT Gửi xe máy (100000)"] }
+        }
+      },
+      "scenarioOverrides": {
+        "optimistic-lock-conflict": {
+          "summary": "Hùng đã lưu lúc 09:05:00Z nhưng payload của Lan vẫn mang updatedAt 09:00:00Z (drift = 300.000ms > 1000ms) → ném ngay 409 Conflict, rollback toàn bộ transaction!",
+          "dataFlow": {
+            "before": {
+              "label": "DB đã ở mốc 09:05, Lan gửi mốc 09:00",
+              "data": { "dbUpdatedAt": "2026-05-01T09:05:00Z", "clientUpdatedAt": "2026-05-01T09:00:00Z" }
+            },
+            "steps": [
+              {
+                "title": "Phát hiện drift > 1000ms → ném 409 serviceFee.staleData",
+                "detail": "Không ghi bất kỳ dòng nào trong batch, trả về danh sách các khoản phí bị cũ.",
+                "lines": [231, 241],
+                "diff": [
+                  { "op": "remove", "path": "transaction", "value": "ROLLBACK (409 Conflict)" }
+                ]
+              }
+            ],
+            "after": {
+              "label": "HTTP 409 trả về ServiceFeeBloc trên máy Lan",
+              "data": { "statusCode": 409, "stale": [{ "index": 0, "name": "Tiền điện" }] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "svc-sf-tx",
+      "lane": "backend-core",
+      "col": 1,
+      "row": 0,
+      "title": "Transaction 3 pha: Xoá → Đổi tên tạm → Lưu",
+      "symbol": "ServiceFeeService.batchSave",
+      "kind": "service",
+      "summary": "Thực thi all-or-nothing trong 1 transaction Postgres: (1) softRemove phí bị xoá để giải phóng tên, (2) gán tên tạm __tmp_<id> cho dòng đổi tên để tránh đụng unique index khi đổi tên chéo A↔B, (3) save toàn bộ tạo/sửa, (4) insert lịch sử giá.",
+      "analogy": "Hoán đổi chỗ ngồi 2 người bằng cách cho đứng ra ghế tạm trước để không đụng ghế nhau.",
+      "miniIO": { "in": "PlannedWrite[] + histories", "out": "Committed DB" },
+      "configItems": [
+        { "key": "TEMP_NAME_PREFIX", "default": "\"__tmp_\"", "desc": "Tiền tố tên tạm bên trong transaction giúp hoán đổi tên A↔B không vi phạm UNIQUE(workspaceId, name)." }
+      ],
+      "codeRef": {
+        "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+        "startLine": 124,
+        "endLine": 184,
+        "anchor": "public async batchSave("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Mở transaction Postgres cho Nhà trọ A",
+          "data": { "writes": 2, "histories": 1 }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra, tính lịch sử & softRemove phí bị xoá trước",
+            "detail": "Nhả tên các khoản phí bị xoá mềm để khoản phí mới trong cùng batch có thể tái sử dụng tên đó.",
+            "lines": [128, 144],
+            "diff": [
+              { "op": "keep", "path": "softRemoved", "value": 0 }
+            ]
+          },
+          {
+            "title": "Đổi tên tạm __tmp_<id>, lưu phí mới/sửa & chèn PriceHistory",
+            "detail": "Mọi dòng ghi thành công cùng nhau hoặc rollback sạch sẽ nếu bất kỳ câu lệnh nào lỗi.",
+            "lines": [146, 173],
+            "diff": [
+              { "op": "change", "path": "service_fees['fee-elec'].price", "from": 3500, "to": 3800 },
+              { "op": "add", "path": "service_fees['fee-park']", "value": "Gửi xe máy (100.000đ/xe)" },
+              { "op": "add", "path": "service_fee_price_histories[0]", "value": "3500 -> 3800" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Transaction commit thành công",
+          "data": { "committed": true },
+          "sideEffects": [
+            "DB: UPDATE service_fees (Tiền điện 3.800đ/kWh)",
+            "DB: INSERT service_fees (Gửi xe máy 100.000đ/xe)",
+            "DB: INSERT service_fee_price_histories (1 dòng)"
+          ]
+        }
+      }
+    },
+    {
+      "id": "svc-sf-history",
+      "lane": "backend-core",
+      "col": 2,
+      "row": 0,
+      "title": "Tự động tạo lịch sử đổi giá phía Server",
+      "symbol": "ServiceFeeService.buildPriceHistories",
+      "kind": "service",
+      "summary": "Chỉ sinh 1 dòng ServiceFeePriceHistory khi price, unit hoặc chargeType thực sự khác bản ghi trong DB. Không tin giá trị cũ từ client, bỏ qua item tạo mới và không ghi rác khi chỉ sửa tên/ghi chú/isActive.",
+      "miniIO": { "in": "PlannedWrite[]", "out": "PlannedHistory[]" },
+      "codeRef": {
+        "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+        "startLine": 190,
+        "endLine": 217,
+        "anchor": "private buildPriceHistories("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "So sánh bản ghi DB với giá trị sắp lưu",
+          "data": { "beforePrice": 3500, "afterPrice": 3800, "newFee": "Gửi xe máy" }
+        },
+        "steps": [
+          {
+            "title": "Lấy changedBy từ RequestContext và kiểm tra biến động giá/đơn vị/kiểu tính",
+            "detail": "Tiền điện đổi 3500 → 3800 nên sinh 1 dòng lịch sử; Gửi xe máy là tạo mới (before = null) nên bỏ qua.",
+            "lines": [191, 216],
+            "diff": [
+              { "op": "add", "path": "histories[0]", "value": "{ serviceFeeId: 'fee-elec', priceBefore: 3500, priceAfter: 3800, changedBy: 'hung-id' }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Mảng lịch sử chèn cùng transaction",
+          "data": { "count": 1 }
+        }
+      }
+    },
+    {
+      "id": "infra-sf-db-realtime",
+      "lane": "infra",
+      "col": 1,
+      "row": 0,
+      "title": "Sau Commit: Phát 1 event BULK_CHANGED",
+      "symbol": "RealtimeService.emit (SERVICE_FEE)",
+      "kind": "realtime",
+      "summary": "Tuân thủ nguyên tắc chỉ emit sau khi transaction commit: cả batch dù sửa 20 khoản phí vẫn chỉ phát đúng 1 thin event SERVICE_FEE / BULK_CHANGED vào room ws:{workspaceId} (loại trừ socket máy Hùng).",
+      "miniIO": { "in": "Committed batch", "out": "1 Socket BULK_CHANGED" },
+      "codeRef": {
+        "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+        "startLine": 175,
+        "endLine": 184,
+        "anchor": "entity: RealtimeEntity.SERVICE_FEE,"
+      },
+      "dataFlow": {
+        "before": {
+          "label": "DB đã lưu xong biểu phí & lịch sử",
+          "data": { "workspaceId": "ws-nha-tro-a", "actorSocket": "sock-hung-1" }
+        },
+        "steps": [
+          {
+            "title": "Phát thin event BULK_CHANGED và truy vấn lại danh sách mới",
+            "detail": "findAllByWorkspace trả kèm historyCount mới nhất để UI máy Hùng hiện ngay badge lịch sử.",
+            "lines": [176, 183],
+            "diff": [
+              { "op": "add", "path": "socketEvent", "value": "sync { entity: 'service_fee', action: 'bulk_changed', workspaceId: 'ws-nha-tro-a' }" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Các thiết bị khác trong khu trọ nhận tín hiệu ngay",
+          "data": { "emittedTo": "ws:ws-nha-tro-a (except sock-hung-1)" }
+        }
+      }
+    },
+    {
+      "id": "rx-sf-realtime",
+      "lane": "receiver",
+      "col": 1,
+      "row": 0,
+      "title": "Rẽ nhánh Realtime trên máy Lan (Đang xem vs Đang sửa)",
+      "symbol": "ServiceFeeBloc._onRealtimeRequested",
+      "kind": "receiver",
+      "summary": "Nghe socket SERVICE_FEE lọc đúng workspaceId: nếu Lan đang ở chế độ xem thì tự tải lại ngầm (_fetch silent); nếu Lan đang sửa thì TUYỆT ĐỐI không ghi đè bản nháp mà chỉ bật isStale = true để hiện AppBanner vàng nhắc tải lại.",
+      "analogy": "Đang đọc báo thì tự lật sang số mới; đang ghi chú dở trên giấy thì chỉ dán tờ giấy nhớ báo đã có bản cập nhật.",
+      "miniIO": { "in": "Socket SERVICE_FEE", "out": "Silent reload | isStale Banner" },
+      "codeRef": {
+        "file": "lib/features/service_fee/presentation/bloc/service_fee_bloc.dart",
+        "startLine": 86,
+        "endLine": 98,
+        "anchor": "void _onRealtimeRequested("
+      },
+      "dataFlow": {
+        "before": {
+          "label": "Máy Lan đang mở màn Biểu phí Nhà trọ A",
+          "data": { "workspaceId": "ws-nha-tro-a", "isEditing": false, "isStale": false }
+        },
+        "steps": [
+          {
+            "title": "Kiểm tra current.isEditing để quyết định tự tải hay cảnh báo",
+            "detail": "isEditing = false → gọi _fetch(silent: true) làm tươi màn hình; isEditing = true → emit(isStale: true) hiện AppBanner.",
+            "lines": [86, 97],
+            "diff": [
+              { "op": "add", "path": "branchView", "value": "_fetch(wsId, silent: true)" },
+              { "op": "add", "path": "branchEdit", "value": "emit(isStale: true) -> AppBanner" }
+            ]
+          }
+        ],
+        "after": {
+          "label": "Biểu phí của Lan được cập nhật an toàn",
+          "data": { "elecPrice": 3800, "parkingFeeAdded": true }
+        }
+      },
+      "scenarioOverrides": {
+        "optimistic-lock-conflict": {
+          "summary": "Lan đang bật chế độ Sửa (isEditing = true) nên _onRealtimeRequested không ghi đè bản nháp của Lan mà chỉ bật isStale = true để hiện AppBanner vàng cảnh báo có thay đổi mới.",
+          "dataFlow": {
+            "before": {
+              "label": "Lan đang sửa dở giá điện sang 3.600đ",
+              "data": { "isEditing": true, "isStale": false, "draftElecPrice": 3600 }
+            },
+            "steps": [
+              {
+                "title": "Bật cờ isStale: true thay vì tải đè",
+                "detail": "Giữ nguyên draft của Lan, hiển thị AppBanner có nút 'Tải lại'.",
+                "lines": [93, 96],
+                "diff": [
+                  { "op": "change", "path": "isStale", "from": false, "to": true }
+                ]
+              }
+            ],
+            "after": {
+              "label": "Hiện AppBanner cảnh báo trên đầu màn hình Lan",
+              "data": { "isEditing": true, "isStale": true }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-ui-confirm",
+      "from": "ui-edit-drafts",
+      "to": "bloc-batch-confirm",
+      "label": "ServiceFeeConfirmEvent",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "bloc_event",
+        "mechanismLabel": "BLoC Event",
+        "callSite": {
+          "file": "lib/features/service_fee/presentation/screens/service_fee_screen.dart",
+          "line": 233,
+          "anchor": "const ServiceFeeConfirmEvent()"
+        },
+        "via": "ServiceFeeConfirmEvent",
+        "target": {
+          "file": "lib/features/service_fee/presentation/bloc/service_fee_bloc.dart",
+          "line": 205,
+          "symbol": "ServiceFeeBloc._onConfirmRequested",
+          "anchor": "Future<void> _onConfirmRequested("
+        }
+      }
+    },
+    {
+      "id": "e-bloc-http-batch",
+      "from": "bloc-batch-confirm",
+      "to": "be-sf-routes",
+      "label": "PUT /service-fees/batch",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP PUT Batch",
+        "callSite": {
+          "file": "lib/features/service_fee/presentation/bloc/service_fee_bloc.dart",
+          "line": 231,
+          "anchor": "_serviceFeeRepository.batchSave("
+        },
+        "via": "PUT /api/v1/workspaces/:workspaceId/service-fees/batch → serviceFeeRoutes.ts:27",
+        "target": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeRoutes.ts",
+          "line": 29,
+          "symbol": "ServiceFeeRoutes (serviceFee.edit)",
+          "anchor": "requirePermission(\"serviceFee.edit\")"
+        }
+      }
+    },
+    {
+      "id": "e-history-http",
+      "from": "bloc-history-cubit",
+      "to": "be-sf-routes",
+      "label": "GET /:id/history",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP GET History",
+        "callSite": {
+          "file": "lib/features/service_fee/presentation/bloc/service_fee_history_cubit.dart",
+          "line": 46,
+          "anchor": "_repository.getHistory("
+        },
+        "via": "GET /api/v1/workspaces/:workspaceId/service-fees/:id/history",
+        "target": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeRoutes.ts",
+          "line": 24,
+          "symbol": "ServiceFeeRoutes (serviceFee.view)",
+          "anchor": "requirePermission(\"serviceFee.view\")"
+        }
+      }
+    },
+    {
+      "id": "e-routes-ctrl",
+      "from": "be-sf-routes",
+      "to": "be-sf-controller",
+      "label": "qua quyền & Zod",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeRoutes.ts",
+          "line": 31,
+          "anchor": "this.serviceFeeController.batchSave"
+        },
+        "target": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeController.ts",
+          "line": 41,
+          "symbol": "ServiceFeeController.batchSave",
+          "anchor": "public batchSave = async"
+        }
+      }
+    },
+    {
+      "id": "e-ctrl-tx",
+      "from": "be-sf-controller",
+      "to": "svc-sf-tx",
+      "label": "batchSave()",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeController.ts",
+          "line": 49,
+          "anchor": "this.serviceFeeService.batchSave("
+        },
+        "target": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+          "line": 123,
+          "symbol": "ServiceFeeService.batchSave",
+          "anchor": "public async batchSave("
+        }
+      }
+    },
+    {
+      "id": "e-tx-stale",
+      "from": "svc-sf-tx",
+      "to": "svc-sf-stale-check",
+      "label": "ensureNotStale & buildWrites",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+          "line": 136,
+          "anchor": "this.ensureNotStale(dto, currentById)"
+        },
+        "target": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+          "line": 220,
+          "symbol": "ServiceFeeService.ensureNotStale",
+          "anchor": "private ensureNotStale("
+        }
+      }
+    },
+    {
+      "id": "e-tx-history",
+      "from": "svc-sf-tx",
+      "to": "svc-sf-history",
+      "label": "buildPriceHistories()",
+      "kind": "parallel",
+      "ref": {
+        "mechanism": "direct",
+        "callSite": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+          "line": 138,
+          "anchor": "this.buildPriceHistories(writes)"
+        },
+        "target": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+          "line": 190,
+          "symbol": "ServiceFeeService.buildPriceHistories",
+          "anchor": "private buildPriceHistories("
+        }
+      }
+    },
+    {
+      "id": "e-stale-409",
+      "from": "svc-sf-stale-check",
+      "to": "bloc-batch-confirm",
+      "label": "409 Conflict (Stale Data)",
+      "kind": "error",
+      "ref": {
+        "mechanism": "http",
+        "mechanismLabel": "HTTP 409 Conflict",
+        "callSite": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+          "line": 240,
+          "anchor": "throw AppError.conflict("
+        },
+        "via": "AppError.conflict(409) → ClientException(statusCode: 409)",
+        "target": {
+          "file": "lib/features/service_fee/presentation/bloc/service_fee_bloc.dart",
+          "line": 245,
+          "symbol": "ServiceFeeBloc (409 -> hasConflict)",
+          "anchor": "if (e.statusCode == 409)"
+        }
+      }
+    },
+    {
+      "id": "e-bloc-conflict-ui",
+      "from": "bloc-batch-confirm",
+      "to": "ui-conflict-banner",
+      "label": "hasConflict: true",
+      "kind": "error",
+      "ref": {
+        "mechanism": "bloc_event",
+        "callSite": {
+          "file": "lib/features/service_fee/presentation/bloc/service_fee_bloc.dart",
+          "line": 246,
+          "anchor": "hasConflict: true"
+        },
+        "target": {
+          "file": "lib/features/service_fee/presentation/screens/service_fee_screen.dart",
+          "line": 148,
+          "symbol": "ServiceFeeScreen._onStateChanged",
+          "anchor": "if (state.hasConflict) _showConflictDialog()"
+        }
+      }
+    },
+    {
+      "id": "e-tx-emit",
+      "from": "svc-sf-tx",
+      "to": "infra-sf-db-realtime",
+      "label": "sau commit → emit",
+      "kind": "sync",
+      "ref": {
+        "mechanism": "di",
+        "callSite": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+          "line": 176,
+          "anchor": "this.realtimeService.emit("
+        },
+        "target": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+          "line": 177,
+          "symbol": "RealtimeEntity.SERVICE_FEE",
+          "anchor": "entity: RealtimeEntity.SERVICE_FEE,"
+        }
+      }
+    },
+    {
+      "id": "e-emit-rx",
+      "from": "infra-sf-db-realtime",
+      "to": "rx-sf-realtime",
+      "label": "Socket SERVICE_FEE.BULK",
+      "kind": "async",
+      "ref": {
+        "mechanism": "socket",
+        "mechanismLabel": "Socket.io sync",
+        "callSite": {
+          "file": "_backend/src/modules/serviceFee/serviceFeeService.ts",
+          "line": 176,
+          "anchor": "this.realtimeService.emit("
+        },
+        "via": "Event 'sync' { entity: 'service_fee', action: 'bulk_changed' } → ws:{workspaceId}",
+        "target": {
+          "file": "lib/features/service_fee/presentation/bloc/service_fee_bloc.dart",
+          "line": 86,
+          "symbol": "ServiceFeeBloc._onRealtimeRequested",
+          "anchor": "void _onRealtimeRequested("
+        }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "batch-save-and-history",
+      "title": "Cập nhật giá điện + thêm phí mới & xem lịch sử giá",
+      "description": "Hùng tăng giá điện 3.500→3.800đ/kWh và thêm phí Gửi xe máy 100.000đ/xe trong 1 batch; server tự ghi ServiceFeePriceHistory, phát 1 sự kiện realtime để máy Lan tự tải lại và xem lịch sử giá.",
+      "steps": [
+        { "nodeId": "ui-edit-drafts", "narration": "Hùng bấm Sửa biểu phí (PermissionGate Perm.serviceFeeEdit), đổi Tiền điện lên 3.800đ/kWh, thêm phí Gửi xe máy và bấm Xác nhận." },
+        { "nodeId": "bloc-batch-confirm", "viaEdge": "e-ui-confirm", "narration": "ServiceFeeBloc chạy _validate() cục bộ rồi gửi PUT /workspaces/:wsId/service-fees/batch." },
+        { "nodeId": "be-sf-routes", "viaEdge": "e-bloc-http-batch", "narration": "Kiểm tra quyền serviceFee.edit và validate batchServiceFeesSchema (đơn vị bắt buộc với by_meter & by_quantity)." },
+        { "nodeId": "be-sf-controller", "viaEdge": "e-routes-ctrl", "narration": "ServiceFeeController tách workspaceId và gọi ServiceFeeService.batchSave." },
+        { "nodeId": "svc-sf-tx", "viaEdge": "e-ctrl-tx", "narration": "Mở 1 Postgres transaction all-or-nothing cho cả danh sách." },
+        { "nodeId": "svc-sf-stale-check", "viaEdge": "e-tx-stale", "narration": "ensureNotStale khớp updatedAt (drift ≤ 1000ms); buildWrites kiểm tra không trùng tên và chuẩn hoá unit." },
+        { "nodeId": "svc-sf-history", "viaEdge": "e-tx-history", "narration": "buildPriceHistories phát hiện Tiền điện đổi 3.500 → 3.800 nên sinh 1 dòng lịch sử giá (bỏ qua phí mới tạo)." },
+        { "nodeId": "infra-sf-db-realtime", "viaEdge": "e-tx-emit", "narration": "Sau khi commit DB, phát đúng 1 thin event SERVICE_FEE / BULK_CHANGED tới ws:ws-nha-tro-a." },
+        { "nodeId": "rx-sf-realtime", "viaEdge": "e-emit-rx", "narration": "Lan đang ở chế độ xem nên ServiceFeeBloc tự _fetch(silent: true) hiển thị giá mới." },
+        { "nodeId": "bloc-history-cubit", "narration": "Lan bấm biểu tượng lịch sử trên thẻ Tiền điện → ServiceFeeHistoryCubit gọi GET /:id/history xem mốc 3.500 → 3.800đ/kWh." }
+      ]
+    },
+    {
+      "id": "optimistic-lock-conflict",
+      "title": "Xung đột khi Hùng & Lan cùng mở chế độ Sửa (409 Stale)",
+      "description": "Khi Hùng lưu trước, máy Lan đang sửa không bị mất nháp mà hiện banner cảnh báo; nếu Lan vẫn cố bấm Lưu với updatedAt cũ, server trả 409 Conflict bảo vệ dữ liệu của Hùng.",
+      "steps": [
+        { "nodeId": "rx-sf-realtime", "narration": "Hùng vừa lưu xong và server bắn SERVICE_FEE.BULK_CHANGED; vì Lan đang bật isEditing = true nên BLoC chỉ bật isStale = true hiện AppBanner vàng." },
+        { "nodeId": "ui-edit-drafts", "narration": "Lan bỏ qua banner và vẫn bấm Xác nhận với bản nháp mang updatedAt cũ lúc 09:00." },
+        { "nodeId": "bloc-batch-confirm", "viaEdge": "e-ui-confirm", "narration": "ServiceFeeBloc gửi PUT /batch kèm updatedAt cũ lên server." },
+        { "nodeId": "be-sf-routes", "viaEdge": "e-bloc-http-batch", "narration": "Qua kiểm tra quyền serviceFee.edit và Zod schema." },
+        { "nodeId": "svc-sf-stale-check", "viaEdge": "e-tx-stale", "narration": "ensureNotStale thấy updatedAt DB (09:05) lệch hơn 1000ms so với client (09:00) → ném 409 Conflict rollback cả batch." },
+        { "nodeId": "bloc-batch-confirm", "viaEdge": "e-stale-409", "narration": "BLoC bắt ClientException(409), giữ nguyên màn hình và bật hasConflict = true." },
+        { "nodeId": "ui-conflict-banner", "viaEdge": "e-bloc-conflict-ui", "narration": "ServiceFeeScreen hiện hộp thoại yêu cầu Tải lại để Lan lấy biểu phí mới nhất của Hùng." }
+      ]
+    }
+  ]
+}
