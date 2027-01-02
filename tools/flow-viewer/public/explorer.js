@@ -9,11 +9,29 @@
 
 const DEFAULT_CARD_W = 480;
 const DEFAULT_BODY_H = 340;
-const MIN_CARD_W = 320;
-const MAX_CARD_W = 1280;
-const MIN_BODY_H = 140;
-const MAX_BODY_H = 920;
+const MIN_CARD_W = 340;
+const MAX_CARD_W = 1440;
+const MAX_AUTO_W = 1160;
+const MIN_BODY_H = 100;
+const MAX_BODY_H = 2400;
+const MAX_AUTO_H = 1500;
+const CARD_HEAD_H = 54;
+const CARD_GAP_X = 84;
+const CARD_GAP_Y = 38;
 const COL_SPACING = 560;
+
+const EDGE_PALETTE = [
+  "#4daafc", // Blue
+  "#4ec9b0", // Teal
+  "#e5a95c", // Amber
+  "#c586c0", // Orchid
+  "#6ee7b7", // Mint
+  "#f48771", // Coral
+  "#a78bfa", // Violet
+  "#dcdcaa", // Gold
+  "#38bdf8", // Sky
+  "#fb7185", // Rose
+];
 
 const MECH_META = {
   direct: { label: "Direct", color: "#60a5fa" },
@@ -116,17 +134,21 @@ export class CodeExplorer {
 
     const vp = this.el.viewport;
     vp.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(".ex-card") || e.target.closest(".edge-pill") || e.target.closest(".ex-edge-hit")) {
+      if (e.button !== 0 && e.button !== 1) return;
+      const isMiddle = e.button === 1;
+      if (!isMiddle && (e.target.closest(".ex-card") || e.target.closest(".edge-pill") || e.target.closest(".ex-edge-hit"))) {
         return;
       }
+      e.preventDefault();
+      window.getSelection()?.removeAllRanges();
       this._closePopover();
       this._closeTypeTooltip();
       this._panDrag = { x: e.clientX, y: e.clientY, tx: this.tx, ty: this.ty };
       vp.classList.add("dragging");
-      vp.setPointerCapture(e.pointerId);
+      try { vp.setPointerCapture(e.pointerId); } catch {}
     });
 
-    vp.addEventListener("pointermove", (e) => {
+    const onMove = (e) => {
       if (this._panDrag) {
         this.tx = this._panDrag.tx + (e.clientX - this._panDrag.x);
         this.ty = this._panDrag.ty + (e.clientY - this._panDrag.y);
@@ -134,6 +156,7 @@ export class CodeExplorer {
       } else if (this._cardDrag) {
         const card = this.cards.get(this._cardDrag.id);
         if (!card) return;
+        card.userMoved = true;
         const dx = (e.clientX - this._cardDrag.x) / this.scale;
         const dy = (e.clientY - this._cardDrag.y) / this.scale;
         card.x = Math.round(this._cardDrag.origX + dx);
@@ -163,16 +186,19 @@ export class CodeExplorer {
         }
         this._redrawEdges();
       }
-    });
+    };
 
     const endDrag = () => {
+      if (!this._panDrag && !this._cardDrag && !this._cardResize) return;
       this._panDrag = null;
       this._cardDrag = null;
       this._cardResize = null;
       vp.classList.remove("dragging");
     };
-    vp.addEventListener("pointerup", endDrag);
-    vp.addEventListener("pointercancel", endDrag);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+    window.addEventListener("blur", endDrag);
 
     vp.addEventListener(
       "wheel",
@@ -402,7 +428,118 @@ export class CodeExplorer {
     this._renderInspector();
   }
 
-  async openSymbol(symbolId, relativeTo = null, direction = "right") {
+  _estimateAutoSize(detail) {
+    const lines = detail?.lines || [];
+    const chipsByLine = new Map();
+    for (const r of detail?.outgoing || []) {
+      if (!chipsByLine.has(r.line)) chipsByLine.set(r.line, []);
+      chipsByLine.get(r.line).push(r);
+    }
+    let maxW = (detail?.label?.length || 12) * 8.2 + 210;
+    for (const ln of lines) {
+      let lineW = 56 + (ln.text?.length || 0) * 7.8 + 26;
+      for (const r of chipsByLine.get(ln.n) || []) {
+        lineW += (r.targetLabel?.length || 8) * 6.8 + 42;
+      }
+      if (lineW > maxW) maxW = lineW;
+    }
+    const w = Math.max(MIN_CARD_W, Math.min(MAX_AUTO_W, Math.ceil(maxW)));
+    const bodyH = Math.max(MIN_BODY_H, Math.min(MAX_AUTO_H, Math.ceil(lines.length * 21 + 20)));
+    return { w, bodyH };
+  }
+
+  _getCardRect(card) {
+    const w = card.w || card.el?.offsetWidth || DEFAULT_CARD_W;
+    const h =
+      card.el?.offsetHeight ||
+      (card.collapsed ? CARD_HEAD_H : CARD_HEAD_H + (card.bodyH || DEFAULT_BODY_H));
+    return { x: card.x, y: card.y, w, h };
+  }
+
+  _findNonOverlappingPos(startX, startY, newW, newH, excludeId = null) {
+    const existing = [];
+    for (const [cid, c] of this.cards.entries()) {
+      if (cid === excludeId) continue;
+      existing.push(this._getCardRect(c));
+    }
+    let x = Math.round(startX);
+    let y = Math.round(startY);
+    for (let guard = 0; guard < 120; guard++) {
+      const hit = existing.find(
+        (r) =>
+          x < r.x + r.w + CARD_GAP_X &&
+          x + newW + CARD_GAP_X > r.x &&
+          y < r.y + r.h + CARD_GAP_Y &&
+          y + newH + CARD_GAP_Y > r.y
+      );
+      if (!hit) break;
+      y = Math.round(hit.y + hit.h + CARD_GAP_Y);
+    }
+    return { x, y };
+  }
+
+  _resolveCallLine(parentId, childId, direction, explicitLine = null) {
+    if (Number.isFinite(explicitLine) && explicitLine > 0) return explicitLine;
+    const parent = parentId ? this.cards.get(parentId) : null;
+    if (!parent?.detail) return Number.MAX_SAFE_INTEGER;
+    if (direction === "right") {
+      const hit = (parent.detail.outgoing || []).find((r) => r.targetId === childId);
+      return hit ? hit.line : Number.MAX_SAFE_INTEGER;
+    }
+    const hit = (parent.detail.incoming || []).find((r) => r.sourceId === childId);
+    return hit ? hit.line : Number.MAX_SAFE_INTEGER;
+  }
+
+  _reflowSiblings(parentId, direction) {
+    if (!parentId || !this.cards.has(parentId)) return;
+    const parent = this.cards.get(parentId);
+    const pr = this._getCardRect(parent);
+
+    const siblings = [];
+    for (const [cid, c] of this.cards.entries()) {
+      if (c.parentId === parentId && c.direction === direction && !c.userMoved) {
+        siblings.push({ id: cid, card: c });
+      }
+    }
+    if (siblings.length === 0) return;
+
+    siblings.sort((a, b) => (a.card.callLine ?? Infinity) - (b.card.callLine ?? Infinity));
+
+    const siblingIds = new Set(siblings.map((s) => s.id));
+    const fixedRects = [];
+    for (const [cid, c] of this.cards.entries()) {
+      if (!siblingIds.has(cid)) fixedRects.push(this._getCardRect(c));
+    }
+
+    let curY = pr.y;
+    for (const { card } of siblings) {
+      const r = this._getCardRect(card);
+      const x = direction === "left" ? pr.x - (r.w + CARD_GAP_X) : pr.x + pr.w + CARD_GAP_X;
+      let y = Math.round(curY);
+      for (let guard = 0; guard < 120; guard++) {
+        const hit = fixedRects.find(
+          (o) =>
+            x < o.x + o.w + CARD_GAP_X &&
+            x + r.w + CARD_GAP_X > o.x &&
+            y < o.y + o.h + CARD_GAP_Y &&
+            y + r.h + CARD_GAP_Y > o.y
+        );
+        if (!hit) break;
+        y = Math.round(hit.y + hit.h + CARD_GAP_Y);
+      }
+      card.x = Math.round(x);
+      card.y = y;
+      if (card.el) {
+        card.el.style.left = `${card.x}px`;
+        card.el.style.top = `${card.y}px`;
+      }
+      fixedRects.push({ x: card.x, y: card.y, w: r.w, h: r.h });
+      curY = card.y + r.h + CARD_GAP_Y;
+    }
+    this._redrawEdges();
+  }
+
+  async openSymbol(symbolId, relativeTo = null, direction = "right", callLine = null) {
     this._closePopover();
     if (this.cards.has(symbolId)) {
       this._selectCard(symbolId, true);
@@ -413,29 +550,38 @@ export class CodeExplorer {
     if (!res.ok) return;
     const detail = await res.json();
 
-    let x = 60;
-    let y = 60;
+    const { w: newW, bodyH: newBodyH } = this._estimateAutoSize(detail);
+    const newH = CARD_HEAD_H + newBodyH;
+    const resolvedLine = relativeTo ? this._resolveCallLine(relativeTo, symbolId, direction, callLine) : null;
+    let startX = 60;
+    let startY = 60;
     if (relativeTo && this.cards.has(relativeTo)) {
       const parent = this.cards.get(relativeTo);
-      const pw = parent.w || DEFAULT_CARD_W;
-      x = direction === "left" ? parent.x - (DEFAULT_CARD_W + 80) : parent.x + pw + 80;
-      y = parent.y;
-      while ([...this.cards.values()].some((c) => Math.abs(c.x - x) < 120 && Math.abs(c.y - y) < 220)) {
-        y += 280;
-      }
+      const pr = this._getCardRect(parent);
+      startX = direction === "left" ? pr.x - (newW + CARD_GAP_X) : pr.x + pr.w + CARD_GAP_X;
+      startY = pr.y;
     } else if (this.cards.size > 0) {
       let maxRight = 0;
-      for (const c of this.cards.values()) maxRight = Math.max(maxRight, c.x + (c.w || DEFAULT_CARD_W));
-      x = maxRight + 80;
-      y = 60;
+      for (const c of this.cards.values()) {
+        const r = this._getCardRect(c);
+        maxRight = Math.max(maxRight, r.x + r.w);
+      }
+      startX = maxRight + CARD_GAP_X;
+      startY = 60;
     }
+    const { x, y } = this._findNonOverlappingPos(startX, startY, newW, newH);
 
     this.cards.set(symbolId, {
       detail,
       x,
       y,
-      w: DEFAULT_CARD_W,
-      bodyH: null, // null = auto up to DEFAULT_BODY_H; number = user-resized height
+      w: newW,
+      bodyH: newBodyH,
+      parentId: relativeTo && this.cards.has(relativeTo) ? relativeTo : null,
+      direction: relativeTo ? direction : null,
+      callLine: resolvedLine,
+      userMoved: false,
+      needsAutoFit: true,
       collapsed: false,
       el: null,
     });
@@ -443,8 +589,39 @@ export class CodeExplorer {
     this.activeHighlight = null;
     this._renderSidebar();
     this._renderCanvas();
+    this._fitMeasuredCard(symbolId);
+    if (relativeTo && this.cards.has(relativeTo)) {
+      this._reflowSiblings(relativeTo, direction);
+    }
     this._renderInspector();
     this._focusCard(symbolId);
+  }
+
+  _fitMeasuredCard(id) {
+    const card = this.cards.get(id);
+    if (!card || !card.needsAutoFit || card.collapsed || !card.el) return;
+    card.needsAutoFit = false;
+    const bodyEl = card.el.querySelector(".ex-card-body");
+    if (!bodyEl) return;
+
+    bodyEl.style.height = "auto";
+    bodyEl.style.maxHeight = "none";
+    const fitW = Math.max(MIN_CARD_W, Math.min(MAX_AUTO_W, Math.ceil(bodyEl.scrollWidth + 20)));
+    const fitH = Math.max(MIN_BODY_H, Math.min(MAX_AUTO_H, Math.ceil(bodyEl.scrollHeight + 8)));
+    card.w = fitW;
+    card.bodyH = fitH;
+    card.el.style.width = `${fitW}px`;
+    bodyEl.style.height = `${fitH}px`;
+    bodyEl.style.maxHeight = `${fitH}px`;
+
+    if (!card.parentId) {
+      const pos = this._findNonOverlappingPos(card.x, card.y, fitW, card.el.offsetHeight || CARD_HEAD_H + fitH, id);
+      card.x = pos.x;
+      card.y = pos.y;
+      card.el.style.left = `${card.x}px`;
+      card.el.style.top = `${card.y}px`;
+    }
+    this._redrawEdges();
   }
 
   _selectCard(symbolId, pan = false) {
@@ -832,7 +1009,7 @@ export class CodeExplorer {
           if (this.cards.has(targetId)) {
             this._selectLink(id, fromLine, targetId);
           } else {
-            await this.openSymbol(targetId, id, "right");
+            await this.openSymbol(targetId, id, "right", fromLine);
             this._selectLink(id, fromLine, targetId);
           }
         });
@@ -891,7 +1068,7 @@ export class CodeExplorer {
         e.stopPropagation();
         const callerId = b.dataset.callerId;
         const line = Number(b.dataset.callerLine);
-        await this.openSymbol(callerId, detail.id, "left");
+        await this.openSymbol(callerId, detail.id, "left", line);
         this._selectLink(callerId, line, detail.id);
       });
     });
@@ -904,90 +1081,172 @@ export class CodeExplorer {
     const labelsLayer = this.el.edgeLabelsLayer;
     if (!svg) return;
 
-    const defs = `
-      <defs>
-        <marker id="ex-arr-default" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-          <path d="M0 1.5L8.5 5L0 8.5z" fill="#60a5fa"/>
-        </marker>
-        <marker id="ex-arr-hot" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-          <path d="M0 1.5L8.5 5L0 8.5z" fill="#93c5fd"/>
-        </marker>
-      </defs>`;
-
+    const markers = [];
     const paths = [];
-    const pills = [];
+    const pillItems = [];
+    const drawnKeys = new Set();
     let maxW = 1600;
     let maxH = 1200;
+    let edgeIdx = 0;
 
+    this.el.cardsLayer.querySelectorAll(".ex-ref-chip").forEach((chip) => {
+      chip.style.removeProperty("border-color");
+      const dot = chip.querySelector(".ex-mech-dot");
+      if (dot) dot.style.removeProperty("background");
+    });
+
+    const edgesToDraw = [];
     for (const [sourceId, srcCard] of this.cards.entries()) {
-      const srcW = srcCard.w || DEFAULT_CARD_W;
-      maxW = Math.max(maxW, srcCard.x + srcW + 200);
-      maxH = Math.max(maxH, srcCard.y + (srcCard.el?.offsetHeight || 400) + 200);
-
-      const bodyEl = srcCard.el?.querySelector(".ex-card-body");
-      const headH = srcCard.el?.querySelector(".ex-card-head")?.offsetHeight || 50;
-
       for (const ref of srcCard.detail.outgoing || []) {
-        const tgtCard = this.cards.get(ref.targetId);
-        if (!tgtCard) continue;
-        const tgtW = tgtCard.w || DEFAULT_CARD_W;
-
-        let sy = srcCard.y + headH / 2;
-        if (!srcCard.collapsed && bodyEl) {
-          const lineEl = bodyEl.querySelector(`[data-ex-line="${ref.line}"]`);
-          if (lineEl) {
-            const relY = lineEl.offsetTop - bodyEl.scrollTop + lineEl.offsetHeight / 2;
-            const clampedY = Math.max(8, Math.min(bodyEl.clientHeight - 8, relY));
-            sy = srcCard.y + headH + clampedY;
-          }
-        }
-
-        const targetRight = tgtCard.x + tgtW / 2 >= srcCard.x + srcW / 2;
-        const sx = targetRight ? srcCard.x + srcW : srcCard.x;
-        const ex = targetRight ? tgtCard.x : tgtCard.x + tgtW;
-        const ey = tgtCard.y + 26;
-
-        const dx = Math.max(70, Math.abs(ex - sx) * 0.48);
-        const c1x = targetRight ? sx + dx : sx - dx;
-        const c2x = targetRight ? ex - dx : ex + dx;
-        const dPath = `M ${sx} ${sy} C ${c1x} ${sy}, ${c2x} ${ey}, ${ex} ${ey}`;
-        const lx = 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * ex;
-        const ly = (sy + ey) / 2;
-
+        if (!this.cards.has(ref.targetId)) continue;
         const key = `${sourceId}::${ref.line}::${ref.targetId}`;
-        const isSelected =
-          this.selected?.type === "link" &&
-          this.selected.sourceId === sourceId &&
-          this.selected.line === ref.line &&
-          this.selected.targetId === ref.targetId;
-        const isHot = this._hoveredLinkKey === key || isSelected;
-        const meta = MECH_META[ref.mechanism] || MECH_META.direct;
-        const stroke = isHot ? "#60a5fa" : meta.color;
-
-        paths.push(
-          `<g>
-            <circle cx="${sx}" cy="${sy}" r="${isHot ? 4.4 : 3.2}" fill="${stroke}"/>
-            <path d="${dPath}" fill="none" stroke="${stroke}" stroke-width="${isHot ? 2.6 : 1.7}" stroke-opacity="${isHot ? 1 : 0.78}" marker-end="url(#${isHot ? "ex-arr-hot" : "ex-arr-default"})"/>
-            <path class="ex-edge-hit" d="${dPath}" data-link-src="${esc(sourceId)}" data-link-line="${ref.line}" data-link-tgt="${esc(ref.targetId)}"/>
-          </g>`
-        );
-
-        const argCount = (ref.flowEdge?.bindings?.length || ref.argBindings?.length || 0);
-        const pillText = argCount > 0 ? `L${ref.line} · ${argCount} args` : `L${ref.line}`;
-        pills.push(
-          `<button type="button" class="edge-pill ${isSelected ? "selected" : ""}"
-            style="left:${lx}px;top:${ly}px"
-            data-link-src="${esc(sourceId)}" data-link-line="${ref.line}" data-link-tgt="${esc(ref.targetId)}"
-            title="Bấm xem dữ liệu truyền từ ${esc(srcCard.detail.label)} sang ${esc(ref.targetLabel)}">
-            ${esc(pillText)}
-          </button>`
-        );
+        if (drawnKeys.has(key)) continue;
+        drawnKeys.add(key);
+        const argCount = ref.flowEdge?.bindings?.length || ref.argBindings?.length || 0;
+        edgesToDraw.push({
+          sourceId,
+          targetId: ref.targetId,
+          line: ref.line,
+          argCount,
+          isCallbackRef: false,
+          title: `Bấm xem dữ liệu truyền từ ${srcCard.detail.label} sang ${ref.targetLabel}`,
+        });
+      }
+    }
+    for (const [targetId, tgtCard] of this.cards.entries()) {
+      for (const inc of tgtCard.detail.incoming || []) {
+        if (!this.cards.has(inc.sourceId)) continue;
+        const key = `${inc.sourceId}::${inc.line}::${targetId}`;
+        if (drawnKeys.has(key)) continue;
+        drawnKeys.add(key);
+        edgesToDraw.push({
+          sourceId: inc.sourceId,
+          targetId,
+          line: inc.line,
+          argCount: 0,
+          isCallbackRef: true,
+          title: `${inc.sourceLabel} (L${inc.line}) → ${tgtCard.detail.label}`,
+        });
       }
     }
 
+    for (const card of this.cards.values()) {
+      const w = card.w || DEFAULT_CARD_W;
+      maxW = Math.max(maxW, card.x + w + 200);
+      maxH = Math.max(maxH, card.y + (card.el?.offsetHeight || 400) + 200);
+    }
+
+    for (const edge of edgesToDraw) {
+      const { sourceId, targetId, line, argCount, isCallbackRef, title } = edge;
+      const srcCard = this.cards.get(sourceId);
+      const tgtCard = this.cards.get(targetId);
+      if (!srcCard || !tgtCard) continue;
+
+      const srcW = srcCard.w || DEFAULT_CARD_W;
+      const tgtW = tgtCard.w || DEFAULT_CARD_W;
+      const bodyEl = srcCard.el?.querySelector(".ex-card-body");
+      const headH = srcCard.el?.querySelector(".ex-card-head")?.offsetHeight || 50;
+      const cardRect = srcCard.el?.getBoundingClientRect();
+      const bodyRect = bodyEl?.getBoundingClientRect();
+
+      let sy = srcCard.y + headH / 2;
+      if (!srcCard.collapsed && bodyEl && cardRect && bodyRect) {
+        const lineEl = bodyEl.querySelector(`[data-ex-line="${line}"]`);
+        if (lineEl) {
+          const actualScale = (cardRect.width / (srcCard.el.offsetWidth || srcW)) || this.scale || 1;
+          const lineRect = lineEl.getBoundingClientRect();
+          const lineMidInCard = (lineRect.top + lineRect.height / 2 - cardRect.top) / actualScale;
+          const bodyTopInCard = (bodyRect.top - cardRect.top) / actualScale;
+          const bodyBotInCard = (bodyRect.bottom - cardRect.top) / actualScale;
+          const clampedY = Math.max(bodyTopInCard + 8, Math.min(bodyBotInCard - 8, lineMidInCard));
+          sy = srcCard.y + clampedY;
+        }
+      }
+
+      let ey = tgtCard.y + 26;
+      const tgtPort = tgtCard.el?.querySelector(".ex-in-port");
+      if (tgtPort && tgtCard.el) {
+        const tCardRect = tgtCard.el.getBoundingClientRect();
+        const tScale = (tCardRect.width / (tgtCard.el.offsetWidth || tgtW)) || this.scale || 1;
+        const tPortRect = tgtPort.getBoundingClientRect();
+        ey = tgtCard.y + (tPortRect.top + tPortRect.height / 2 - tCardRect.top) / tScale;
+      }
+
+      const targetRight = tgtCard.x + tgtW / 2 >= srcCard.x + srcW / 2;
+      const sx = targetRight ? srcCard.x + srcW : srcCard.x;
+      const ex = targetRight ? tgtCard.x : tgtCard.x + tgtW;
+
+      const dx = Math.max(70, Math.abs(ex - sx) * 0.48);
+      const c1x = targetRight ? sx + dx : sx - dx;
+      const c2x = targetRight ? ex - dx : ex + dx;
+      const dPath = `M ${sx} ${sy} C ${c1x} ${sy}, ${c2x} ${ey}, ${ex} ${ey}`;
+      const lx = 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * ex;
+      const ly = (sy + ey) / 2;
+
+      const key = `${sourceId}::${line}::${targetId}`;
+      const isSelected =
+        this.selected?.type === "link" &&
+        this.selected.sourceId === sourceId &&
+        this.selected.line === line &&
+        this.selected.targetId === targetId;
+      const isHot = this._hoveredLinkKey === key || isSelected;
+
+      const color = EDGE_PALETTE[edgeIdx % EDGE_PALETTE.length];
+      const markerId = `ex-arr-${edgeIdx}`;
+      edgeIdx++;
+
+      markers.push(
+        `<marker id="${markerId}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="${isHot ? 7 : 6}" markerHeight="${isHot ? 7 : 6}" orient="auto">
+          <path d="M0 1.5L8.5 5L0 8.5z" fill="${color}"/>
+        </marker>`
+      );
+
+      const chipEl = srcCard.el?.querySelector(
+        `.ex-ref-chip[data-from-line="${line}"][data-open-target="${CSS.escape(targetId)}"]`
+      );
+      if (chipEl) {
+        chipEl.style.borderColor = color;
+        const dot = chipEl.querySelector(".ex-mech-dot");
+        if (dot) dot.style.background = color;
+      }
+
+      paths.push(
+        `<g>
+          <circle cx="${sx}" cy="${sy}" r="${isHot ? 4.6 : 3.5}" fill="${color}"/>
+          <path d="${dPath}" fill="none" stroke="${color}" stroke-width="${isHot ? 2.8 : 1.9}" stroke-opacity="${isHot ? 1 : 0.85}" ${isCallbackRef ? 'stroke-dasharray="6 4"' : ""} marker-end="url(#${markerId})"/>
+          <path class="ex-edge-hit" d="${dPath}" data-link-src="${esc(sourceId)}" data-link-line="${line}" data-link-tgt="${esc(targetId)}"/>
+        </g>`
+      );
+
+      const pillText = argCount > 0 ? `L${line} · ${argCount} args` : isCallbackRef ? `L${line} · ref` : `L${line}`;
+      pillItems.push({ sourceId, line, targetId, lx, ly, color, isSelected, pillText, title });
+    }
+
+    const placed = [];
+    for (const p of pillItems) {
+      let py = p.ly;
+      for (let g = 0; g < 16; g++) {
+        const hit = placed.some((o) => Math.abs(p.lx - o.lx) < 88 && Math.abs(py - o.ly) < 24);
+        if (!hit) break;
+        py += 24;
+      }
+      p.ly = py;
+      placed.push(p);
+    }
+
+    const pills = pillItems.map(
+      (p) =>
+        `<button type="button" class="edge-pill ${p.isSelected ? "selected" : ""}"
+          style="left:${Math.round(p.lx)}px;top:${Math.round(p.ly)}px;border-color:${p.color}"
+          data-link-src="${esc(p.sourceId)}" data-link-line="${p.line}" data-link-tgt="${esc(p.targetId)}"
+          title="${esc(p.title)}">
+          <span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${p.color};margin-right:5px;vertical-align:middle"></span>${esc(p.pillText)}
+        </button>`
+    );
+
     svg.setAttribute("width", String(maxW));
     svg.setAttribute("height", String(maxH));
-    svg.innerHTML = defs + paths.join("");
+    svg.innerHTML = `<defs>${markers.join("")}</defs>` + paths.join("");
     if (labelsLayer) labelsLayer.innerHTML = pills.join("");
 
     const bindClick = (el) => {
@@ -1027,9 +1286,28 @@ export class CodeExplorer {
     const srcCard = this.cards.get(this.selected.sourceId);
     const tgtCard = this.cards.get(this.selected.targetId);
     if (!srcCard) return;
-    const ref = (srcCard.detail.outgoing || []).find(
+    let ref = (srcCard.detail.outgoing || []).find(
       (r) => r.line === this.selected.line && r.targetId === this.selected.targetId
     );
+    let isCallbackRef = false;
+    if (!ref && tgtCard) {
+      const inc = (tgtCard.detail.incoming || []).find(
+        (i) => i.sourceId === this.selected.sourceId && i.line === this.selected.line
+      );
+      if (inc) {
+        isCallbackRef = true;
+        ref = {
+          line: inc.line,
+          lineText: inc.callText || "",
+          mechanism: inc.mechanism || "direct",
+          targetLabel: tgtCard.detail.label,
+          targetFile: tgtCard.detail.file,
+          targetLine: tgtCard.detail.startLine,
+          targetReturnType: tgtCard.detail.returnType,
+          argBindings: [],
+        };
+      }
+    }
     if (!ref) return;
 
     const meta = MECH_META[ref.mechanism] || MECH_META.direct;
@@ -1037,8 +1315,8 @@ export class CodeExplorer {
 
     headerEl.innerHTML = `
       <div class="insp-meta-row">
-        <span class="insp-kind-pill">Data Passing · ${esc(fe?.mechanismLabel || meta.label)}</span>
-        <span class="ex-source-badge ${fe ? "rich" : ""}">${fe ? "Có ví dụ từ Flow" : "Auto-mapped từ AST"}</span>
+        <span class="insp-kind-pill">${isCallbackRef ? "Callback / Handler Reference" : `Data Passing · ${esc(fe?.mechanismLabel || meta.label)}`}</span>
+        <span class="ex-source-badge ${fe ? "rich" : ""}">${fe ? "Có ví dụ từ Flow" : isCallbackRef ? "Tham chiếu hàm" : "Auto-mapped từ AST"}</span>
       </div>
       <h2 class="insp-title">${esc(srcCard.detail.name)} → ${esc(ref.targetLabel)}</h2>
       <div class="insp-symbol-row">
@@ -1334,7 +1612,7 @@ export class CodeExplorer {
         const tgt = btn.dataset.inspOutTgt;
         const ln = Number(btn.dataset.inspOutLine);
         if (!this.cards.has(tgt)) {
-          await this.openSymbol(tgt, d.id, "right");
+          await this.openSymbol(tgt, d.id, "right", ln);
         }
         this._selectLink(d.id, ln, tgt);
       });
@@ -1390,37 +1668,78 @@ function highlightJson(obj) {
   );
 }
 
-function highlightLine(line, lang, typeNames = null) {
-  const safe = esc(line);
-  const comIdx = safe.indexOf("//");
-  let codePart = safe;
-  let comPart = "";
-  if (comIdx !== -1 && !safe.slice(0, comIdx).includes("http:") && !safe.slice(0, comIdx).includes("https:")) {
-    codePart = safe.slice(0, comIdx);
-    comPart = `<span class="syn-com">${safe.slice(comIdx)}</span>`;
-  }
-  const kwPattern =
-    lang === "dart"
-      ? "\\b(?:final|const|var|void|async|await|return|if|else|for|in|try|catch|throw|class|extends|implements|super|this|new|true|false|null|is|as|required|late|Future|Stream)\\b"
-      : "\\b(?:const|let|var|function|async|await|return|if|else|for|of|in|try|catch|throw|new|class|extends|implements|import|export|from|type|interface|private|public|readonly|true|false|null|undefined|typeof)\\b";
-
-  const tokenRe = new RegExp(
-    `(&quot;[^&]*?&quot;|'[^']*?'|\`[^\`]*?\`)|(${kwPattern})|\\b(_?[A-Z][A-Za-z0-9_]*)\\b|\\b(\\d+)\\b`,
-    "g"
-  );
-  const styled = codePart.replace(tokenRe, (m, str, kw, typ, num) => {
-    if (str) return `<span class="syn-str">${str}</span>`;
-    if (kw) return `<span class="syn-kw">${kw}</span>`;
-    if (typ) {
-      if (typeNames && typeNames.has(typ)) {
-        return `<span class="syn-typ syn-typ-link" data-type-name="${typ}" title="Bấm xem định nghĩa ${typ}">${typ}</span>`;
+function highlightLine(rawLine, lang, typeNames = null) {
+  const line = String(rawLine ?? "");
+  let comStart = -1;
+  let inStr = null;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inStr) {
+      if (ch === "\\" && i + 1 < line.length) {
+        i++;
+        continue;
       }
-      return `<span class="syn-typ">${typ}</span>`;
+      if (ch === inStr) inStr = null;
+      continue;
     }
-    if (num) return `<span class="syn-num">${num}</span>`;
-    return m;
-  });
-  return styled + comPart;
+    if (ch === "'" || ch === '"' || ch === "`") {
+      inStr = ch;
+      continue;
+    }
+    if (ch === "/" && line[i + 1] === "/") {
+      comStart = i;
+      break;
+    }
+  }
+
+  const codePart = comStart === -1 ? line : line.slice(0, comStart);
+  const comPart = comStart === -1 ? "" : `<span class="syn-com">${esc(line.slice(comStart))}</span>`;
+
+  const ctrlKwSet = new Set([
+    "return", "if", "else", "for", "of", "in", "while", "do", "switch", "case",
+    "default", "break", "continue", "try", "catch", "finally", "throw", "await",
+    "yield", "import", "export", "from", "as",
+  ]);
+  const kwSet =
+    lang === "dart"
+      ? new Set(["final", "const", "var", "void", "async", "class", "extends", "implements", "with", "mixin", "enum", "typedef", "super", "this", "new", "true", "false", "null", "is", "required", "late", "static", "abstract", "sealed", "base", "get", "set"])
+      : new Set(["const", "let", "var", "function", "async", "new", "class", "extends", "implements", "type", "interface", "enum", "private", "public", "protected", "readonly", "static", "abstract", "get", "set", "this", "super", "true", "false", "null", "undefined", "typeof", "void", "keyof", "infer"]);
+
+  const tokenRe = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(\b[a-zA-Z_]\w*\b)|(\b\d+(?:\.\d+)?\b)/g;
+  let out = "";
+  let lastIdx = 0;
+  let m;
+  while ((m = tokenRe.exec(codePart)) !== null) {
+    if (m.index > lastIdx) out += esc(codePart.slice(lastIdx, m.index));
+    const [full, strTok, ident, numTok] = m;
+    if (strTok) {
+      out += `<span class="syn-str">${esc(strTok)}</span>`;
+    } else if (ident) {
+      if (ctrlKwSet.has(ident)) {
+        out += `<span class="syn-ctrl">${esc(ident)}</span>`;
+      } else if (kwSet.has(ident)) {
+        out += `<span class="syn-kw">${esc(ident)}</span>`;
+      } else if (/^_?[A-Z][A-Za-z0-9_]*$/.test(ident)) {
+        if (typeNames && typeNames.has(ident)) {
+          out += `<span class="syn-typ syn-typ-link" data-type-name="${esc(ident)}" title="Bấm xem định nghĩa ${esc(ident)}">${esc(ident)}</span>`;
+        } else {
+          out += `<span class="syn-typ">${esc(ident)}</span>`;
+        }
+      } else {
+        const afterTok = codePart.slice(m.index + full.length);
+        if (/^\s*(?:<[^()>{};]*>)?\s*\(/.test(afterTok)) {
+          out += `<span class="syn-fn">${esc(ident)}</span>`;
+        } else {
+          out += `<span class="syn-var">${esc(ident)}</span>`;
+        }
+      }
+    } else if (numTok) {
+      out += `<span class="syn-num">${esc(numTok)}</span>`;
+    }
+    lastIdx = m.index + full.length;
+  }
+  if (lastIdx < codePart.length) out += esc(codePart.slice(lastIdx));
+  return out + comPart;
 }
 
 function linkifyTypeText(typeStr, typeNames, fromFile = "") {

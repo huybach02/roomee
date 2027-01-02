@@ -1,0 +1,1175 @@
+{
+  "schema": "code-explorer-flows/v1",
+  "module": "chat",
+  "title": "Chat End-to-End (Mobile ↔ Backend)",
+  "rootPath": "/media/huybach/8E3A42193A41FEA9/CODE/roomee",
+  "exportedAt": "2027-01-03T00:46:00+07:00",
+  "flows": [
+    {
+      "order": 1,
+      "flowName": "01. Setup & Wiring: Hạ tầng Chat (Routes, Socket, Queue, Flutter)",
+      "steps": [
+        {
+          "step": 1,
+          "filePath": "_backend/src/modules/chat/chatRoutes.ts",
+          "symbolName": "initializeRoutes",
+          "line": 30,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatRoutes.ts::29::10::initializeRoutes",
+          "highlightLines": [31, 33, 34, 41, 56],
+          "title": "Router người thuê & Chat nội bộ (/api/v1/chat)",
+          "note": "Gắn authMiddleware cho toàn bộ /chat: mount /internal, /badge, /workspaces, /listings/:id/messages và /conversations/:id/* của người thuê."
+        },
+        {
+          "step": 2,
+          "filePath": "_backend/src/modules/chat/conversationRoutes.ts",
+          "symbolName": "initializeRoutes",
+          "line": 28,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/conversationRoutes.ts::27::10::initializeRoutes",
+          "highlightLines": [31, 51, 86, 117],
+          "title": "Router khu trọ gắn RBAC (chat.view / chat.reply)",
+          "note": "Mount tại /api/v1/workspaces/:workspaceId/conversations. Mọi endpoint kiểm soát quyền bằng requirePermission('chat.view' | 'chat.reply') hoặc requireWorkspaceOwner() (gỡ thành viên)."
+        },
+        {
+          "step": 3,
+          "filePath": "_backend/src/middlewares/rateLimitMiddleware.ts",
+          "symbolName": "chatSendRateLimiter",
+          "line": 70,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/middlewares/rateLimitMiddleware.ts::69::13::chatSendRateLimiter",
+          "tag": "note",
+          "highlightLines": [70, 71, 72, 73],
+          "title": "Config Rate Limit riêng cho Chat (theo userId)",
+          "note": "Đặt sau authMiddleware, đếm theo req.user.sub (không theo IP chung): gửi tin/ghim tối đa 30 req/phút, typing tối đa 40 req/phút."
+        },
+        {
+          "step": 4,
+          "filePath": "_backend/src/realtime/realtimeRooms.ts",
+          "symbolName": "Rooms",
+          "line": 1,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/realtime/realtimeRooms.ts::0::13::Rooms",
+          "tag": "note",
+          "highlightLines": [2, 3, 4, 5],
+          "title": "Quy ước 3 loại Room Socket.io",
+          "note": "user:{id} (cá nhân/tenant/1-1), ws:{id} (thành viên khu trọ / nhóm nội bộ), ws:{id}:chat (chỉ nhân sự có chat.view mới nhận tin khách thuê)."
+        },
+        {
+          "step": 5,
+          "filePath": "_backend/src/realtime/realtimeService.ts",
+          "symbolName": "resolveRooms",
+          "line": 114,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/realtime/realtimeService.ts::113::15::resolveRooms",
+          "highlightLines": [116, 119, 121, 123],
+          "title": "Tính room theo quyền & đồng bộ khi đổi quyền",
+          "note": "Nguồn duy nhất cấp phòng cho socket; khi quyền thay đổi, notifyPermissionChanged gọi syncRooms(userId) để join/leave room ws:{id}:chat tức thì."
+        },
+        {
+          "step": 6,
+          "filePath": "_backend/src/realtime/socketServer.ts",
+          "symbolName": "initSocketServer",
+          "line": 23,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/realtime/socketServer.ts::22::16::initSocketServer",
+          "tag": "critical",
+          "highlightLines": [41, 49, 63, 66, 67],
+          "title": "Socket.io Handshake JWT & Join Rooms",
+          "note": "CRITICAL: Handshake dùng chung verifyAccessToken (kiểm tra cả Redis blacklist sid). Khi connect tự động gọi resolveRooms và socket.join(rooms)."
+        },
+        {
+          "step": 7,
+          "filePath": "_backend/src/queues/chat/chatQueue.ts",
+          "symbolName": "addPushJob",
+          "line": 20,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/queues/chat/chatQueue.ts::19::15::addPushJob",
+          "tag": "note",
+          "highlightLines": [20, 21, 22],
+          "title": "BullMQ ChatQueue chống trùng job Push",
+          "note": "Hàng đợi nền 'chat-queue' (kế thừa BaseQueue: retry 3 lần, exponential backoff). Đặt jobId = 'chat-push-{messageId}' nên retry cùng clientId không bắn 2 push."
+        },
+        {
+          "step": 8,
+          "filePath": "lib/core/router/app_router.dart",
+          "symbolName": "createAppRouter",
+          "line": 110,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/core/router/app_router.dart::109::9::createAppRouter",
+          "highlightLines": [561, 569, 571, 588],
+          "title": "GoRouter wiring ConversationBloc + realtimeClientOf",
+          "note": "Tạo ConversationBloc theo route cho cả /conversation (tenant/khu trọ) và /internal-conversation (nội bộ), bắt buộc truyền realtimeClient: realtimeClientOf(context)."
+        },
+        {
+          "step": 9,
+          "filePath": "lib/features/chat/presentation/screens/conversation_screen.dart",
+          "symbolName": "isShowing",
+          "line": 55,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/screens/conversation_screen.dart::54::14::isShowing",
+          "highlightLines": [55, 57, 59],
+          "title": "Chặn Push banner đè khi đang mở đúng màn Chat",
+          "note": "Truyền vào PushService tại main.dart: kiểm tra Set _opened và ModalRoute.isCurrent để không hiện local notification cho phòng chat người dùng đang nhìn trực tiếp."
+        }
+      ],
+      "bridges": [
+        {
+          "fromStep": 1,
+          "toStep": 2,
+          "label": "2 cụm route: /chat (tenant+internal) vs /workspaces/:wid/conversations (RBAC)"
+        },
+        {
+          "fromStep": 2,
+          "toStep": 3,
+          "label": "Gắn chatSendRateLimiter (30/p) & chatTypingRateLimiter (40/p)"
+        },
+        {
+          "fromStep": 4,
+          "toStep": 5,
+          "label": "Helper tên room cho resolveRooms"
+        },
+        {
+          "fromStep": 6,
+          "toStep": 8,
+          "label": "WebSocket Socket.io 'sync' ↔ Flutter RealtimeClient"
+        },
+        {
+          "fromStep": 7,
+          "toStep": 9,
+          "label": "BullMQ Push FCM → PushService kiểm tra ConversationScreen.isShowing"
+        }
+      ]
+    },
+    {
+      "order": 2,
+      "flowName": "02. Mở Chat, Tải lịch sử (Cursor seq) & Tải bù khi Reconnect",
+      "steps": [
+        {
+          "step": 1,
+          "filePath": "_backend/src/modules/chat/chatService.ts",
+          "symbolName": "getListingChatContext",
+          "line": 184,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatService.ts::183::15::getListingChatContext",
+          "highlightLines": [189, 190, 206, 214],
+          "title": "Lấy ngữ cảnh Chat khi bấm từ Tin đăng",
+          "note": "Kiểm tra role TENANT & tin đăng còn công khai; tra xem đã có conversation với khu trọ chưa (KHÔNG tạo phòng rỗng); trả attachListing = true nếu thẻ gần nhất không phải tin đăng này."
+        },
+        {
+          "step": 2,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_onLoad",
+          "line": 261,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::260::15::_onLoad",
+          "highlightLines": [275, 281, 290, 293, 309, 310],
+          "title": "Mở màn Chat: nạp Header, 30 tin đầu, Pins & Reads",
+          "note": "Hỗ trợ mở từ listingId hoặc conversationId. Gán sớm conversationId vào state TRƯỚC khi tải tin để không bỏ sót tin realtime đến giữa chừng; sau đó tải song song pins và reads."
+        },
+        {
+          "step": 3,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_fetchMessages",
+          "line": 220,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::219::33::_fetchMessages",
+          "highlightLines": [220, 224, 228],
+          "title": "Gọi API lấy trang tin theo cursor before=<seq>",
+          "note": "Dùng cursor before=<seq> (mặc định limit = 30) thay vì page/offset để tin mới đến liên tục không làm trượt trang."
+        },
+        {
+          "step": 4,
+          "filePath": "_backend/src/repositories/messageRepository.ts",
+          "symbolName": "findPage",
+          "line": 23,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/repositories/messageRepository.ts::22::15::findPage",
+          "highlightLines": [32, 39, 40, 44, 47],
+          "title": "Query phân trang Cursor & lọc ẩn/nội bộ",
+          "note": "LEFT JOIN message_hides để loại tin viewerId đã xoá phía mình; lọc message.seq < :before ORDER BY seq DESC; nếu publicOnly (tenant) chỉ lấy visibility = ALL."
+        },
+        {
+          "step": 5,
+          "filePath": "_backend/src/modules/chat/chatMessageService.ts",
+          "symbolName": "toMessageDtos",
+          "line": 718,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatMessageService.ts::717::15::toMessageDtos",
+          "highlightLines": [719, 724, 728],
+          "title": "Dựng MessageDto kèm replyTo (1 cấp), ảnh & tên",
+          "note": "Batch load các tin replyTo (tránh N+1, chỉ lấy 1 cấp), ghép mentions, reactions, images thumbnailUrl và tên người gửi (kèm withDeleted() để tài khoản đã xoá vẫn hiện tên)."
+        },
+        {
+          "step": 6,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_onLoadMore",
+          "line": 324,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::323::15::_onLoadMore",
+          "highlightLines": [336, 339, 341, 347],
+          "title": "Cuộn lên tải thêm tin cũ hơn",
+          "note": "Lấy oldestSeq = state.messages.last.seq gọi _fetchMessages(before: oldestSeq). Nếu trong lúc tải danh sách vừa bị thay mới (oldestSeq đổi) thì hủy trang này để không đứt mạch."
+        },
+        {
+          "step": 7,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_onFindMessage",
+          "line": 359,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::358::15::_onFindMessage",
+          "highlightLines": [368, 371, 375, 386],
+          "title": "Chạm khung trích / tin ghim: tải từng lô 100 tin tìm tin gốc",
+          "note": "Lặp tải từng batch chatFindPageSize = 100 (có thể bấm Huỷ qua findingId) cho tới khi chạm tới seq của tin gốc. Nếu vượt qua seq mà không thấy → báo 'Tin gốc đã bị xoá'."
+        },
+        {
+          "step": 8,
+          "filePath": "lib/core/realtime/realtime_client.dart",
+          "symbolName": "_ensureSocket",
+          "line": 67,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/core/realtime/realtime_client.dart::66::12::_ensureSocket",
+          "highlightLines": [76, 91, 98, 108, 124],
+          "title": "Socket reconnect phát onResync / Server đá phát onSessionRevoked",
+          "note": "Đọc JWT động qua setAuthFn. Khi mất mạng nối lại (_hasConnectedOnce=true) bắn onResync tải bù. Nếu nhận 'io server disconnect' (logout/thu hồi phiên) thì không tự reconnect."
+        },
+        {
+          "step": 9,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_onRefresh",
+          "line": 398,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::397::15::_onRefresh",
+          "tag": "critical",
+          "highlightLines": [406, 408, 414, 418, 427],
+          "title": "Tải bù sau Reconnect & Chống đứt mạch (hasGap)",
+          "note": "CRITICAL: Chụp newestSeq trước khi gọi mạng. Nếu trang mới nhất đầy 30 tin và messages.last.seq > newestSeq (hasGap = lỡ > 30 tin) → bỏ phần tin cũ phía dưới và đặt hasReachedMax=false để cuộn lên tải lại liền mạch, không bao giờ mất khúc giữa!"
+        },
+        {
+          "step": 10,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_closeIfRemoved",
+          "line": 471,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::470::7::_closeIfRemoved",
+          "highlightLines": [472, 474],
+          "title": "Ẩn ngay Chat nội bộ nếu vừa bị gỡ khỏi khu trọ",
+          "note": "Khi quyền/nhân sự đổi dẫn đến _fetchHeader trả 404 NotFoundException ở chat nội bộ → chuyển state sang failure để ẩn ngay nội dung đang mở."
+        }
+      ],
+      "bridges": [
+        {
+          "fromStep": 2,
+          "toStep": 1,
+          "label": "HTTP GET /api/v1/chat/listings/:listingId/conversation (mở từ tin đăng)"
+        },
+        {
+          "fromStep": 3,
+          "toStep": 4,
+          "label": "HTTP GET .../conversations/:id/messages?before=<seq>&limit=30"
+        },
+        {
+          "fromStep": 4,
+          "toStep": 5,
+          "label": "Message[] → ChatMessageService.toMessageDtos"
+        },
+        {
+          "fromStep": 6,
+          "toStep": 3,
+          "label": "Tải tiếp trang cũ hơn (before = oldestSeq)"
+        },
+        {
+          "fromStep": 7,
+          "toStep": 3,
+          "label": "Tải batch 100 tin tìm tin gốc (before = oldestSeq)"
+        },
+        {
+          "fromStep": 8,
+          "toStep": 9,
+          "label": "Stream realtimeClient.onResync → add(ConversationRefreshEvent)"
+        },
+        {
+          "fromStep": 9,
+          "toStep": 10,
+          "label": "Nếu mất quyền truy cập (404) → _closeIfRemoved"
+        }
+      ]
+    },
+    {
+      "order": 3,
+      "flowName": "03. Gửi tin nhắn End-to-End (Tin đăng / Phòng chat / Retry → Server → Máy nhận)",
+      "steps": [
+        {
+          "step": 1,
+          "filePath": "lib/features/chat/presentation/widgets/chat_composer.dart",
+          "symbolName": "_send",
+          "line": 175,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/widgets/chat_composer.dart::174::7::_send",
+          "highlightLines": [176, 177, 178, 179, 181],
+          "title": "Ngón tay bấm Gửi (validate & mã hoá @[uuid])",
+          "note": "Kiểm tra _isSendable (text ≤ 2000 ký tự; có ảnh không bắt buộc chữ), mã hoá mention thành @[uuid] qua _controller.encodedText, gọi onSend rồi xoá ô nhập & ảnh đã chọn."
+        },
+        {
+          "step": 2,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_onSend",
+          "line": 650,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::649::15::_onSend",
+          "highlightLines": [654, 655, 663, 665, 669],
+          "title": "Tạo tin chờ PendingMessage + UUID clientId",
+          "note": "Sinh UUID clientId (chống gửi trùng khi mạng lag), đẩy ngay PendingMessage lên state.pending (Optimistic UI) và gỡ thẻ attachedListing khỏi composer."
+        },
+        {
+          "step": 3,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_enqueue",
+          "line": 682,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::681::15::_enqueue",
+          "highlightLines": [682, 683],
+          "title": "Hàng đợi gửi tuần tự (_sendQueue)",
+          "note": "Nối chuỗi Future _sendQueue.then(...) đảm bảo bấm gửi nhiều tin liên tiếp vẫn lên server đúng thứ tự, không đảo seq."
+        },
+        {
+          "step": 4,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_deliver",
+          "line": 685,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::684::15::_deliver",
+          "highlightLines": [694, 695, 709, 717, 737, 745],
+          "title": "Upload ảnh 1 lần, gọi API & đổi tin chờ → tin thật",
+          "note": "Upload ảnh (scope: message) và cache imagePaths vào PendingMessage để Retry không upload lại. Chọn sendFromListing (chưa có phòng) hoặc sendMessage. Thành công: huỷ typingThrottle, cập nhật _lastReadSeq, mergeMessages gỡ pending. Lỗi 409: bỏ thẻ listing hết hạn và refresh."
+        },
+        {
+          "step": 5,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_onRetry",
+          "line": 672,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::671::15::_onRetry",
+          "highlightLines": [676, 678, 679],
+          "title": "Chạm 'Thử lại' khi gửi lỗi (giữ clientId & imagePaths)",
+          "note": "Xoá thông báo lỗi trên PendingMessage và đẩy lại đúng clientId cũ (cùng imagePaths đã upload) vào _enqueue — server nhận ra clientId cũ sẽ không tạo tin trùng."
+        },
+        {
+          "step": 6,
+          "filePath": "lib/features/chat/data/chat_repository.dart",
+          "symbolName": "sendMessage",
+          "line": 189,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/data/chat_repository.dart::188::28::sendMessage",
+          "highlightLines": [199, 207, 208],
+          "title": "Gửi HTTP & phát _localChanges cho máy gửi",
+          "note": "Gọi ChatRemoteDataSource kèm X-Socket-Id. Do server không phát realtime ngược về máy gửi, repository phát _localChanges.add(null) để danh sách hội thoại & badge trên chính máy này tự cập nhật."
+        },
+        {
+          "step": 7,
+          "filePath": "_backend/src/modules/chat/chatSchema.ts",
+          "symbolName": "sendTenantMessageSchema",
+          "line": 118,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatSchema.ts::117::13::sendTenantMessageSchema",
+          "tag": "note",
+          "highlightLines": [118, 119, 120],
+          "title": "Zod Schema validate payload gửi tin",
+          "note": "Kiểm tra content ≤ 2000 ký tự, imagePaths ≤ 10, clientId UUID, replyToId/listingId optional và refine bắt buộc có chữ hoặc ảnh."
+        },
+        {
+          "step": 8,
+          "filePath": "_backend/src/modules/chat/chatService.ts",
+          "symbolName": "sendFromListing",
+          "line": 220,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatService.ts::219::15::sendFromListing",
+          "highlightLines": [226, 229, 241, 245],
+          "title": "Nhắn lần đầu từ Tin đăng (tạo phòng + chèn thẻ Listing)",
+          "note": "Kiểm tra clientId đã lưu trước (retry vẫn thành công dù tin đăng vừa ẩn). Chụp ListingCardPayload (giá, diện tích, ảnh bìa) tại thời điểm gửi và gọi ensure() tạo phòng trong transaction."
+        },
+        {
+          "step": 9,
+          "filePath": "_backend/src/repositories/conversationRepository.ts",
+          "symbolName": "ensure",
+          "line": 265,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/repositories/conversationRepository.ts::264::15::ensure",
+          "highlightLines": [270, 279, 282],
+          "title": "Tạo cuộc trò chuyện an toàn đồng thời (orIgnore)",
+          "note": "INSERT ... ON CONFLICT DO NOTHING theo unique (workspaceId, tenantId) rồi SELECT lại id: 2 request đến cùng lúc vẫn chỉ sinh đúng 1 cuộc trò chuyện."
+        },
+        {
+          "step": 10,
+          "filePath": "_backend/src/modules/chat/chatMessageService.ts",
+          "symbolName": "sendMessage",
+          "line": 135,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatMessageService.ts::134::15::sendMessage",
+          "tag": "critical",
+          "highlightLines": [155, 156, 162, 178, 191, 207, 228, 240, 252],
+          "title": "Transaction lõi: Lock → Idempotency → Lưu → Queue",
+          "note": "CRITICAL: Khoá dòng conversation (FOR UPDATE qua lockOrFail) → check trùng clientId (trả lại findSentTogether) → check isReplyable → saveMessages → attach ảnh/mentions → markRead cho người gửi. SAU COMMIT: emitWritten, emitRead và fire-and-forget chatQueue.addPushJob."
+        },
+        {
+          "step": 11,
+          "filePath": "_backend/src/modules/chat/chatMessageService.ts",
+          "symbolName": "saveMessages",
+          "line": 579,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatMessageService.ts::578::16::saveMessages",
+          "highlightLines": [585, 600, 604, 609, 616, 620],
+          "title": "Lưu tin tuần tự & tách 2 mốc Public / Internal",
+          "note": "Lưu từng tin theo đúng thứ tự mảng để seq identity tăng khớp thứ tự. Cập nhật riêng lastMessageSeq (khu trọ thấy) và lastPublicMessageSeq (khách thuê thấy) + cờ awaitingReply (ghi chú nội bộ không làm tắt awaitingReply)."
+        },
+        {
+          "step": 12,
+          "filePath": "_backend/src/modules/chat/chatMessageService.ts",
+          "symbolName": "emitWritten",
+          "line": 640,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatMessageService.ts::639::10::emitWritten",
+          "highlightLines": [645, 648, 650],
+          "title": "Chọn phòng phát theo visibility (không lọt tin nội bộ)",
+          "note": "Gọi sau commit DB: phát full MessageDto (chat_message) và thin event (conversation / internal_conversation) tới đúng roomsFor (chỉ gồm user:{tenantId} khi có tin visibility=ALL)."
+        },
+        {
+          "step": 13,
+          "filePath": "_backend/src/realtime/realtimeService.ts",
+          "symbolName": "emit",
+          "line": 73,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/realtime/realtimeService.ts::72::9::emit",
+          "highlightLines": [82, 83, 85, 89],
+          "title": "Socket.io phát 'sync' trừ chính máy gửi",
+          "note": "Dùng .except(senderSocketId) (lấy từ header X-Socket-Id trong RequestContext) để tránh dội ngược tin về máy vừa bấm gửi."
+        },
+        {
+          "step": 14,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_onMessageReceived",
+          "line": 636,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::635::7::_onMessageReceived",
+          "highlightLines": [639, 641, 644, 645],
+          "title": "Máy người nhận: Gộp tin mới & tắt 'đang nhập'",
+          "note": "Nhận event chat_message từ RealtimeClient, lọc đúng conversationId, gộp vào state.messages (dedup theo id, sort seq DESC) và gỡ ngay trạng thái typing của người gửi."
+        }
+      ],
+      "bridges": [
+        {
+          "fromStep": 1,
+          "toStep": 2,
+          "label": "Callback onSend → ConversationScreen._send → BLoC add(ConversationSendEvent)"
+        },
+        {
+          "fromStep": 6,
+          "toStep": 7,
+          "label": "HTTP POST /api/v1/chat/(listings/:id|conversations/:id)/messages (X-Socket-Id)"
+        },
+        {
+          "fromStep": 7,
+          "toStep": 8,
+          "label": "chatSendRateLimiter (30/p) → validate(schema) → ChatController"
+        },
+        {
+          "fromStep": 8,
+          "toStep": 10,
+          "label": "ChatService.sendAsTenant → ChatMessageService.sendMessage"
+        },
+        {
+          "fromStep": 13,
+          "toStep": 14,
+          "label": "Socket.io 'sync' (entity: chat_message) → Máy người nhận"
+        }
+      ]
+    },
+    {
+      "order": 4,
+      "flowName": "04. Phối hợp phía Khu trọ (Ghi chú nội bộ, @Mention, Tham gia / Rời / Gỡ)",
+      "steps": [
+        {
+          "step": 1,
+          "filePath": "lib/features/chat/presentation/widgets/workspace_composer.dart",
+          "symbolName": "_buildComposer",
+          "line": 39,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/widgets/workspace_composer.dart::38::9::_buildComposer",
+          "highlightLines": [41, 45, 47, 50],
+          "title": "2 Composer tách biệt: Trả lời khách vs Ghi chú nội bộ 🔒",
+          "note": "Dùng Offstage giữ 2 bản nháp độc lập để không bao giờ gửi nhầm ghi chú nội bộ cho khách. Khi isNote=true: tắt onTyping để khách không biết."
+        },
+        {
+          "step": 2,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "getMentionables",
+          "line": 217,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::216::33::getMentionables",
+          "highlightLines": [217, 218],
+          "title": "Gõ '@' tải danh sách người được nhắc",
+          "note": "ChatComposer gọi lại mỗi khi bắt đầu gõ '@' vì thành viên và quyền chat.reply có thể vừa thay đổi."
+        },
+        {
+          "step": 3,
+          "filePath": "_backend/src/modules/chat/chatService.ts",
+          "symbolName": "getMentionables",
+          "line": 649,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatService.ts::648::15::getMentionables",
+          "highlightLines": [657, 665, 666],
+          "title": "Phân quyền ai được @mention ai",
+          "note": "Chủ trọ nhắc được MỌI nhân sự có chat.reply (để giao việc); nhân sự chỉ nhắc được chủ trọ và các thành viên thực tế đã tham gia. Chủ trọ luôn đứng đầu."
+        },
+        {
+          "step": 4,
+          "filePath": "_backend/src/modules/chat/chatSchema.ts",
+          "symbolName": "sendWorkspaceMessageSchema",
+          "line": 124,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatSchema.ts::123::13::sendWorkspaceMessageSchema",
+          "tag": "note",
+          "highlightLines": [124, 125, 126],
+          "title": "Schema gửi tin khu trọ (thêm cờ isInternal)",
+          "note": "isInternal=true đánh dấu MessageVisibility.INTERNAL: chỉ phía khu trọ thấy, không push, không đổi awaitingReply, không giao việc."
+        },
+        {
+          "step": 5,
+          "filePath": "_backend/src/modules/chat/conversationController.ts",
+          "symbolName": "sendMessage",
+          "line": 107,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/conversationController.ts::106::9::sendMessage",
+          "highlightLines": [113, 117, 123],
+          "title": "ConversationController.sendMessage (RBAC chat.reply)",
+          "note": "Route /workspaces/:workspaceId/conversations/:id/messages đã đi qua requirePermission('chat.reply'), chatSendRateLimiter và validate."
+        },
+        {
+          "step": 6,
+          "filePath": "_backend/src/modules/chat/chatService.ts",
+          "symbolName": "sendWorkspaceMessage",
+          "line": 500,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatService.ts::499::15::sendWorkspaceMessage",
+          "tag": "critical",
+          "highlightLines": [513, 516, 521, 537, 540, 541, 549],
+          "title": "Gửi tin khu trọ, giao việc @mention & bắn thông báo",
+          "note": "CRITICAL: assertCanSend (chủ trọ hoặc nhân sự đã tham gia + còn chat.reply). Chủ trọ gửi tin công khai: tự thành thành viên & assignMembers cho người được nhắc. Ghi chú nội bộ không đổi thành viên. Bắn notificationService.notify('chat.mention') bất đồng bộ."
+        },
+        {
+          "step": 7,
+          "filePath": "_backend/src/utils/chatMention.ts",
+          "symbolName": "parseMentionIds",
+          "line": 5,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/utils/chatMention.ts::4::16::parseMentionIds",
+          "highlightLines": [5, 8, 9],
+          "title": "Trích xuất UUID từ token @[userId]",
+          "note": "Regex tách UUID từ nội dung tin, loại trùng bằng Set và lowercase để khớp DB."
+        },
+        {
+          "step": 8,
+          "filePath": "_backend/src/modules/chat/chatService.ts",
+          "symbolName": "assignMembers",
+          "line": 968,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatService.ts::967::16::assignMembers",
+          "highlightLines": [975, 976, 982, 983, 984],
+          "title": "Chủ trọ giao việc → nâng joinedVia = ASSIGNED",
+          "note": "Thêm/nâng thành viên thành ASSIGNED (không được tự rời). Nếu là người mới thêm: ghi 2 tin hệ thống 'added' (INTERNAL cho nội bộ) và 'joined' (ALL báo khách)."
+        },
+        {
+          "step": 9,
+          "filePath": "_backend/src/modules/chat/chatService.ts",
+          "symbolName": "join",
+          "line": 672,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatService.ts::671::15::join",
+          "highlightLines": [680, 684, 685, 686],
+          "title": "Nhân sự bấm Tham gia (SELF)",
+          "note": "Kiểm tra chat.reply, thêm dòng ConversationMember với joinedVia = SELF và sinh tin hệ thống 'joined' công khai."
+        },
+        {
+          "step": 10,
+          "filePath": "_backend/src/modules/chat/chatService.ts",
+          "symbolName": "leave",
+          "line": 694,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatService.ts::693::15::leave",
+          "highlightLines": [700, 711, 714, 715],
+          "title": "Nhân sự tự rời (chặn chủ trọ & ASSIGNED)",
+          "note": "Chủ trọ hoặc thành viên ASSIGNED bị chặn 403. Nhân sự SELF rời → xoá thành viên & sinh tin hệ thống 'left' (INTERNAL, khách không thấy)."
+        },
+        {
+          "step": 11,
+          "filePath": "_backend/src/modules/chat/chatService.ts",
+          "symbolName": "removeMember",
+          "line": 720,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatService.ts::719::15::removeMember",
+          "highlightLines": [728, 738, 740],
+          "title": "Chủ trọ gỡ nhân sự khỏi cuộc trò chuyện",
+          "note": "Route bảo vệ bởi requireWorkspaceOwner(). Không gỡ được chính chủ trọ. Xoá thành viên và ghi tin hệ thống 'removed' (INTERNAL)."
+        }
+      ],
+      "bridges": [
+        {
+          "fromStep": 1,
+          "toStep": 4,
+          "label": "HTTP POST /api/v1/workspaces/:wid/conversations/:id/messages"
+        },
+        {
+          "fromStep": 2,
+          "toStep": 3,
+          "label": "HTTP GET /api/v1/workspaces/:wid/conversations/:id/mentionables"
+        },
+        {
+          "fromStep": 4,
+          "toStep": 5,
+          "label": "Middleware requirePermission('chat.reply') → validate"
+        }
+      ]
+    },
+    {
+      "order": 5,
+      "flowName": "05. Chat Nội bộ (Nhóm chung & 1-1 riêng tư Chủ trọ ↔ Nhân sự)",
+      "steps": [
+        {
+          "step": 1,
+          "filePath": "lib/features/chat/presentation/screens/chat_home_screen.dart",
+          "symbolName": "build",
+          "line": 54,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/screens/chat_home_screen.dart::53::9::build",
+          "highlightLines": [58, 63, 79, 82],
+          "title": "Tab Nhắn tin: Khách thuê | Nội bộ (2 badge riêng)",
+          "note": "Chủ trọ/nhân sự thấy 2 mục trong IndexedStack kèm 2 số đỏ tách biệt (total - internal vs internal). Nhân sự không có chat.view tự mở sẵn mục Nội bộ."
+        },
+        {
+          "step": 2,
+          "filePath": "lib/features/chat/presentation/bloc/internal_chat_cubit.dart",
+          "symbolName": "load",
+          "line": 54,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/internal_chat_cubit.dart::53::15::load",
+          "highlightLines": [58, 60],
+          "title": "InternalChatCubit tự cập nhật khi đổi nhân sự/vai trò",
+          "note": "Nghe realtime internal_conversation + staff + role + permission và onLocalChange qua RefreshCoalescer (500ms) để tải danh sách mới nhất."
+        },
+        {
+          "step": 3,
+          "filePath": "_backend/src/modules/chat/internalChatService.ts",
+          "symbolName": "getWorkspaces",
+          "line": 89,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/internalChatService.ts::88::15::getWorkspaces",
+          "highlightLines": [92, 102, 109, 138],
+          "title": "Liệt kê Nhóm chung & Đủ nhân sự theo trạng thái",
+          "note": "Không cần quyền chat.view/chat.reply — chỉ cần vào được khu trọ. Tính state cho từng người: active / on_leave / locked / left (chỉ hiện left nếu cuộc 1-1 đã có tin) và cờ isTemporary."
+        },
+        {
+          "step": 4,
+          "filePath": "lib/features/chat/presentation/screens/internal_chat_list_screen.dart",
+          "symbolName": "_open",
+          "line": 75,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/screens/internal_chat_list_screen.dart::74::15::_open",
+          "highlightLines": [81, 82, 92, 106],
+          "title": "Chạm nhóm chung hoặc đồng nghiệp để mở phòng",
+          "note": "Nếu chưa từng nhắn (conversationId==null): chặn nếu đối phương không active, ngược lại hiện LoadingScreen gọi openInternal tạo lazy rồi mở ConversationScreen."
+        },
+        {
+          "step": 5,
+          "filePath": "_backend/src/modules/chat/internalChatService.ts",
+          "symbolName": "openGroup",
+          "line": 180,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/internalChatService.ts::179::15::openGroup",
+          "highlightLines": [184, 186, 187],
+          "title": "Mở hoặc tạo Nhóm chung duy nhất của khu trọ",
+          "note": "Dùng unique partial index UQ_conversations_internal_group (workspaceId WHERE type='internal_group') và ensureInternal chống tạo trùng."
+        },
+        {
+          "step": 6,
+          "filePath": "_backend/src/modules/chat/internalChatService.ts",
+          "symbolName": "openDirect",
+          "line": 195,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/internalChatService.ts::194::15::openDirect",
+          "tag": "critical",
+          "highlightLines": [201, 204, 211, 215],
+          "title": "Tạo phòng 1-1 chuẩn hoá cặp low < high",
+          "note": "CRITICAL: Sắp xếp pair = [min(id), max(id)] vào directUserLowId/directUserHighId (kèm CHECK low < high) để A-B và B-A luôn là đúng 1 phòng. Kiểm tra canReceive trước khi tạo."
+        },
+        {
+          "step": 7,
+          "filePath": "_backend/src/modules/chat/internalChatService.ts",
+          "symbolName": "getInternalConversationOrFail",
+          "line": 455,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/internalChatService.ts::454::16::getInternalConversationOrFail",
+          "tag": "critical",
+          "highlightLines": [460, 462, 466, 469],
+          "title": "Cổng bảo mật 1-1 (Chủ trọ & ADMIN cũng không xem lén)",
+          "note": "CRITICAL PRIVACY: Mọi thao tác nội bộ đi qua đây. Cuộc 1-1 chỉ 2 người trong cuộc thấy; không có ngoại lệ cho Chủ trọ hay ADMIN. Không đạt trả 404 (không lộ sự tồn tại)."
+        },
+        {
+          "step": 8,
+          "filePath": "_backend/src/modules/chat/internalChatService.ts",
+          "symbolName": "sendMessage",
+          "line": 340,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/internalChatService.ts::339::15::sendMessage",
+          "highlightLines": [345, 355, 362, 374],
+          "title": "Gửi tin nội bộ (khoá 1-1 khi đối phương nghỉ)",
+          "note": "Qua getWritableConversationOrFail (cuộc 1-1 trả 409 nếu đối phương left/locked/on_leave). Tái sử dụng ChatMessageService.sendMessage (visibility=ALL) và bắn thông báo 'chat.internalMention' cho @mention nhóm chung."
+        },
+        {
+          "step": 9,
+          "filePath": "_backend/src/modules/chat/chatMessageService.ts",
+          "symbolName": "roomsOf",
+          "line": 691,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatMessageService.ts::690::10::roomsOf",
+          "highlightLines": [701, 704, 710],
+          "title": "Cô lập room realtime (không bao giờ lọt sang khách)",
+          "note": "INTERNAL_GROUP phát vào ws:{id}; INTERNAL_DIRECT chỉ phát vào [user:{low}, user:{high}]. Hoàn toàn tách biệt với room ws:{id}:chat và user:{tenantId}."
+        }
+      ],
+      "bridges": [
+        {
+          "fromStep": 1,
+          "toStep": 2,
+          "label": "IndexedStack mở InternalChatListScreen → InternalChatCubit.load()"
+        },
+        {
+          "fromStep": 2,
+          "toStep": 3,
+          "label": "HTTP GET /api/v1/chat/internal"
+        },
+        {
+          "fromStep": 4,
+          "toStep": 5,
+          "label": "HTTP PUT /api/v1/chat/internal/workspaces/:wid/group"
+        },
+        {
+          "fromStep": 4,
+          "toStep": 6,
+          "label": "HTTP PUT /api/v1/chat/internal/workspaces/:wid/direct/:userId"
+        },
+        {
+          "fromStep": 6,
+          "toStep": 8,
+          "label": "HTTP POST /api/v1/chat/internal/conversations/:id/messages"
+        },
+        {
+          "fromStep": 8,
+          "toStep": 9,
+          "label": "ChatMessageService.sendMessage → emitWritten → roomsOf"
+        }
+      ]
+    },
+    {
+      "order": 6,
+      "flowName": "06. Tương tác Tin nhắn & Cuộc trò chuyện (Thu hồi, Ghim, Reaction, Xoá)",
+      "steps": [
+        {
+          "step": 1,
+          "filePath": "lib/features/chat/presentation/screens/conversation_screen.dart",
+          "symbolName": "_menuAction",
+          "line": 262,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/screens/conversation_screen.dart::261::42::_menuAction",
+          "highlightLines": [274, 297, 307, 314, 323],
+          "title": "Menu nhấn giữ tin nhắn (tính động hạn thu hồi 15p)",
+          "note": "Tính danh sách action ngay lúc mở menu vì hạn thu hồi 15 phút trôi qua mà UI không rebuild. Điều phối React (chạm lại emoji cũ = bỏ), Pin/Unpin, Recall, Hide, Reply, Copy, Download."
+        },
+        {
+          "step": 2,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_runMessageAction",
+          "line": 611,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::610::15::_runMessageAction",
+          "highlightLines": [618, 620, 622, 623],
+          "title": "Khóa isSubmitting (LoadingOverlay) cho Recall / Pin / Hide",
+          "note": "Wrapper dùng chung chống bấm đúp, áp dụng state transform sau khi server xác nhận và đẩy lỗi vào actionError."
+        },
+        {
+          "step": 3,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_onReact",
+          "line": 572,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::571::15::_onReact",
+          "highlightLines": [592, 594, 600, 603],
+          "title": "Thả cảm xúc Optimistic (lỗi tự hoàn tác)",
+          "note": "Cập nhật ngay state.setReaction trước khi gọi API để phản hồi tức thì; nếu API lỗi tự rollback về emoji cũ (previous)."
+        },
+        {
+          "step": 4,
+          "filePath": "_backend/src/utils/constanst.ts",
+          "symbolName": "CHAT_RECALL_WINDOW_MINUTES",
+          "line": 121,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/utils/constanst.ts::120::13::CHAT_RECALL_WINDOW_MINUTES",
+          "tag": "note",
+          "highlightLines": [115, 117, 119, 121],
+          "title": "Hằng số giới hạn (15p thu hồi, 3 ghim tin, 5 ghim cuộc, 6 emoji)",
+          "note": "Đồng bộ 2 phía Mobile & BE: CHAT_RECALL_WINDOW_MINUTES=15, CHAT_MAX_PINS=3 (tách riêng public & internal), CHAT_MAX_PINNED_CONVERSATIONS=5, CHAT_REACTIONS=[👍,❤️,😂,😮,😢,🙏]."
+        },
+        {
+          "step": 5,
+          "filePath": "_backend/src/modules/chat/chatMessageService.ts",
+          "symbolName": "recall",
+          "line": 261,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatMessageService.ts::260::15::recall",
+          "tag": "critical",
+          "highlightLines": [267, 274, 281, 286, 294, 305, 309],
+          "title": "Thu hồi tin & tính lại awaitingReply",
+          "note": "CRITICAL: Lock cuộc trò chuyện, chỉ chủ tin TEXT/IMAGE mới thu hồi được. Detach ảnh (đẩy ImageCleanupQueue), tính lại awaitingReply từ tin public cuối chưa thu hồi, emit UPDATED."
+        },
+        {
+          "step": 6,
+          "filePath": "_backend/src/repositories/messageRepository.ts",
+          "symbolName": "recall",
+          "line": 95,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/repositories/messageRepository.ts::94::15::recall",
+          "highlightLines": [99, 100, 101, 106, 112, 113],
+          "title": "Atomic SQL check hạn 15 phút theo giờ Postgres",
+          "note": "So sánh 'createdAt' > NOW() - INTERVAL '15 minutes' ngay trong câu UPDATE (chống lệch giờ client), xoá trắng content/replyToId/pinnedAt và xoá mentions + reactions."
+        },
+        {
+          "step": 7,
+          "filePath": "_backend/src/queues/image/imageCleanupWorker.ts",
+          "symbolName": "handleJob",
+          "line": 20,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/queues/image/imageCleanupWorker.ts::19::18::handleJob",
+          "highlightLines": [20, 21],
+          "title": "ImageCleanupWorker xoá ảnh thật trên Cloudinary",
+          "note": "Worker nền nhận danh sách removedImageIds sau khi thu hồi và gọi imageService.deleteTempImages (nếu queue lỗi vẫn còn cron dọn ảnh tạm xoá tiếp)."
+        },
+        {
+          "step": 8,
+          "filePath": "_backend/src/modules/chat/chatMessageService.ts",
+          "symbolName": "setPinned",
+          "line": 321,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatMessageService.ts::320::15::setPinned",
+          "highlightLines": [332, 346, 351, 362, 386, 391],
+          "title": "Ghim / Bỏ ghim tin (tối đa 3/visibility + tin hệ thống)",
+          "note": "Đếm tối đa 3 tin ghim TÁCH RIÊNG giữa công khai và ghi chú nội bộ (để khách không đoán được có ghi chú). Sinh tin hệ thống pinned/unpinned cùng visibility trỏ replyToId vào tin gốc."
+        },
+        {
+          "step": 9,
+          "filePath": "_backend/src/modules/chat/chatMessageService.ts",
+          "symbolName": "react",
+          "line": 398,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatMessageService.ts::397::15::react",
+          "highlightLines": [407, 414, 427],
+          "title": "Thả cảm xúc (lock chống race với thu hồi)",
+          "note": "Lock cuộc trò chuyện để không thả reaction vào tin đang thu hồi. Chỉ phát CHAT_MESSAGE.UPDATED (không push, không tính chưa đọc, không đẩy cuộc trò chuyện lên đầu)."
+        },
+        {
+          "step": 10,
+          "filePath": "_backend/src/modules/chat/chatMessageService.ts",
+          "symbolName": "hide",
+          "line": 432,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatMessageService.ts::431::15::hide",
+          "highlightLines": [448, 450, 456],
+          "title": "Xoá phía mình (bảng message_hides, không giới hạn giờ)",
+          "note": "Chỉ ẩn tin ở phía người gọi để giữ bằng chứng cho phía còn lại. Emit CHAT_MESSAGE.DELETED & CONVERSATION.UPDATED riêng tới Rooms.user(userId)."
+        },
+        {
+          "step": 11,
+          "filePath": "_backend/src/modules/chat/chatService.ts",
+          "symbolName": "pinConversation",
+          "line": 1005,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatService.ts::1004::16::pinConversation",
+          "highlightLines": [1011, 1016, 1025, 1026],
+          "title": "Ghim cuộc trò chuyện riêng từng người (tối đa 5)",
+          "note": "Lưu tại conversation_reads.pinnedAt (chỉ người ghim thấy, đưa lên đầu danh sách nhưng vẫn xếp theo tin mới nhất). Phía khu trọ đếm giới hạn 5 riêng từng khu trọ."
+        },
+        {
+          "step": 12,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_state.dart",
+          "symbolName": "applyUpdate",
+          "line": 161,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_state.dart::160::20::applyUpdate",
+          "highlightLines": [164, 167, 173, 180],
+          "title": "Đồng bộ tin gốc, khung trích replyTo, pins & pending",
+          "note": "Khi nhận bản tin đã cập nhật: sửa tin gốc trong messages, sửa luôn mọi bong bóng đang replyTo tin đó, sắp xếp lại pins và bỏ replyTo khỏi pending nếu tin gốc bị thu hồi."
+        }
+      ],
+      "bridges": [
+        {
+          "fromStep": 1,
+          "toStep": 2,
+          "label": "BLoC add(Recall / Pin / Hide Event)"
+        },
+        {
+          "fromStep": 1,
+          "toStep": 3,
+          "label": "BLoC add(ConversationReactEvent)"
+        },
+        {
+          "fromStep": 2,
+          "toStep": 5,
+          "label": "HTTP POST .../messages/:messageId/recall"
+        },
+        {
+          "fromStep": 2,
+          "toStep": 8,
+          "label": "HTTP PUT/DELETE .../messages/:messageId/pin"
+        },
+        {
+          "fromStep": 2,
+          "toStep": 10,
+          "label": "HTTP DELETE .../messages/:messageId"
+        },
+        {
+          "fromStep": 3,
+          "toStep": 9,
+          "label": "HTTP PUT .../messages/:messageId/reaction (validate reactSchema)"
+        },
+        {
+          "fromStep": 5,
+          "toStep": 7,
+          "label": "BullMQ 'image-cleanup-queue' → ImageCleanupWorker"
+        },
+        {
+          "fromStep": 5,
+          "toStep": 12,
+          "label": "Socket.io 'sync' (chat_message: updated) → applyUpdate"
+        }
+      ]
+    },
+    {
+      "order": 7,
+      "flowName": "07. Trạng thái Đã xem (Read Receipt) & Đang nhập (Typing)",
+      "steps": [
+        {
+          "step": 1,
+          "filePath": "lib/features/chat/presentation/screens/conversation_screen.dart",
+          "symbolName": "_markSeen",
+          "line": 106,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/screens/conversation_screen.dart::105::7::_markSeen",
+          "highlightLines": [107, 110, 111],
+          "title": "Điều kiện tính 'Đã xem' (foreground & route trên cùng)",
+          "note": "Chỉ kích hoạt khi app đang mở (AppLifecycleState.resumed) và màn chat đang là ModalRoute trên cùng (không tính nếu đang bị bottom sheet / màn khác che)."
+        },
+        {
+          "step": 2,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_onSeen",
+          "line": 792,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::791::7::_onSeen",
+          "highlightLines": [793],
+          "title": "Debounce 1 giây gom các tin đến liên tiếp",
+          "note": "Đặt Timer _readDelay (1s) trước khi gọi _flushRead để không gọi API liên tục khi đối phương bắn 5 tin liền nhau."
+        },
+        {
+          "step": 3,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_flushRead",
+          "line": 796,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::795::15::_flushRead",
+          "highlightLines": [801, 804, 806, 812],
+          "title": "Gửi mốc newestSeq (tự flush khi thoát màn)",
+          "note": "Bỏ qua nếu newestSeq <= _lastReadSeq. Cập nhật lạc quan _lastReadSeq, rollback về previousSeq nếu rớt mạng. close() cũng tự gọi _flushRead nếu còn timer chờ."
+        },
+        {
+          "step": 4,
+          "filePath": "_backend/src/modules/chat/chatMessageService.ts",
+          "symbolName": "markRead",
+          "line": 489,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatMessageService.ts::488::15::markRead",
+          "highlightLines": [496, 502, 507, 513],
+          "title": "Lưu bookmark GREATEST(lastReadSeq) & cập nhật badge",
+          "note": "Kẹp readSeq = minSeq(seq, maxSeq) chống đánh dấu vượt tin cuối; upsert DB chỉ tiến không lùi. Emit cập nhật badge tới Rooms.user(userId); chỉ gọi emitRead khi isShared=true (nhân sự chỉ có chat.view không tính là khu trọ đã xem)."
+        },
+        {
+          "step": 5,
+          "filePath": "_backend/src/modules/chat/chatMessageService.ts",
+          "symbolName": "emitRead",
+          "line": 545,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatMessageService.ts::544::16::emitRead",
+          "tag": "critical",
+          "highlightLines": [555, 556, 558, 567, 568],
+          "title": "Phát Read Receipt (chặn lộ ghi chú & danh tính nhân sự)",
+          "note": "CRITICAL PRIVACY: Kẹp visibleSeq <= lastPublicMessageSeq để khách không đoán ra có ghi chú nội bộ. Khi báo cho tenant đặt userId=null, name=null, actorId=null (chỉ hiện 'Đã xem', không lộ tên nhân sự)."
+        },
+        {
+          "step": 6,
+          "filePath": "lib/utils/constanst.dart",
+          "symbolName": "chatTypingInterval",
+          "line": 22,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/utils/constanst.dart::21::15::chatTypingInterval",
+          "tag": "note",
+          "highlightLines": [22, 25],
+          "title": "Config Typing: gửi thưa 3s, tự tắt sau 6s",
+          "note": "chatTypingInterval = 3s, chatTypingTimeout = 6s — khớp với chatTypingRateLimiter (40 req/phút) bên Backend."
+        },
+        {
+          "step": 7,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_onTyping",
+          "line": 537,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::536::15::_onTyping",
+          "highlightLines": [541, 542, 544],
+          "title": "Throttle 3s gửi tín hiệu Đang nhập qua HTTP",
+          "note": "Dùng HTTP thay vì mở chiều socket gửi lên để đi chung middleware kiểm tra quyền & rate limit. Viết ghi chú nội bộ không kích hoạt hàm này."
+        },
+        {
+          "step": 8,
+          "filePath": "_backend/src/modules/chat/chatMessageService.ts",
+          "symbolName": "notifyTyping",
+          "line": 519,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatMessageService.ts::518::15::notifyTyping",
+          "highlightLines": [524, 532, 534],
+          "title": "Chuyển lời Đang nhập qua Socket (không DB / không Push)",
+          "note": "Phát tạm CHAT_TYPING kèm TypingDto { userId, name, senderRole } tới các room liên quan trừ Rooms.user(userId)."
+        },
+        {
+          "step": 9,
+          "filePath": "lib/features/chat/presentation/bloc/conversation_bloc.dart",
+          "symbolName": "_onTypingReceived",
+          "line": 551,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/conversation_bloc.dart::550::7::_onTypingReceived",
+          "highlightLines": [555, 556, 557, 560],
+          "title": "Hiện 'đang nhập' & Timer 6s tự tắt theo từng người",
+          "note": "Mỗi userId có Timer 6s riêng; hết hạn phát ConversationTypingExpiredEvent (hoặc xoá sớm ngay khi tin nhắn của người đó tới)."
+        }
+      ],
+      "bridges": [
+        {
+          "fromStep": 1,
+          "toStep": 2,
+          "label": "BLoC add(ConversationSeenEvent)"
+        },
+        {
+          "fromStep": 3,
+          "toStep": 4,
+          "label": "HTTP POST .../conversations/:id/read { seq }"
+        },
+        {
+          "fromStep": 6,
+          "toStep": 7,
+          "label": "Config chatTypingInterval (3s)"
+        },
+        {
+          "fromStep": 7,
+          "toStep": 8,
+          "label": "HTTP POST .../conversations/:id/typing (chatTypingRateLimiter 40/p)"
+        },
+        {
+          "fromStep": 8,
+          "toStep": 9,
+          "label": "Socket.io 'sync' (entity: chat_typing) → ConversationTypingReceivedEvent"
+        }
+      ]
+    },
+    {
+      "order": 8,
+      "flowName": "08. Push FCM nền (BullMQ), Deep-link & Số đỏ Badge (Attention)",
+      "steps": [
+        {
+          "step": 1,
+          "filePath": "_backend/src/queues/chat/chatQueue.ts",
+          "symbolName": "addPushJob",
+          "line": 20,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/queues/chat/chatQueue.ts::19::15::addPushJob",
+          "tag": "note",
+          "highlightLines": [20, 21, 22],
+          "title": "Đẩy job Push bất đồng bộ vào BullMQ 'chat-queue'",
+          "note": "jobId = 'chat-push-{messageId}' chống trùng job khi retry; retry 3 lần với exponential backoff."
+        },
+        {
+          "step": 2,
+          "filePath": "_backend/src/queues/chat/chatWorker.ts",
+          "symbolName": "handleJob",
+          "line": 54,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/queues/chat/chatWorker.ts::53::18::handleJob",
+          "highlightLines": [55, 57, 61, 62, 64],
+          "title": "ChatWorker lọc tin hợp lệ trước khi Push",
+          "note": "Concurrency=5. Bỏ qua nếu FCM tắt, tin không tồn tại, tin là ghi chú INTERNAL hoặc đã bị thu hồi trước lúc worker chạy."
+        },
+        {
+          "step": 3,
+          "filePath": "_backend/src/queues/chat/chatWorker.ts",
+          "symbolName": "buildPush",
+          "line": 67,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/queues/chat/chatWorker.ts::66::16::buildPush",
+          "highlightLines": [70, 71, 72, 73],
+          "title": "Phân nhánh 3 loại người nhận Push",
+          "note": "Không có tenant → buildInternalPush (nhóm chung trừ người đã có thông báo @mention, 1-1 gửi người kia); tenant gửi → buildWorkspacePush; khu trọ gửi → buildTenantPush."
+        },
+        {
+          "step": 4,
+          "filePath": "_backend/src/queues/chat/chatWorker.ts",
+          "symbolName": "buildWorkspacePush",
+          "line": 178,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/queues/chat/chatWorker.ts::177::16::buildWorkspacePush",
+          "tag": "critical",
+          "highlightLines": [189, 193, 213, 219],
+          "title": "Chính sách định tuyến Push phía Khu trọ",
+          "note": "CRITICAL: Đã có thành viên còn chat.reply → chỉ gửi thành viên. Chưa ai tham gia → gửi mọi nhân sự có chat.reply; không có nhân sự → fallback về chủ trọ."
+        },
+        {
+          "step": 5,
+          "filePath": "_backend/src/queues/chat/chatWorker.ts",
+          "symbolName": "send",
+          "line": 240,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/queues/chat/chatWorker.ts::239::16::send",
+          "highlightLines": [241, 247, 253, 263],
+          "title": "Gom FCM token theo ngôn ngữ (vi/en) & dọn token chết",
+          "note": "Dịch tiêu đề/preview theo locale từng thiết bị, thay @[uuid] bằng tên, cắt 100 ký tự an toàn emoji, rồi xoá invalidTokens khỏi bảng refresh_tokens."
+        },
+        {
+          "step": 6,
+          "filePath": "_backend/src/services/pushService.ts",
+          "symbolName": "sendMulticast",
+          "line": 47,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/services/pushService.ts::46::15::sendMulticast",
+          "highlightLines": [56, 58, 70, 74, 90],
+          "title": "Gửi FCM Multicast (500 token/lần, gom theo tag)",
+          "note": "Đặt android.tag = conversationId và apns-collapse-id = conversationId để tin mới cùng cuộc trò chuyện thay thế nhau, không spam thanh thông báo."
+        },
+        {
+          "step": 7,
+          "filePath": "lib/core/push/push_service.dart",
+          "symbolName": "_handleForegroundMessage",
+          "line": 177,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/core/push/push_service.dart::176::15::_handleForegroundMessage",
+          "highlightLines": [179, 190, 192, 199],
+          "title": "App đang mở: làm mới badge & chặn banner trùng phòng",
+          "note": "Phát onForegroundMessage cập nhật badge. Nếu ConversationScreen.isShowing(conversationId) đang mở đúng phòng thì bỏ qua; ngược lại hiện local notification dùng chung tag."
+        },
+        {
+          "step": 8,
+          "filePath": "lib/features/notification/notification_navigator.dart",
+          "symbolName": "openFromPush",
+          "line": 126,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/notification/notification_navigator.dart::125::22::openFromPush",
+          "highlightLines": [136, 145, 166],
+          "title": "Chạm thông báo → Deep-link mở đúng phòng Chat",
+          "note": "Hỗ trợ cả foreground, background và cold-start: kiểm tra quyền vào workspace, tự đổi ActiveWorkspaceCubit nếu khác khu trọ đang chọn và mở đúng ConversationScreen."
+        },
+        {
+          "step": 9,
+          "filePath": "lib/features/chat/presentation/bloc/chat_badge_cubit.dart",
+          "symbolName": "refresh",
+          "line": 54,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/lib/features/chat/presentation/bloc/chat_badge_cubit.dart::53::15::refresh",
+          "highlightLines": [55, 58, 60],
+          "title": "Global ChatBadgeCubit gom tín hiệu 500ms",
+          "note": "Tạo ở MyApp. Nghe onLocalChange, Socket (conversation & internal_conversation), onResync và push foreground qua RefreshCoalescer (500ms). Dùng _requestId bỏ kết quả cũ."
+        },
+        {
+          "step": 10,
+          "filePath": "_backend/src/modules/chat/chatController.ts",
+          "symbolName": "getBadge",
+          "line": 28,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatController.ts::27::9::getBadge",
+          "highlightLines": [35, 36, 37, 41],
+          "title": "GET /chat/badge cộng tổng Khách thuê + Nội bộ",
+          "note": "Trả về { count: tenantCount + internalCount, internalCount } để Bottom Bar hiện tổng còn 2 mục con Khách thuê / Nội bộ hiện số riêng."
+        },
+        {
+          "step": 11,
+          "filePath": "_backend/src/modules/chat/chatService.ts",
+          "symbolName": "getWorkspaceSummaries",
+          "line": 829,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/modules/chat/chatService.ts::828::15::getWorkspaceSummaries",
+          "highlightLines": [834, 868, 875, 890],
+          "title": "Tổng hợp bộ đếm & sắp xếp khu trọ theo Attention",
+          "note": "Trả total, awaiting, mentioned, unread, lastMessage và attention cho từng workspace có chat.view; sắp xếp attention DESC → tin cuối DESC → tên ASC."
+        },
+        {
+          "step": 12,
+          "filePath": "_backend/src/repositories/conversationRepository.ts",
+          "symbolName": "countAttention",
+          "line": 186,
+          "symbolId": "/media/huybach/8E3A42193A41FEA9/CODE/roomee/_backend/src/repositories/conversationRepository.ts::185::15::countAttention",
+          "highlightLines": [207, 208, 211, 218, 220],
+          "title": "Công thức SQL tính con số đỏ Attention",
+          "note": "Đếm số cuộc chưa đọc thoả ít nhất 1 trong 3 lý do: (1) mình bị @mention chưa đọc, (2) mình là thành viên có chat.reply, hoặc (3) khách đang chờ phản hồi mà chưa thành viên nào còn chat.reply nhận."
+        }
+      ],
+      "bridges": [
+        {
+          "fromStep": 1,
+          "toStep": 2,
+          "label": "BullMQ Redis Queue 'chat-queue' → ChatWorker"
+        },
+        {
+          "fromStep": 6,
+          "toStep": 7,
+          "label": "FCM Push (data: { type, workspaceId, entityId }, tag: conversationId)"
+        },
+        {
+          "fromStep": 7,
+          "toStep": 8,
+          "label": "Tap Push → PushService.onTap → MyApp._handlePushTap"
+        },
+        {
+          "fromStep": 7,
+          "toStep": 9,
+          "label": "onForegroundMessage / Socket 'sync' / onLocalChange → RefreshCoalescer (500ms)"
+        },
+        {
+          "fromStep": 9,
+          "toStep": 10,
+          "label": "HTTP GET /api/v1/chat/badge"
+        },
+        {
+          "fromStep": 10,
+          "toStep": 11,
+          "label": "ChatService.getBadge → getWorkspaceSummaries"
+        }
+      ]
+    }
+  ]
+}
